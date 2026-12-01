@@ -156,8 +156,8 @@ fn list_archive_with_initial_details(
                 }
                 Some(u64::from(metadata.payload_size))
             } else {
-                let size = match zstd::zstd_safe::get_frame_content_size(&prefix[..prefix_len]) {
-                    Ok(Some(size)) => size,
+                let size = match crate::frames::frame_content_size(&prefix[..prefix_len]) {
+                    Some(size) => size,
                     _ => {
                         let cur_pos = block_reader.stream_position()?;
                         block_reader.seek(SeekFrom::Start(before))?;

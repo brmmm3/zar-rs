@@ -380,7 +380,7 @@ mod tests {
         logical_header: &[u8],
         data: &[u8],
     ) -> (Vec<u8>, CommitHeader) {
-        let header_payload = zstd::encode_all(logical_header, 1).unwrap();
+        let header_payload = crate::frames::compress_block(logical_header, 1).unwrap();
         let header_frame_size = HEADER_FRAME_FIXED_SIZE + descriptor.len() + header_payload.len();
         let commit_header = CommitHeader::new(
             0,
@@ -477,7 +477,8 @@ mod tests {
         }
         .encode()
         .unwrap();
-        let compressed_header = zstd::encode_all(logical_header.as_slice(), 1).unwrap();
+        let compressed_header =
+            crate::frames::compress_block(logical_header.as_slice(), 1).unwrap();
         let header_frame_size =
             HEADER_FRAME_FIXED_SIZE + descriptor_hd.len() + compressed_header.len() + 16;
         let data_size = data.len();
@@ -536,7 +537,7 @@ mod tests {
         .encode()
         .unwrap();
         let logical_header = empty_logical_header();
-        let compressed_len = zstd::encode_all(logical_header.as_slice(), 1)
+        let compressed_len = crate::frames::compress_block(logical_header.as_slice(), 1)
             .unwrap()
             .len();
         let header_size = HEADER_FRAME_FIXED_SIZE + descriptor.len() + compressed_len + 16;
@@ -585,7 +586,7 @@ mod tests {
         .unwrap();
         let logical_header = empty_logical_header();
         let plaintext_block = b"block";
-        let encoded_block = zstd::encode_all(&plaintext_block[..], 1).unwrap();
+        let encoded_block = crate::frames::compress_block(&plaintext_block[..], 1).unwrap();
         let ciphertext_len = (if encoded_block.len() < plaintext_block.len() {
             encoded_block.len()
         } else {
@@ -594,7 +595,7 @@ mod tests {
         let data_size = 20 + crate::AEAD_NONCE_SIZE + ciphertext_len;
         let header_frame_size = HEADER_FRAME_FIXED_SIZE
             + descriptor.len()
-            + zstd::encode_all(logical_header.as_slice(), 1)
+            + crate::frames::compress_block(logical_header.as_slice(), 1)
                 .unwrap()
                 .len();
         let commit_header = CommitHeader::new(

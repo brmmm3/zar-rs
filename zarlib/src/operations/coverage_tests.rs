@@ -2991,14 +2991,12 @@ fn listing_accepts_compressed_blocks_without_declared_content_size() {
     let directory = tempfile::tempdir().unwrap();
     let archive_path = directory.path().join("streamed.zar");
     let content = vec![b'x'; 4096];
-    let mut encoder = zstd::stream::Encoder::new(Vec::new(), 3).unwrap();
-    encoder.include_contentsize(false).unwrap();
-    encoder.write_all(&content).unwrap();
-    let compressed = encoder.finish().unwrap();
-    assert_eq!(
-        zstd::zstd_safe::get_frame_content_size(&compressed).unwrap(),
-        None
-    );
+    let config = mzstd::EncoderConfig::default().with_content_size(false);
+    let compressed = mzstd::Compressor::new(config)
+        .unwrap()
+        .compress(&content)
+        .unwrap();
+    assert_eq!(crate::frames::frame_content_size(&compressed), None);
     let mut block = crate::BlockFrame::from_stored(0, &compressed).unwrap();
     block.flags = 0;
     let block_size = block.encoded_size().unwrap() as u64;
