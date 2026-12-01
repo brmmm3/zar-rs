@@ -2132,7 +2132,7 @@ fn validate_extraction_frame(
             return Err(ExtractionFailure::wrap(crate::FramingError::InvalidSize));
         }
         frame.payload.len()
-    } else if let Ok(Some(content_size)) = zstd::zstd_safe::get_frame_content_size(&frame.payload) {
+    } else if let Some(content_size) = crate::frames::frame_content_size(&frame.payload) {
         let content_size = usize::try_from(content_size)
             .map_err(|_| ExtractionFailure::wrap(crate::FramingError::InvalidSize))?;
         if content_size > limits.max_uncompressed_block_size {
