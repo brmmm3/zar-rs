@@ -115,6 +115,10 @@ separate from file ownership, permissions, and timestamps.
 inclusive commit range. Select the action and range, provide existing passwords
 when needed, and choose the new encryption method and scope when applicable.
 An optional output path leaves the open archive unchanged.
+When a selected commit references data in an earlier, unchanged commit, its
+referenced files are copied into the selected commit. Earlier copies remain
+unchanged and may still be readable with their original credentials (or without
+a password if they were unencrypted). Unlock referenced source commits first.
 
 ### Join commits
 
@@ -131,8 +135,10 @@ is discarded. Keep a separate backup when those states matter.
 archive. Select the start and end commits, then choose **Compare** to list added,
 removed, and changed paths, with old/new sizes where applicable. The summary
 reports each change count and the net size change across the comparison. Commit
-names appear in the selectors; remembered passwords are used to read encrypted
-headers. Equal start and end commits compare that commit with its predecessor,
+names appear in the selectors even for encrypted commits created or rewritten
+with the current format. Legacy encrypted names require unlocking until their
+commits are rewritten; public names are not authenticated while locked.
+Remembered passwords are used to read encrypted headers. Equal start and end commits compare that commit with its predecessor,
 or with an empty snapshot when comparing the first commit.
 
 ### Remove commits

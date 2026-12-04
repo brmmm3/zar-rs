@@ -1,6 +1,5 @@
-use super::commit_details::COMMIT_NAME_KEY;
 use super::common::parse_commit_id;
-use crate::{LogicalHeader, MetadataType};
+use crate::{DescriptorExtension, LogicalHeader};
 use globset::{GlobBuilder, GlobMatcher};
 use std::collections::HashSet;
 
@@ -57,6 +56,7 @@ impl CommitSelector {
         &mut self,
         id: [u8; 4],
         header: Option<&LogicalHeader>,
+        extensions: &[DescriptorExtension],
     ) -> Result<bool, Box<dyn std::error::Error>> {
         if !self.seen.insert(id) {
             return Err(crate::TocError::DuplicateCommitId(id).into());
@@ -75,11 +75,9 @@ impl CommitSelector {
             self.ended = true;
         }
         if !self.names.is_empty() {
-            let header = header.ok_or("password required to match commit names")?;
-            return Ok(match header.metadata.get(COMMIT_NAME_KEY) {
-                Some(MetadataType::String(name)) => self.names.iter().any(|m| m.is_match(name)),
-                _ => false,
-            });
+            let name = crate::commit_name::name(extensions, header)?
+                .ok_or("password required to match legacy commit names")?;
+            return Ok(name.is_some_and(|name| self.names.iter().any(|m| m.is_match(name))));
         }
         Ok(in_range)
     }

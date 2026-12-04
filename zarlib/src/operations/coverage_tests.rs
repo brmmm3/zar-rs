@@ -2182,7 +2182,7 @@ fn cross_commit_rewrites_protect_references() {
             && join_error.contains("duplicate.txt")
     );
     let passwords = PasswordSet::default();
-    for (from, to) in [("00000001", "00000002"), ("00000003", "00000003")] {
+    for (from, to) in [("00000001", "00000002")] {
         let error = encrypt_archive_commits(
             fixture.archive(),
             CommitRangeOptions {
@@ -2228,6 +2228,173 @@ fn cross_commit_rewrites_protect_references() {
     )
     .unwrap();
     assert_eq!(info_archive(fixture.archive(), false).unwrap().len(), 1);
+}
+
+#[test]
+fn encrypt_referencing_commit_materializes_earlier_data() {
+    let fixture = Fixture::new();
+    let duplicate = fixture.dir.path().join("duplicate.txt");
+    let second_duplicate = fixture.dir.path().join("second-duplicate.txt");
+    let local = fixture.dir.path().join("local.txt");
+    std::fs::copy(fixture.input.join("a.txt"), &duplicate).unwrap();
+    std::fs::copy(fixture.input.join("a.txt"), &second_duplicate).unwrap();
+    std::fs::write(&local, b"local data").unwrap();
+    add_archive(fixture.archive(), &[duplicate, second_duplicate, local]).unwrap();
+    assert_eq!(cross_commit_references(fixture.archive()).unwrap().len(), 2);
+    let original = std::fs::read(&fixture.archive).unwrap();
+    let output = fixture.dir.path().join("transformed.zar");
+    encrypt_archive_commits(
+        fixture.archive(),
+        CommitRangeOptions {
+            from_id: "00000002",
+            to_id: "00000002",
+            output: Some(output.to_str().unwrap()),
+            passwords: &PasswordSet::default(),
+            strict: true,
+        },
+        b"new password",
+        crate::ContentAead::Aes256Gcm,
+        crate::EncryptionScope::HeaderAndData,
+    )
+    .unwrap();
+    assert_eq!(std::fs::read(&fixture.archive).unwrap(), original);
+    let passwords = PasswordSet::new(Some(b"new password".to_vec()));
+    let output = output.to_str().unwrap();
+    assert!(
+        cross_commit_references_with_passwords(output, &passwords)
+            .unwrap()
+            .is_empty()
+    );
+    let files =
+        extract_archive_to_memory_with_passwords(output, None, &passwords, None, 0).unwrap();
+    assert_eq!(files["duplicate.txt"], b"alpha content");
+    assert_eq!(files["second-duplicate.txt"], b"alpha content");
+    assert_eq!(files["local.txt"], b"local data");
+    check_archive_with_recovery_and_passwords(output, false, &passwords).unwrap();
+    let before = extract_archive_to_memory_with_passwords(
+        output,
+        Some("00000001"),
+        &PasswordSet::default(),
+        None,
+        0,
+    )
+    .unwrap();
+    assert_eq!(before["input/a.txt"], b"alpha content");
+}
+
+#[test]
+fn decrypt_referencing_commit_does_not_expose_other_packed_files() {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let fixture = Fixture::new();
+    let archive = fixture.dir.path().join("encrypted-source.zar");
+    let archive = archive.to_str().unwrap();
+    let password = b"old password";
+    let encryption = Some((
+        password.as_slice(),
+        crate::ContentAead::Aes256Gcm,
+        crate::EncryptionScope::HeaderAndData,
+    ));
+    create_archive_with_password_progress_and_filters_and_encryption(
+        archive,
+        std::slice::from_ref(&fixture.input),
+        false,
+        EncodingOptions::default(),
+        encryption,
+        None,
+        CreateFilterOptions {
+            input: CreateInputOptions::default(),
+            filters: &FilterSet::default(),
+        },
+    )
+    .unwrap();
+    let passwords = PasswordSet::new(Some(password.to_vec()));
+    let source_toc = load_toc_through_with_passwords(archive, None, &passwords).unwrap();
+    assert!(
+        matches!(source_toc.get(&ArchivePath::new("input/a.txt").unwrap()),
+        Some(TocEntry::File(entry)) if entry.offset_in_block.is_some())
+    );
+    let duplicate = fixture.dir.path().join("duplicate.txt");
+    std::fs::copy(fixture.input.join("a.txt"), &duplicate).unwrap();
+    add_archive_with_encoding_progress_and_filters_and_encryption(
+        archive,
+        &[duplicate],
+        EncodingOptions::default(),
+        None,
+        AddInputOptions::default(),
+        &FilterSet::default(),
+        encryption,
+        &passwords,
+    )
+    .unwrap();
+    let mut missing_source = PasswordSet::default();
+    missing_source.insert_for_commit([2, 0, 0, 0], password.to_vec());
+    let before = std::fs::read(archive).unwrap();
+    let range = |passwords| CommitRangeOptions {
+        from_id: "00000002",
+        to_id: "00000002",
+        output: None,
+        passwords,
+        strict: true,
+    };
+    assert!(decrypt_archive_commits(archive, range(&missing_source)).is_err());
+    assert_eq!(std::fs::read(archive).unwrap(), before);
+    let changed = fixture.dir.path().join("changed.zar");
+    change_encryption_for_commits(
+        archive,
+        CommitRangeOptions {
+            output: Some(changed.to_str().unwrap()),
+            ..range(&passwords)
+        },
+        b"new password",
+        crate::ContentAead::ChaCha20Poly1305,
+        crate::EncryptionScope::HeaderAndData,
+    )
+    .unwrap();
+    let mut changed_passwords = passwords.clone();
+    changed_passwords.insert_for_commit([2, 0, 0, 0], b"new password".to_vec());
+    extract_single_file(
+        changed.to_str().unwrap(),
+        "duplicate.txt",
+        &fixture.dir.path().join("changed.txt"),
+        &changed_passwords,
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read(fixture.dir.path().join("changed.txt")).unwrap(),
+        b"alpha content"
+    );
+    check_archive_with_recovery_and_passwords(changed.to_str().unwrap(), false, &changed_passwords)
+        .unwrap();
+    decrypt_archive_commits(archive, range(&passwords)).unwrap();
+    assert!(
+        cross_commit_references_with_passwords(archive, &passwords)
+            .unwrap()
+            .is_empty()
+    );
+    let output = fixture.dir.path().join("copy.txt");
+    extract_single_file(archive, "duplicate.txt", &output, &passwords).unwrap();
+    assert_eq!(std::fs::read(output).unwrap(), b"alpha content");
+    check_archive_with_recovery_and_passwords(archive, false, &passwords).unwrap();
+
+    let mut file = std::fs::File::open(archive).unwrap();
+    let limits = crate::CommitValidationLimits::default();
+    let first = super::common::read_first_header_offset(&mut file).unwrap();
+    let (_, _, last) = super::common::read_commit_at_offset(&mut file, first, limits).unwrap();
+    let (header, data_start, _) =
+        super::common::read_commit_at_offset(&mut file, last, limits).unwrap();
+    file.seek(SeekFrom::Start(data_start)).unwrap();
+    let mut data = file.take(header.data_section_size);
+    let mut plaintext = Vec::new();
+    while data.limit() > 0 {
+        let frame = crate::BlockFrame::read_from(&mut data, limits.max_frame_payload_size).unwrap();
+        plaintext.extend(
+            frame
+                .uncompressed_at_most(limits.max_uncompressed_block_size)
+                .unwrap(),
+        );
+    }
+    assert_eq!(plaintext, b"alpha content");
 }
 
 #[test]

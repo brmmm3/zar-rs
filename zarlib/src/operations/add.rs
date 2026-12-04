@@ -750,6 +750,12 @@ fn add_with_base(
     let username = save_user.then(current_username).transpose()?;
     group_sizes.extend(commit_metadata(username.as_deref())?);
     group_sizes.extend(details_metadata);
+    let (dek, descriptor_bytes, scope) = match encryption_descriptor {
+        Some((dek, descriptor_bytes, scope)) => (Some(dek), descriptor_bytes, Some(scope)),
+        None => (None, UNENCRYPTED_DESCRIPTOR.to_vec(), None),
+    };
+    let descriptor_bytes =
+        crate::commit_name::descriptor_with_name(&descriptor_bytes, &group_sizes)?;
     let header_bytes = logical_header.with_metadata(group_sizes).encode()?;
     let data_size = data.stream_position()?;
     data.flush()?;
@@ -770,10 +776,6 @@ fn add_with_base(
     let _existing_size = File::open(archive_path)?.metadata()?.len();
 
     let temp_ch = CommitHeader::new(0, new_commit_id, data_section_size, 0)?;
-    let (dek, descriptor_bytes, scope) = match encryption_descriptor {
-        Some((dek, descriptor_bytes, scope)) => (Some(dek), descriptor_bytes, Some(scope)),
-        None => (None, UNENCRYPTED_DESCRIPTOR.to_vec(), None),
-    };
     let staged_header = if matches!(
         scope,
         Some(EncryptionScope::Header | EncryptionScope::HeaderAndData)

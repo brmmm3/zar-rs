@@ -128,18 +128,22 @@ fn list_archive_with_initial_details(
         }
         if stopped_at_to {
             if let Some(selector) = &mut selector {
-                selector.observe(commit_header.commit_id, None)?;
+                selector.observe(commit_header.commit_id, None, &[])?;
             }
             header_offset = next_header_offset;
             continue;
         }
         file.seek(SeekFrom::Start(header_offset))?;
         let (validated, key) = read_header_with_passwords(&mut file, limits, passwords)?;
-        let header = validated.logical_header;
         let selected = match &mut selector {
-            Some(selector) => selector.observe(commit_header.commit_id, header.as_ref())?,
+            Some(selector) => selector.observe(
+                commit_header.commit_id,
+                validated.logical_header.as_ref(),
+                &validated.extensions,
+            )?,
             None => true,
         };
+        let header = validated.logical_header;
         if header.is_none() && !validated.encryption.is_header_encrypted() {
             return Err("commit header is missing its logical header".into());
         }

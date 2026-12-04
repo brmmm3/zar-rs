@@ -9228,9 +9228,24 @@ fn build_job(
             let output = (!form.transform_output.trim().is_empty())
                 .then(|| form.transform_output.trim().to_owned());
             let strict = form.transform_strict;
-            let passwords = PasswordSet::new(
-                (!form.existing_password.is_empty())
-                    .then(|| form.existing_password.as_bytes().to_vec()),
+            let first = form
+                .commit_ids
+                .iter()
+                .position(|id| id == &form.from_id)
+                .unwrap();
+            let last = form
+                .commit_ids
+                .iter()
+                .position(|id| id == &form.to_id)
+                .unwrap();
+            let mut remembered = form.archive_passwords;
+            for id in &form.commit_ids[first..=last] {
+                let id = operations::parse_commit_id(id).map_err(|error| error.to_string())?;
+                remembered.remove(&id);
+            }
+            let passwords = password_set(
+                &remembered,
+                (!form.existing_password.is_empty()).then_some(form.existing_password.as_str()),
             );
             let new_password = form.password.into_bytes();
             let algorithm =

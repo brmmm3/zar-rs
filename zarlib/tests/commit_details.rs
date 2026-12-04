@@ -1741,6 +1741,24 @@ fn create_update_and_remove_commit_details_preserve_encrypted_history() {
         )
         .unwrap();
         let first_encrypted = std::fs::read(path).unwrap();
+        let public_info =
+            info_archive_with_passwords(path, false, &PasswordSet::default()).unwrap();
+        assert_eq!(public_info[0].name.as_deref(), Some("initial"));
+        if scope != EncryptionScope::Data {
+            assert_eq!(public_info[0].description, None);
+            let mut tampered = first_encrypted.clone();
+            let position = tampered
+                .windows(b"initial".len())
+                .position(|bytes| bytes == b"initial")
+                .unwrap();
+            tampered[position..position + 7].copy_from_slice(b"forgery");
+            let tampered_path = dir.path().join("tampered.zar");
+            std::fs::write(&tampered_path, tampered).unwrap();
+            assert!(
+                info_archive_with_passwords(tampered_path.to_str().unwrap(), false, &passwords)
+                    .is_err()
+            );
+        }
         let limits = zarlib::operations::ArchiveListingLimits {
             validation: zarlib::CommitValidationLimits::default(),
             max_commits: 10,
@@ -1812,6 +1830,17 @@ fn create_update_and_remove_commit_details_preserve_encrypted_history() {
         let info = info_archive_with_passwords(rewritten_path.to_str().unwrap(), false, &passwords)
             .unwrap();
         assert_eq!(info[0].name.as_deref(), Some("updated"));
+        assert_eq!(
+            info_archive_with_passwords(
+                rewritten_path.to_str().unwrap(),
+                false,
+                &PasswordSet::default()
+            )
+            .unwrap()[0]
+                .name
+                .as_deref(),
+            Some("updated")
+        );
         assert_eq!(info[0].description.as_deref(), Some("bounded"));
         let contents = zarlib::operations::extract_archive_reader_to_memory_with_limits(
             &mut std::io::Cursor::new(rewritten),
@@ -1974,14 +2003,17 @@ fn create_update_and_remove_commit_details_preserve_encrypted_history() {
                 ids.into_iter().map(u32::from_le_bytes).collect::<Vec<_>>(),
                 [1, 2]
             );
-            assert!(
-                zarlib::operations::resolve_commit_name_from_reader_with_limits(
-                    &mut std::io::Cursor::new(&before),
-                    "initial",
-                    &PasswordSet::default(),
-                    limits,
-                )
-                .is_err()
+            assert_eq!(
+                u32::from_le_bytes(
+                    zarlib::operations::resolve_commit_name_from_reader_with_limits(
+                        &mut std::io::Cursor::new(&before),
+                        "initial",
+                        &PasswordSet::default(),
+                        limits,
+                    )
+                    .unwrap()
+                ),
+                1
             );
             assert_eq!(
                 u32::from_le_bytes(
@@ -2012,6 +2044,26 @@ fn create_update_and_remove_commit_details_preserve_encrypted_history() {
         );
         assert_eq!(std::fs::read(path).unwrap(), before);
         update_commit_details(path, "00000001", update, &passwords).unwrap();
+        let public_info =
+            info_archive_with_passwords(path, false, &PasswordSet::default()).unwrap();
+        assert_eq!(public_info[0].name.as_deref(), Some("changed_1"));
+        assert_eq!(public_info[1].name.as_deref(), Some("next"));
+        if scope != EncryptionScope::Data {
+            assert_eq!(public_info[0].description, None);
+        }
+        let names = vec!["changed_*".to_owned()];
+        assert_eq!(
+            zarlib::operations::selected_commit_ids(
+                path,
+                zarlib::operations::CommitSelection {
+                    names: &names,
+                    ..Default::default()
+                },
+                &PasswordSet::default(),
+            )
+            .unwrap(),
+            vec![1u32.to_le_bytes()]
+        );
         let info = info_archive_with_passwords(path, false, &passwords).unwrap();
         assert_eq!(info.len(), 2);
         assert_eq!(info[0].name.as_deref(), Some("changed_1"));
@@ -2042,6 +2094,10 @@ fn create_update_and_remove_commit_details_preserve_encrypted_history() {
         let info = info_archive_with_passwords(path, false, &passwords).unwrap();
         assert_eq!(info[0].name, None);
         assert_eq!(info[0].description, None);
+        assert_eq!(
+            info_archive_with_passwords(path, false, &PasswordSet::default()).unwrap()[0].name,
+            None
+        );
     }
 }
 

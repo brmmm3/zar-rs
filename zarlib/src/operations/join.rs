@@ -1230,6 +1230,7 @@ fn join_archive_to_writer(
     group_sizes.extend(custom_metadata);
     group_sizes.extend(commit_metadata(None)?);
     group_sizes.extend(commit_details);
+    let descriptor = crate::commit_name::descriptor_with_name(&descriptor, &group_sizes)?;
     let header_bytes = logical_header.with_metadata(group_sizes).encode()?;
     let data_section_size = data.len() as u64;
     let temp_ch = CommitHeader::new(0, new_commit_id, data_section_size, 0)?;

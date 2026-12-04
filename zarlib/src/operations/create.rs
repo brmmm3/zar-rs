@@ -334,11 +334,15 @@ pub fn create_archive_with_commit_details(
     let username = save_user.then(current_username).transpose()?;
     group_sizes.extend(commit_metadata(username.as_deref())?);
     group_sizes.extend(details_metadata);
+    let descriptor_bytes = crate::commit_name::descriptor_with_name(
+        descriptor_bytes
+            .as_deref()
+            .unwrap_or(&UNENCRYPTED_DESCRIPTOR),
+        &group_sizes,
+    )?;
     let header_bytes = logical_header.with_metadata(group_sizes).encode()?;
 
-    let (header, commit_header, dek) = if let (Some(dek), Some(descriptor_bytes), Some(scope)) =
-        (dek, descriptor_bytes, encryption_scope)
-    {
+    let (header, commit_header, dek) = if let (Some(dek), Some(scope)) = (dek, encryption_scope) {
         let temp_ch = CommitHeader::new(0, cid, data_section_size, 0)?;
         let temp_header = if matches!(
             scope,
@@ -386,7 +390,7 @@ pub fn create_archive_with_commit_details(
         let staged_header = HeaderFrame::from_uncompressed(
             temp_ch,
             &header_bytes,
-            UNENCRYPTED_DESCRIPTOR.to_vec(),
+            descriptor_bytes.clone(),
             options.compression_level,
         )?;
         let header_size = u32::try_from(staged_header.encoded_size()?)?;
@@ -394,7 +398,7 @@ pub fn create_archive_with_commit_details(
         let header = HeaderFrame::from_uncompressed(
             commit_header.clone(),
             &header_bytes,
-            UNENCRYPTED_DESCRIPTOR.to_vec(),
+            descriptor_bytes,
             options.compression_level,
         )?;
         (header, commit_header, None)
