@@ -135,6 +135,25 @@ fn render_open_password_scroll_area(
         })
 }
 
+fn render_unlock_commits_scroll_area(
+    ui: &mut egui::Ui,
+    dialog: &mut UnlockCommitsDialog,
+) -> egui::scroll_area::ScrollAreaOutput<()> {
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            if render_rows(ui, &mut dialog.rows, dialog.busy, true).clicked() {
+                dialog.copy_first_password();
+            }
+            if let Some(error) = &dialog.error {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+            }
+            if dialog.busy {
+                ui.weak("Checking passwords...");
+            }
+        })
+}
+
 impl ZargApp {
     pub(in crate::ui) fn render_open_password_dialog(&mut self, context: &egui::Context) {
         let Some(dialog) = &mut self.open_password_dialog else {
@@ -286,7 +305,7 @@ impl ZargApp {
                 context,
                 viewport_id,
                 "Unlock commits",
-                [520.0, 220.0],
+                [550.0, 220.0],
                 true,
             ),
             |ui, _class| {
@@ -329,17 +348,7 @@ impl ZargApp {
                 egui::CentralPanel::default().show(ui, |ui| {
                     ui.label("Enter passwords for the commits to unlock. Leave a field empty to keep that commit locked.");
                     ui.add_space(8.0);
-                    egui::ScrollArea::vertical().show(ui, |ui| {
-                        if render_rows(ui, &mut dialog.rows, dialog.busy, false).clicked() {
-                            dialog.copy_first_password();
-                        }
-                        if let Some(error) = &dialog.error {
-                            ui.colored_label(ui.visuals().error_fg_color, error);
-                        }
-                        if dialog.busy {
-                            ui.weak("Checking passwords...");
-                        }
-                    });
+                    render_unlock_commits_scroll_area(ui, dialog);
                 });
                 if cancel {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
@@ -540,7 +549,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn open_password_names_share_a_column_without_moving_password_fields() {
+    fn password_dialog_names_share_a_column_without_moving_password_fields() {
         fn collect_text(shape: &egui::Shape, texts: &mut Vec<(String, egui::Pos2)>) {
             match shape {
                 egui::Shape::Text(text) => texts.push((text.galley.job.text.clone(), text.pos)),
@@ -555,8 +564,8 @@ mod tests {
 
         let context = egui::Context::default();
         let (answers, _) = mpsc::channel();
-        let mut dialog = OpenPasswordDialog {
-            rows: vec![
+        let rows = || {
+            vec![
                 OpenPasswordRow {
                     id: 1u32.to_le_bytes(),
                     name: Some("short".to_owned()),
@@ -575,16 +584,27 @@ mod tests {
                     encrypted: true,
                     password: String::new(),
                 },
-            ],
+            ]
+        };
+        let mut dialog = OpenPasswordDialog {
+            rows: rows(),
             answers,
             error: None,
             busy: false,
         };
-        for (width, zoom, dark) in [
-            (400.0, 1.0, false),
-            (700.0, 1.0, true),
-            (400.0, 2.0, true),
-            (700.0, 2.0, false),
+        let mut unlock_dialog = UnlockCommitsDialog {
+            rows: rows(),
+            result: None,
+            error: None,
+            busy: false,
+        };
+        for (unlock, width, zoom, dark) in [
+            (false, 400.0, 1.0, false),
+            (false, 700.0, 2.0, true),
+            (true, 400.0, 1.0, false),
+            (true, 700.0, 1.0, true),
+            (true, 400.0, 2.0, true),
+            (true, 700.0, 2.0, false),
         ] {
             context.set_zoom_factor(zoom);
             context.set_visuals(if dark {
@@ -600,7 +620,11 @@ mod tests {
                         ..Default::default()
                     },
                     |ui| {
-                        render_open_password_scroll_area(ui, &mut dialog);
+                        if unlock {
+                            render_unlock_commits_scroll_area(ui, &mut unlock_dialog);
+                        } else {
+                            render_open_password_scroll_area(ui, &mut dialog);
+                        }
                     },
                 );
                 if frame == 2 {
@@ -625,6 +649,40 @@ mod tests {
                 output.drop_without_applying_deltas();
             }
         }
+    }
+
+    #[test]
+    fn unlock_dialog_loads_available_commit_name() {
+        let directory = tempfile::tempdir().unwrap();
+        let archive = directory.path().join("named.zar");
+        let input = directory.path().join("input.txt");
+        std::fs::write(&input, b"contents").unwrap();
+        let archive = archive.to_string_lossy().into_owned();
+        operations::create_archive_with_commit_details(
+            &archive,
+            &[input],
+            false,
+            EncodingOptions::default(),
+            Some((b"secret", ContentAead::Aes256Gcm, EncryptionScope::Data)),
+            None,
+            CreateFilterOptions {
+                input: CreateInputOptions::default(),
+                filters: &FilterSet::default(),
+            },
+            operations::CommitDetails {
+                name: Some("named_commit"),
+                description: None,
+            },
+        )
+        .unwrap();
+        let mut app = ZargApp {
+            read_archive: archive,
+            ..Default::default()
+        };
+        app.show_unlock_commits();
+        let dialog = app.unlock_commits_dialog.as_ref().unwrap();
+        assert!(dialog.rows[0].encrypted);
+        assert_eq!(dialog.rows[0].name.as_deref(), Some("named_commit"));
     }
 
     #[test]
@@ -657,6 +715,52 @@ mod tests {
                         |ui| {
                             let right = ui.available_rect_before_wrap().right();
                             let output = render_open_password_scroll_area(ui, &mut dialog);
+                            assert!(output.content_size.y > output.inner_rect.height());
+                            if frame == 2 {
+                                let scrollbar = ui.ctx().read_response(output.id.with(1)).unwrap();
+                                let expected = right - ui.spacing().scroll.bar_outer_margin;
+                                assert!(
+                                    (scrollbar.rect.right() - expected).abs() <= 1.0,
+                                    "scrollbar ends at {}, expected {expected}",
+                                    scrollbar.rect.right()
+                                );
+                            }
+                        },
+                    )
+                    .drop_without_applying_deltas();
+            }
+        }
+    }
+
+    #[test]
+    fn unlock_commits_scrollbar_aligns_with_dialog_edge() {
+        let context = egui::Context::default();
+        context.all_styles_mut(|style| style.animation_time = 0.0);
+        let mut dialog = UnlockCommitsDialog {
+            rows: (0..20u32)
+                .map(|id| OpenPasswordRow {
+                    id: id.to_le_bytes(),
+                    name: None,
+                    encrypted: id == 0,
+                    password: String::new(),
+                })
+                .collect(),
+            result: None,
+            error: None,
+            busy: false,
+        };
+        for width in [500.0, 700.0] {
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 150.0));
+            for frame in 0..3 {
+                context
+                    .run_ui(
+                        egui::RawInput {
+                            screen_rect: Some(screen),
+                            ..Default::default()
+                        },
+                        |ui| {
+                            let right = ui.available_rect_before_wrap().right();
+                            let output = render_unlock_commits_scroll_area(ui, &mut dialog);
                             assert!(output.content_size.y > output.inner_rect.height());
                             if frame == 2 {
                                 let scrollbar = ui.ctx().read_response(output.id.with(1)).unwrap();
