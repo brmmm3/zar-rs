@@ -210,6 +210,40 @@ static void free_password(czarlib_bytes *bytes) {
     free((void *)bytes->data);
 }
 
+static int copy_password_entries(JNIEnv *env, jobjectArray commits, jobjectArray values,
+        czarlib_commit_password **out, jsize *count) {
+    *count = (*env)->GetArrayLength(env, values);
+    if ((*env)->GetArrayLength(env, commits) != *count) return 0;
+    if (*count == 0) return 1;
+    *out = calloc((size_t)*count, sizeof(**out));
+    if (*out == NULL) return 0;
+    for (jsize i = 0; i < *count; i++) {
+        jbyteArray commit = (*env)->GetObjectArrayElement(env, commits, i);
+        if ((*env)->ExceptionCheck(env)) return 0;
+        jbyteArray value = (*env)->GetObjectArrayElement(env, values, i);
+        if ((*env)->ExceptionCheck(env)) {
+            if (commit != NULL) (*env)->DeleteLocalRef(env, commit);
+            return 0;
+        }
+        if (commit != NULL) (*out)[i].commit = copy_java_bytes(env, commit);
+        if (!(*env)->ExceptionCheck(env) && value != NULL && (*out)[i].commit != NULL) {
+            (void)copy_password(env, value, &(*out)[i].password);
+        }
+        if (commit != NULL) (*env)->DeleteLocalRef(env, commit);
+        if (value != NULL) (*env)->DeleteLocalRef(env, value);
+        if ((*out)[i].commit == NULL || (*out)[i].password.data == NULL) return 0;
+    }
+    return 1;
+}
+
+static void free_password_entries(czarlib_commit_password *passwords, jsize count) {
+    for (jsize i = 0; passwords != NULL && i < count; i++) {
+        free((void *)passwords[i].commit);
+        free_password(&passwords[i].password);
+    }
+    free(passwords);
+}
+
 JNIEXPORT jstring JNICALL
 Java_org_zar_jarlib_jni_ZarLibrary_removeCommitsNative(
     JNIEnv *env, jclass class, jbyteArray archive_bytes, jobjectArray commits_array,
@@ -228,18 +262,12 @@ Java_org_zar_jarlib_jni_ZarLibrary_removeCommitsNative(
             || password_values == NULL || validated_array == NULL
             || (*env)->GetArrayLength(env, validated_array) != 1) goto cleanup;
     count = (*env)->GetArrayLength(env, commits_array);
-    password_count = (*env)->GetArrayLength(env, password_values);
-    if ((*env)->GetArrayLength(env, password_commits) != password_count) goto cleanup;
     archive = copy_java_bytes(env, archive_bytes);
     if (output_bytes != NULL) output = copy_java_bytes(env, output_bytes);
     if (archive == NULL || (output_bytes != NULL && output == NULL)) goto cleanup;
     if (count > 0) {
         commits = calloc((size_t)count, sizeof(*commits));
         if (commits == NULL) goto cleanup;
-    }
-    if (password_count > 0) {
-        passwords = calloc((size_t)password_count, sizeof(*passwords));
-        if (passwords == NULL) goto cleanup;
     }
     for (jsize i = 0; i < count; i++) {
         jbyteArray value = (*env)->GetObjectArrayElement(env, commits_array, i);
@@ -249,22 +277,8 @@ Java_org_zar_jarlib_jni_ZarLibrary_removeCommitsNative(
         if (commits[i] == NULL) goto cleanup;
     }
     if (default_bytes != NULL && !copy_password(env, default_bytes, &default_password)) goto cleanup;
-    for (jsize i = 0; i < password_count; i++) {
-        jbyteArray commit = (*env)->GetObjectArrayElement(env, password_commits, i);
-        if ((*env)->ExceptionCheck(env)) goto cleanup;
-        jbyteArray value = (*env)->GetObjectArrayElement(env, password_values, i);
-        if ((*env)->ExceptionCheck(env)) {
-            if (commit != NULL) (*env)->DeleteLocalRef(env, commit);
-            goto cleanup;
-        }
-        if (commit != NULL) passwords[i].commit = copy_java_bytes(env, commit);
-        if (!(*env)->ExceptionCheck(env) && value != NULL && passwords[i].commit != NULL) {
-            (void)copy_password(env, value, &passwords[i].password);
-        }
-        if (commit != NULL) (*env)->DeleteLocalRef(env, commit);
-        if (value != NULL) (*env)->DeleteLocalRef(env, value);
-        if (passwords[i].commit == NULL || passwords[i].password.data == NULL) goto cleanup;
-    }
+    if (!copy_password_entries(env, password_commits, password_values, &passwords, &password_count))
+        goto cleanup;
     status = czarlib_remove_archive_commits(
         archive, (const char *const *)commits, (size_t)count, output,
         default_bytes == NULL ? NULL : &default_password, passwords, (size_t)password_count,
@@ -289,11 +303,84 @@ cleanup:
     free(output);
     for (jsize i = 0; commits != NULL && i < count; i++) free(commits[i]);
     free(commits);
-    for (jsize i = 0; passwords != NULL && i < password_count; i++) {
-        free((void *)passwords[i].commit);
-        free_password(&passwords[i].password);
+    free_password_entries(passwords, password_count);
+    free_password(&default_password);
+    return result;
+}
+
+JNIEXPORT jstring JNICALL
+Java_org_zar_jarlib_jni_ZarLibrary_renameEntriesNative(
+    JNIEnv *env, jclass class, jbyteArray archive_bytes, jobjectArray from_array,
+    jobjectArray to_array, jbyteArray base_bytes, jbyteArray default_bytes,
+    jobjectArray password_commits, jobjectArray password_values,
+    jbyteArray aead_bytes, jbyteArray scope_bytes) {
+    (void)class;
+    char *archive = NULL, *base = NULL, *aead = NULL, *scope = NULL, *error = NULL;
+    czarlib_archive_rename *renames = NULL;
+    czarlib_commit_password *passwords = NULL;
+    czarlib_bytes default_password = {0};
+    jsize count = 0, password_count = 0;
+    jstring result = NULL;
+    const char *message = "invalid or unallocatable JNI input";
+    if (archive_bytes == NULL || from_array == NULL || to_array == NULL
+            || password_commits == NULL || password_values == NULL) goto cleanup;
+    count = (*env)->GetArrayLength(env, from_array);
+    if ((*env)->GetArrayLength(env, to_array) != count) goto cleanup;
+    archive = copy_java_bytes(env, archive_bytes);
+    if ((*env)->ExceptionCheck(env)) goto cleanup;
+    if (base_bytes != NULL) base = copy_java_bytes(env, base_bytes);
+    if ((*env)->ExceptionCheck(env)) goto cleanup;
+    if (aead_bytes != NULL) aead = copy_java_bytes(env, aead_bytes);
+    if ((*env)->ExceptionCheck(env)) goto cleanup;
+    if (scope_bytes != NULL) scope = copy_java_bytes(env, scope_bytes);
+    if ((*env)->ExceptionCheck(env)) goto cleanup;
+    if (archive == NULL || (base_bytes != NULL && base == NULL)
+            || (aead_bytes != NULL && aead == NULL) || (scope_bytes != NULL && scope == NULL))
+        goto cleanup;
+    if (count > 0) {
+        renames = calloc((size_t)count, sizeof(*renames));
+        if (renames == NULL) goto cleanup;
     }
-    free(passwords);
+    for (jsize i = 0; i < count; i++) {
+        jbyteArray from = (*env)->GetObjectArrayElement(env, from_array, i);
+        if ((*env)->ExceptionCheck(env)) goto cleanup;
+        jbyteArray to = (*env)->GetObjectArrayElement(env, to_array, i);
+        if ((*env)->ExceptionCheck(env)) {
+            if (from != NULL) (*env)->DeleteLocalRef(env, from);
+            goto cleanup;
+        }
+        if (from != NULL) renames[i].from = copy_java_bytes(env, from);
+        if (!(*env)->ExceptionCheck(env) && to != NULL) renames[i].to = copy_java_bytes(env, to);
+        if (from != NULL) (*env)->DeleteLocalRef(env, from);
+        if (to != NULL) (*env)->DeleteLocalRef(env, to);
+        if (renames[i].from == NULL || renames[i].to == NULL) goto cleanup;
+    }
+    if (default_bytes != NULL && !copy_password(env, default_bytes, &default_password)) goto cleanup;
+    if (!copy_password_entries(env, password_commits, password_values, &passwords, &password_count))
+        goto cleanup;
+    int status = czarlib_rename_archive_entries(archive, renames, (size_t)count, base,
+        default_bytes == NULL ? NULL : &default_password, passwords, (size_t)password_count,
+        aead, scope, &error);
+    if (status == 0) message = NULL;
+    else if (error != NULL) message = error;
+    else message = "czarlib rename failed without an error message";
+cleanup:
+    if (!(*env)->ExceptionCheck(env) && message != NULL) {
+        result = new_java_string(env, message);
+        if (result == NULL && !(*env)->ExceptionCheck(env))
+            throw_named(env, "java/lang/OutOfMemoryError", "could not allocate JNI error");
+    }
+    czarlib_string_free(error);
+    free(archive);
+    free(base);
+    free(aead);
+    free(scope);
+    for (jsize i = 0; renames != NULL && i < count; i++) {
+        free((void *)renames[i].from);
+        free((void *)renames[i].to);
+    }
+    free(renames);
+    free_password_entries(passwords, password_count);
     free_password(&default_password);
     return result;
 }

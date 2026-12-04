@@ -5,6 +5,12 @@ removes selected commit IDs and returns whether retained history was replayed.
 `output` and the default password may be null; passwords are byte arrays and
 may contain arbitrary bytes. Callers must clear their own password arrays.
 
+`ZarLibrary.renameArchiveEntries(archive, renames, base, password, passwords,
+aead, encryptionScope)` moves `ArchiveRename(from, to)` paths in one commit.
+`base` selects an overlay base. A non-null byte-array `password` unlocks history
+and encrypts the new commit; `passwords` supplies per-commit history passwords.
+Null algorithm or scope selects the default. Callers must clear their arrays.
+
 `jzarlib-jni` is the Java Native Interface binding to the `czarlib` C ABI. It
 provides the archive operations and JSON contract as the C wrapper: create,
 add, remove, custom metadata, join, undo, encrypt/decrypt commit ranges, check,

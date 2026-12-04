@@ -116,6 +116,52 @@ function M.remove_archive_commits(archive, commits, options)
     return response.replay_validated
 end
 
+function M.rename_archive_entries(archive, renames, options)
+    if type(renames) ~= "table" then return nil, "renames must be a dense array" end
+    if options == nil then options = {} end
+    if type(options) ~= "table" then return nil, "options must be a table" end
+    local from, to, count, maximum = {}, {}, 0, 0
+    for key, pair in next, renames do
+        if math.type(key) ~= "integer" or key < 1 or type(pair) ~= "table"
+            or type(pair.from) ~= "string" or type(pair.to) ~= "string" then
+            return nil, "renames must be a dense array of {from, to} string pairs"
+        end
+        from[key], to[key] = pair.from, pair.to
+        count, maximum = count + 1, math.max(maximum, key)
+    end
+    if count == 0 or count ~= maximum then
+        return nil, "renames must be a nonempty dense array"
+    end
+    local password = options.password
+    if password ~= nil and type(password) ~= "string" then
+        return nil, "password must be a byte string"
+    end
+    local ids, values = {}, {}
+    if options.passwords ~= nil then
+        if type(options.passwords) ~= "table" then
+            return nil, "passwords must be a table keyed by commit ID"
+        end
+        for id, value in next, options.passwords do
+            if type(id) ~= "string" or type(value) ~= "string" then
+                return nil, "passwords must contain string keys and byte strings"
+            end
+            if id == "default" then
+                if password ~= nil then return nil, "specify the default password only once" end
+                password = value
+            else
+                ids[#ids + 1], values[#values + 1] = id, value
+            end
+        end
+    end
+    for _, key in ipairs({ "base", "aead", "encryption_scope" }) do
+        if options[key] ~= nil and type(options[key]) ~= "string" then
+            return nil, key .. " must be a string"
+        end
+    end
+    return native.rename_archive_entries(archive, from, to, options.base, password,
+        ids, values, options.aead, options.encryption_scope)
+end
+
 function M.create_archive_from_readers(archive, inputs, options)
     local encoded, err = encode_object(options == nil and {} or options, "options")
     if not encoded then return nil, err end

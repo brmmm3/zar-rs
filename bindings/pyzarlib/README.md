@@ -32,6 +32,18 @@ pairs in one commit. Set `base` when `archive` is an overlay. Byte-valued
 `password` unlocks history and encrypts the new commit; `passwords` maps
 commit IDs to byte-valued history passwords.
 
+`create_overlay_archive(base, overlay)` creates an empty overlay and fails if
+the overlay already exists. `save_overlay_archive(base, overlay, destination,
+*, block_size=8388608, compression_level=3, password=None, passwords=None,
+aead="aes-256-gcm", encryption_scope="header-and-data")` compacts the overlay
+into one commit, atomically replaces `destination` if it exists, and returns
+the saved commit ID. Byte-valued `password` unlocks history and encrypts the
+new commit; `passwords` supplies per-commit history passwords. Encrypted
+overlay commits require output encryption with at least the same scope.
+Preserved references also require matching data-encryption modes and, for
+encrypted sources, the same password as the saved commit.
+The output encryption password must not be empty.
+
 ## Compressed transports
 
 `CompressedStream(stream, *, legacy=False, next_write=None, next_read=None)`
@@ -79,8 +91,10 @@ the [streaming guide](../../doc/streaming.md#library-apis) for details.
 `commit_description` keywords. Use `update_commit_details(archive, commit,
 name=..., description=..., remove_name=False, remove_description=False,
 password=None, passwords=None)` to change existing fields. `info_archive`
-returns `name` and `description`, or `None` when absent or the header is
-locked. Names contain 1-64 ASCII letters, digits, underscores or periods;
+returns `name` and `description`. New and rewritten names are public, while
+descriptions and legacy encrypted names require unlocking the header. Public
+names cannot be authenticated while the header is locked.
+Names contain 1-64 ASCII letters, digits, underscores or periods;
 descriptions contain at most 8 lines of up to 128 Unicode characters each. Updating preserves the
 commit ID and requires the selected commit's password when encrypted.
 ZIP, 7z, RAR, ISO, TAR, TAR.GZ, TGZ, and GZ paths in `create_archive` and `add_archive` are
@@ -622,6 +636,8 @@ staging-time filesystem timestamps, and extraction does not restore them.
 - `rename_archive_entries(archive, renames, *, base=None, password=None,
   passwords=None, aead="aes-256-gcm", encryption_scope="header-and-data")`
   renames or moves entries in one commit.
+- `create_overlay_archive(base, overlay)` creates an empty overlay.
+- `save_overlay_archive(base, overlay, destination, ...)` saves and compacts an overlay.
 - `join_archive(archive, from_id, to_id, *, block_size=8388608,
   compression_level=3)` compacts a contiguous commit range and returns
   warnings.
@@ -663,8 +679,9 @@ staging-time filesystem timestamps, and extraction does not restore them.
 For list and extraction, `from_commit` and `to` specify inclusive commit IDs,
 or `commit_names` supplies fnmatch patterns instead of a range. Only changes
 from selected commits are applied; unnamed commits do not match names. Earlier
-commits may supply referenced data. Matching names requires passwords for
-encrypted headers. Extraction does not validate unselected, unreferenced data.
+commits may supply referenced data. Matching legacy encrypted names requires
+passwords until those commits are rewritten. Extraction still requires
+passwords for encrypted content and does not validate unselected, unreferenced data.
 
 Password arguments accept `bytes` (or `None`). Input paths and destinations
 accept strings and `pathlib.Path` values. Include/exclude arguments are

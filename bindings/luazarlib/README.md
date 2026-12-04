@@ -71,6 +71,14 @@ IDs. It returns a boolean indicating replay validation, or `nil, error` on
 failure. `options` may contain `output`, `password`, and `passwords`; without
 `output`, the input is replaced. A successful result can be `false`.
 
+`rename_archive_entries(archive, renames, options)` moves a nonempty array of
+`{from = "old", to = "new"}` archive paths in one commit. `options.base`
+selects an overlay base. `options.password` is a binary Lua string used to
+unlock history and encrypt the new commit; `options.passwords` maps commit IDs
+to history password strings. Its `default` key is an alternative to `password`.
+`options.aead` and `options.encryption_scope` select encryption settings.
+Lua strings are immutable; callers are responsible for password lifetime.
+
 Lua `nil` cannot represent JSON null in a table; use `zar.null`. Null responses
 also decode to that sentinel. Nonempty sequential tables encode as arrays.
 Use `zar.array({})` for an empty JSON array and `zar.object({})` for an empty

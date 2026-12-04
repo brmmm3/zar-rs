@@ -132,6 +132,48 @@ test("Node.js removes selected commits to a separate archive", async () => {
   }
 });
 
+test("Node.js renames entries with binary passwords", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "wasizarlib-rename-"));
+  try {
+    await writeFile(path.join(directory, "first"), "first");
+    await writeFile(path.join(directory, "second"), "second");
+    const { execute, renameArchiveEntries } = await createWasizarlib({ preopens: { "/data": directory } });
+    const archive = "/data/source.zar";
+    execute("create_archive", JSON.stringify({ archive, paths: ["/data/first", "/data/second"] }));
+    const archiveFile = path.join(directory, "source.zar");
+    const before = await readFile(archiveFile);
+    for (const renames of [[], new Array(1), [{ from: "../bad", to: "new" }],
+      [{ from: "data/first", to: 1 }], [{ from: "data/first", to: "data/second" }]]) {
+      assert.throws(() => renameArchiveEntries(archive, renames));
+      assert.deepEqual(await readFile(archiveFile), before);
+    }
+    assert.throws(() => renameArchiveEntries(archive, [{ from: "data/first", to: "moved" }],
+      { base: "/data/missing.zar" }));
+    assert.deepEqual(await readFile(archiveFile), before);
+    renameArchiveEntries(archive, [
+      { from: "data/first", to: "moved" }, { from: "data/second", to: "other" },
+    ]);
+    assert.deepEqual(JSON.parse(execute("extract_archive_to_memory", JSON.stringify({ archive }))),
+      { moved: [102, 105, 114, 115, 116], other: [115, 101, 99, 111, 110, 100] });
+    const binary = new Uint8Array([0, 255, 42]);
+    renameArchiveEntries(archive, [{ from: "moved", to: "encrypted" }],
+      { password: binary, aead: "chacha20-poly1305" });
+    const encrypted = await readFile(archiveFile);
+    assert.throws(() => renameArchiveEntries(archive, [{ from: "encrypted", to: "bad" }],
+      { password: "wrong" }));
+    assert.deepEqual(await readFile(archiveFile), encrypted);
+    renameArchiveEntries(archive, [{ from: "encrypted", to: "empty" }],
+      { password: new Uint8Array(), passwords: { "00000003": binary } });
+    renameArchiveEntries(archive, [{ from: "empty", to: "final" }],
+      { passwords: { "00000003": binary, "00000004": new Uint8Array() } });
+    const info = JSON.parse(execute("info_archive", JSON.stringify({ archive })));
+    assert.deepEqual(info.map((commit) => commit.header_encrypted), [false, false, true, true, false]);
+    assert.deepEqual(binary, new Uint8Array([0, 255, 42]));
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("Node.js updates commit details", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "wasizarlib-details-"));
   try {

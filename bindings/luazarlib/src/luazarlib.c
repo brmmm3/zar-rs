@@ -67,6 +67,65 @@ static int execute_json(lua_State *lua) {
     return 1;
 }
 
+static const char *anchored_string(lua_State *lua, int table, lua_Integer index,
+        int anchors, lua_Integer anchor, const char *name) {
+    lua_rawgeti(lua, table, index);
+    const char *value = checked_string(lua, -1, name);
+    lua_pushvalue(lua, -1);
+    lua_rawseti(lua, anchors, anchor);
+    lua_pop(lua, 1);
+    return value;
+}
+
+static int rename_archive_entries(lua_State *lua) {
+    const char *archive = checked_string(lua, 1, "archive");
+    luaL_checktype(lua, 2, LUA_TTABLE);
+    luaL_checktype(lua, 3, LUA_TTABLE);
+    luaL_checktype(lua, 6, LUA_TTABLE);
+    luaL_checktype(lua, 7, LUA_TTABLE);
+    const char *base = lua_isnoneornil(lua, 4) ? NULL : checked_string(lua, 4, "base");
+    const char *aead = lua_isnoneornil(lua, 8) ? NULL : checked_string(lua, 8, "aead");
+    const char *scope = lua_isnoneornil(lua, 9) ? NULL : checked_string(lua, 9, "encryption scope");
+    czarlib_bytes default_password;
+    czarlib_bytes *default_ptr = NULL;
+    if (!lua_isnoneornil(lua, 5)) {
+        luaL_checktype(lua, 5, LUA_TSTRING);
+        default_password.data = (const unsigned char *)lua_tolstring(lua, 5, &default_password.length);
+        default_ptr = &default_password;
+    }
+    lua_Integer count = luaL_len(lua, 2);
+    lua_Integer password_count = luaL_len(lua, 6);
+    if (count < 0 || count != luaL_len(lua, 3) ||
+        (uint64_t)count > SIZE_MAX / sizeof(czarlib_archive_rename) ||
+        password_count < 0 || password_count != luaL_len(lua, 7) ||
+        (uint64_t)password_count > SIZE_MAX / sizeof(czarlib_commit_password))
+        return luaL_error(lua, "invalid rename or password array length");
+    lua_newtable(lua);
+    int anchors = lua_absindex(lua, -1);
+    czarlib_archive_rename *renames = count == 0 ? NULL :
+        lua_newuserdatauv(lua, (size_t)count * sizeof(*renames), 0);
+    czarlib_commit_password *passwords = password_count == 0 ? NULL :
+        lua_newuserdatauv(lua, (size_t)password_count * sizeof(*passwords), 0);
+    for (lua_Integer i = 0; i < count; i++) {
+        renames[i].from = anchored_string(lua, 2, i + 1, anchors, i * 2 + 1, "from");
+        renames[i].to = anchored_string(lua, 3, i + 1, anchors, i * 2 + 2, "to");
+    }
+    for (lua_Integer i = 0; i < password_count; i++) {
+        passwords[i].commit = anchored_string(lua, 6, i + 1, anchors, count * 2 + i * 2 + 1, "commit");
+        lua_rawgeti(lua, 7, i + 1);
+        luaL_checktype(lua, -1, LUA_TSTRING);
+        passwords[i].password.data = (const unsigned char *)lua_tolstring(
+            lua, -1, &passwords[i].password.length);
+        lua_pushvalue(lua, -1);
+        lua_rawseti(lua, anchors, count * 2 + i * 2 + 2);
+        lua_pop(lua, 1);
+    }
+    char *message = NULL;
+    int status = czarlib_rename_archive_entries(archive, renames, (size_t)count, base,
+        default_ptr, passwords, (size_t)password_count, aead, scope, &message);
+    return finish(lua, status, message);
+}
+
 static int recovery_kind(lua_State *lua, int index) {
     if (lua_isnil(lua, index)) return CZARLIB_RECOVERY_ERROR;
     if (lua_type(lua, index) != LUA_TSTRING)
@@ -638,6 +697,7 @@ static int compressed_close(lua_State *lua) {
 int luaopen__luazarlib(lua_State *lua) {
     static const luaL_Reg functions[] = {
         {"execute_json", execute_json},
+        {"rename_archive_entries", rename_archive_entries},
         {"create_archive_from_readers", create_from_readers},
         {"extract_single_file_to_writer", extract_to_writer},
         {"compressed_stream", compressed_new},

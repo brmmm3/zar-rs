@@ -463,6 +463,52 @@ fn rename_archive_entries(
 }
 
 #[pyfunction]
+fn create_overlay_archive(py: Python<'_>, base: PathBuf, overlay: PathBuf) -> PyResult<()> {
+    py.detach(|| {
+        operations::create_overlay_archive(&base, &overlay).map_err(|error| error.to_string())
+    })
+    .map_err(runtime_error)
+}
+
+#[pyfunction]
+#[pyo3(signature = (base, overlay, destination, *, block_size = 8388608, compression_level = 3, password = None, passwords = None, aead = "aes-256-gcm", encryption_scope = "header-and-data"))]
+#[allow(clippy::too_many_arguments)]
+fn save_overlay_archive(
+    py: Python<'_>,
+    base: PathBuf,
+    overlay: PathBuf,
+    destination: PathBuf,
+    block_size: usize,
+    compression_level: i32,
+    password: Option<Vec<u8>>,
+    passwords: Option<HashMap<String, Vec<u8>>>,
+    aead: &str,
+    encryption_scope: &str,
+) -> PyResult<String> {
+    let options = encoding_options(block_size, compression_level)?;
+    let aead = content_aead(aead)?;
+    let scope = parse_encryption_scope(encryption_scope)?;
+    let password = password.map(Zeroizing::new);
+    let passwords = password_set(password.as_ref().map(|value| value.to_vec()), passwords)?;
+    let encryption = password
+        .as_ref()
+        .map(|value| (value.as_slice(), aead, scope));
+    py.detach(|| {
+        operations::save_overlay_archive(
+            &base,
+            &overlay,
+            &destination,
+            options,
+            &passwords,
+            encryption,
+        )
+        .map(|id| commit_id(&id))
+        .map_err(|error| error.to_string())
+    })
+    .map_err(runtime_error)
+}
+
+#[pyfunction]
 fn undo_archive(py: Python<'_>, archive: PathBuf, commits: usize) -> PyResult<()> {
     let archive = archive_string(archive)?;
     py.detach(|| operations::remove_commits(&archive, commits).map_err(|error| error.to_string()))
@@ -1209,6 +1255,8 @@ fn _pyzarlib(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(add_archive, module)?)?;
     module.add_function(wrap_pyfunction!(remove_archive, module)?)?;
     module.add_function(wrap_pyfunction!(rename_archive_entries, module)?)?;
+    module.add_function(wrap_pyfunction!(create_overlay_archive, module)?)?;
+    module.add_function(wrap_pyfunction!(save_overlay_archive, module)?)?;
     module.add_function(wrap_pyfunction!(undo_archive, module)?)?;
     module.add_function(wrap_pyfunction!(remove_archive_commits, module)?)?;
     module.add_function(wrap_pyfunction!(join_archive, module)?)?;

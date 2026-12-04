@@ -23,6 +23,27 @@ const recoveryCodes = {
   EAGAIN: "would-block", EWOULDBLOCK: "would-block",
 };
 
+function passwordOptions(password, passwords) {
+  const bytes = (value) => {
+    if (typeof value === "string") return new TextEncoder().encode(value);
+    if (value instanceof Uint8Array) return value;
+    throw new TypeError("password must be a string or Uint8Array");
+  };
+  if (passwords !== undefined && (passwords === null || typeof passwords !== "object"
+      || Array.isArray(passwords) || passwords instanceof Uint8Array)) {
+    throw new TypeError("passwords must be an object keyed by commit ID");
+  }
+  if (passwords !== undefined && Object.hasOwn(passwords, "default")) {
+    if (password != null) throw new Error("specify the default password only once");
+    password = bytes(passwords.default);
+  }
+  return [
+    password == null ? undefined : bytes(password),
+    Object.entries(passwords ?? {}).filter(([commit]) => commit !== "default")
+      .map(([commit, value]) => ({ commit, password: bytes(value) })),
+  ];
+}
+
 /** Marks a synchronous connector or transport error as retryable. */
 export class RecoveryError extends Error {
   constructor(kind, message, options) {
@@ -248,23 +269,31 @@ export async function createWasizarlib({ preopens = {} } = {}) {
     },
     removeArchiveCommits(archive, commits, { output, password, passwords } = {}) {
       if (handles) throw new Error("component operations cannot be reentered");
-      const bytes = (value) => {
-        if (typeof value === "string") return new TextEncoder().encode(value);
-        if (value instanceof Uint8Array) return value;
-        throw new TypeError("password must be a string or Uint8Array");
-      };
-      if (passwords !== undefined && (passwords === null || typeof passwords !== "object"
-          || Array.isArray(passwords) || passwords instanceof Uint8Array)) {
-        throw new TypeError("passwords must be an object keyed by commit ID");
-      }
-      if (passwords !== undefined && Object.hasOwn(passwords, "default")) {
-        if (password != null) throw new Error("specify the default password only once");
-        password = bytes(passwords.default);
-      }
+      const [defaultPassword, entries] = passwordOptions(password, passwords);
       return operations.removeArchiveCommits(
-        archive, commits, output ?? undefined, password == null ? undefined : bytes(password),
-        Object.entries(passwords ?? {}).filter(([commit]) => commit !== "default")
-          .map(([commit, value]) => ({ commit, password: bytes(value) })),
+        archive, commits, output ?? undefined, defaultPassword, entries,
+      );
+    },
+    renameArchiveEntries(archive, renames, { base, password, passwords, aead, encryptionScope } = {}) {
+      if (handles) throw new Error("component operations cannot be reentered");
+      if (typeof archive !== "string" || (base != null && typeof base !== "string")) {
+        throw new TypeError("archive and base must be strings");
+      }
+      if (!Array.isArray(renames) || renames.length === 0 || !Array.from(renames).every(
+        (pair) => pair !== null && typeof pair === "object"
+          && typeof pair.from === "string" && typeof pair.to === "string",
+      )) throw new TypeError("renames must be a nonempty array of {from, to} string pairs");
+      if (aead != null && !["aes-256-gcm", "chacha20-poly1305"].includes(aead)) {
+        throw new TypeError("invalid aead");
+      }
+      if (encryptionScope != null && !["data", "header", "header-and-data"].includes(encryptionScope)) {
+        throw new TypeError("invalid encryption scope");
+      }
+      const [defaultPassword, entries] = passwordOptions(password, passwords);
+      return operations.renameArchiveEntries(
+        archive, renames.map(({ from, to }) => ({ source: from, destination: to })),
+        base ?? undefined, defaultPassword, entries,
+        aead ?? undefined, encryptionScope ?? undefined,
       );
     },
     sendRecoverableStream(source, connector, options = {}) {
