@@ -116,6 +116,32 @@ Block IDs support caller-coordinated resume at block boundaries; legacy mode
 does not provide IDs. Checksums do not authenticate or encrypt the data.
 See the [streaming guide](../../doc/streaming.md) for recovery requirements.
 
+### Automatic recovery
+
+`send_recoverable_stream(source, connector, options)` and
+`receive_recoverable_stream(destination, connector, options)` use the separate
+`ZARREC01` protocol, not `CompressedStream`. A `RecoveryConnector` returns a
+fresh `std::unique_ptr<RecoveryConnection>` for each connection. Implement its
+`read`, `write`, `flush`, and `close` methods; reads and writes may be short,
+zero read means EOF, and a zero write fails. The connector must authenticate
+the same peer each time and set transport timeouts. Its connection is closed
+before reconnecting or returning, then destroyed. Source and destination remain
+caller-owned; the destination is not flushed.
+
+`StreamRecoveryOptions` defaults to three reconnects and a 100 ms delay;
+zero reconnects disables retries. Throw `std::system_error` with a
+corresponding `std::errc` for retryable broken pipe, connection aborted,
+reset or refused, not connected, timeout, or would-block errors. Unexpected
+EOF also triggers reconnection. Other exceptions fail the transfer and are
+re-thrown. If `close` fails, `RecoveryError` exposes the optional transfer
+exception, each recorded close exception, and whether recording a close
+exception failed. These can be inspected with `std::rethrow_exception`.
+
+Acknowledgements confirm writes, not durability; a lost final acknowledgement
+can leave completion uncertain. Errors can leave partial output. Recovery
+state is in memory only, and the protocol supplies neither encryption nor
+authentication. See the [streaming guide](../../doc/streaming.md#library-apis).
+
 The generated header declares:
 
 ```cpp
@@ -131,6 +157,14 @@ history was replay-validated. `RemoveCommitsOptions` uses `has_output` and
 `has_password` to distinguish absent values from empty ones; `password` and
 each `CommitPassword::password` are arbitrary bytes. Without an output path the
 input is replaced. Callers must protect and clear their own password buffers.
+
+`rename_archive_entries(archive, renames, options)` moves a nonempty
+`rust::Vec<ArchiveRename>` in one commit. `RenameOptions::has_base` selects an
+overlay base. `has_password` distinguishes an absent password from an empty
+one: the supplied bytes unlock history and encrypt the new commit. The
+`passwords` list supplies per-commit history passwords; `aead` and
+`encryption_scope` select encryption, with empty strings using the C defaults.
+Password buffers remain caller-owned and must be cleared by the caller.
 
 Call it with any operation and JSON request supported by the C binding. Every
 operation and its fields are documented in

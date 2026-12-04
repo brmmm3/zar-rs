@@ -114,7 +114,7 @@ final class StreamSupport {
         return arena.allocateFrom(value == null ? "{}" : value);
     }
 
-    private static void check(int status, MemorySegment errorSlot,
+    static void check(int status, MemorySegment errorSlot,
             AtomicReference<Throwable> failure) throws Throwable {
         MemorySegment error = errorSlot.get(ADDRESS, 0);
         try {
@@ -130,7 +130,7 @@ final class StreamSupport {
         }
     }
 
-    private static MemorySegment stream(Arena arena, Callbacks callbacks) throws Throwable {
+    static MemorySegment stream(Arena arena, Callbacks callbacks) throws Throwable {
         MemorySegment result = arena.allocate(STREAM);
         if (callbacks.channel != null || callbacks.input != null)
             result.set(ADDRESS, ADDRESS.byteSize(), upcall(arena, callbacks, "read", IO_DESCRIPTOR));
@@ -141,13 +141,14 @@ final class StreamSupport {
         return result;
     }
 
-    private static MemorySegment upcall(Arena arena, Callbacks callbacks, String name,
+    static MemorySegment upcall(Arena arena, Callbacks callbacks, String name,
             FunctionDescriptor descriptor) throws Throwable {
         MethodType type = name.equals("seek")
                 ? MethodType.methodType(int.class, MemorySegment.class, int.class, long.class, MemorySegment.class)
+                : name.equals("flush") ? MethodType.methodType(int.class, MemorySegment.class)
                 : MethodType.methodType(int.class, MemorySegment.class, MemorySegment.class, long.class, MemorySegment.class);
         MethodHandle handle = MethodHandles.lookup().findVirtual(Callbacks.class, name, type).bindTo(callbacks);
-        if (!name.equals("seek") && SIZE.byteSize() == Integer.BYTES) {
+        if (!name.equals("seek") && !name.equals("flush") && SIZE.byteSize() == Integer.BYTES) {
             MethodHandle unsigned = MethodHandles.lookup().findStatic(StreamSupport.class, "unsigned",
                     MethodType.methodType(long.class, int.class));
             handle = MethodHandles.filterArguments(handle, 2, unsigned);
@@ -166,7 +167,7 @@ final class StreamSupport {
             pointer.reinterpret(Integer.BYTES).set(ValueLayout.JAVA_INT, 0, (int) count);
     }
 
-    private static final class Callbacks {
+    static final class Callbacks {
         private final SeekableByteChannel channel;
         private final InputStream input;
         private final OutputStream output;
@@ -181,7 +182,7 @@ final class StreamSupport {
             this.failure = failure;
         }
 
-        private synchronized int read(MemorySegment context, MemorySegment destination, long length, MemorySegment count) {
+        synchronized int read(MemorySegment context, MemorySegment destination, long length, MemorySegment count) {
             try {
                 setCount(count, 0);
                 if (length < 0) throw new IOException("read length exceeds Java long");
@@ -204,7 +205,7 @@ final class StreamSupport {
             }
         }
 
-        private synchronized int write(MemorySegment context, MemorySegment source, long length, MemorySegment count) {
+        synchronized int write(MemorySegment context, MemorySegment source, long length, MemorySegment count) {
             try {
                 setCount(count, 0);
                 if (length < 0) throw new IOException("write length exceeds Java long");
@@ -220,6 +221,16 @@ final class StreamSupport {
                     n = size;
                 }
                 setCount(count, n);
+                return 0;
+            } catch (Throwable e) {
+                failure.compareAndSet(null, e);
+                return 1;
+            }
+        }
+
+        synchronized int flush(MemorySegment context) {
+            try {
+                output.flush();
                 return 0;
             } catch (Throwable e) {
                 failure.compareAndSet(null, e);

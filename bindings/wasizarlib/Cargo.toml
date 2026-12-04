@@ -9,6 +9,7 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 streaming = []
+recovery = ["streaming"]
 
 [dependencies]
 czarlib = { path = "../czarlib", default-features = false }

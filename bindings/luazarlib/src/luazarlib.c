@@ -22,6 +22,8 @@ typedef struct {
     uint64_t written;
     const char *method;
     char error[512];
+    int recovery_mode;
+    int recovery_status;
 } stream_context;
 
 static const char *checked_string(lua_State *lua, int index, const char *name) {
@@ -65,6 +67,25 @@ static int execute_json(lua_State *lua) {
     return 1;
 }
 
+static int recovery_kind(lua_State *lua, int index) {
+    if (lua_isnil(lua, index)) return CZARLIB_RECOVERY_ERROR;
+    if (lua_type(lua, index) != LUA_TSTRING)
+        return luaL_error(lua, "recovery error kind must be a string");
+    size_t length;
+    const char *kind = lua_tolstring(lua, index, &length);
+    if (memchr(kind, '\0', length))
+        return luaL_error(lua, "unknown recovery error kind");
+    if (strcmp(kind, "unexpected-eof") == 0) return CZARLIB_RECOVERY_UNEXPECTED_EOF;
+    if (strcmp(kind, "broken-pipe") == 0) return CZARLIB_RECOVERY_BROKEN_PIPE;
+    if (strcmp(kind, "connection-aborted") == 0) return CZARLIB_RECOVERY_CONNECTION_ABORTED;
+    if (strcmp(kind, "connection-reset") == 0) return CZARLIB_RECOVERY_CONNECTION_RESET;
+    if (strcmp(kind, "connection-refused") == 0) return CZARLIB_RECOVERY_CONNECTION_REFUSED;
+    if (strcmp(kind, "not-connected") == 0) return CZARLIB_RECOVERY_NOT_CONNECTED;
+    if (strcmp(kind, "timed-out") == 0) return CZARLIB_RECOVERY_TIMED_OUT;
+    if (strcmp(kind, "would-block") == 0) return CZARLIB_RECOVERY_WOULD_BLOCK;
+    return luaL_error(lua, "unknown recovery error kind");
+}
+
 /* All Lua calls made by a stream callback are protected by lua_pcall. */
 static int callback_call(lua_State *lua) {
     stream_context *ctx = lua_touserdata(lua, 2);
@@ -73,20 +94,26 @@ static int callback_call(lua_State *lua) {
     if (!lua_isfunction(lua, -1))
         return luaL_error(lua, "stream has no %s method", method);
     lua_pushvalue(lua, 1);
+    const int results = ctx->recovery_mode ? 3 : 2;
+    const int value_index = -results;
+    const int error_index = value_index + 1;
     if (strcmp(method, "read") == 0) {
         lua_pushinteger(lua, (lua_Integer)ctx->size);
-        lua_call(lua, 2, 2);
-        if (!lua_isnil(lua, -1)) {
-            const char *error = lua_tostring(lua, -1);
+        lua_call(lua, 2, results);
+        if (!lua_isnil(lua, error_index)) {
+            if (ctx->recovery_mode) ctx->recovery_status = recovery_kind(lua, -1);
+            const char *error = lua_tostring(lua, error_index);
             return luaL_error(lua, "read: %s", error ? error : "failed");
         }
-        if (lua_isnil(lua, -2)) {
+        if (ctx->recovery_mode && !lua_isnil(lua, -1))
+            return luaL_error(lua, "recovery error kind requires an error");
+        if (lua_isnil(lua, value_index)) {
             ctx->count = 0;
         } else {
             size_t length;
-            if (lua_type(lua, -2) != LUA_TSTRING)
+            if (lua_type(lua, value_index) != LUA_TSTRING)
                 return luaL_error(lua, "read must return a string or nil");
-            const char *data = lua_tolstring(lua, -2, &length);
+            const char *data = lua_tolstring(lua, value_index, &length);
             if (length > ctx->size)
                 return luaL_error(lua, "read returned too many bytes");
             memcpy(ctx->read_buffer, data, length);
@@ -97,23 +124,36 @@ static int callback_call(lua_State *lua) {
             ctx->written > (uint64_t)LUA_MAXINTEGER - ctx->size)
             return luaL_error(lua, "written byte count exceeds Lua integer range");
         lua_pushlstring(lua, (const char *)ctx->write_buffer, ctx->size);
-        lua_call(lua, 2, 2);
-        if (!lua_isnil(lua, -1) || lua_isnil(lua, -2) ||
-            (lua_isboolean(lua, -2) && !lua_toboolean(lua, -2))) {
-            const char *error = lua_tostring(lua, -1);
+        lua_call(lua, 2, results);
+        if (!lua_isnil(lua, error_index) || lua_isnil(lua, value_index) ||
+            (lua_isboolean(lua, value_index) && !lua_toboolean(lua, value_index))) {
+            if (ctx->recovery_mode) ctx->recovery_status = recovery_kind(lua, -1);
+            const char *error = lua_tostring(lua, error_index);
             return luaL_error(lua, "write: %s", error ? error : "failed");
         }
-        if (lua_isinteger(lua, -2)) {
-            lua_Integer count = lua_tointeger(lua, -2);
+        if (ctx->recovery_mode && !lua_isnil(lua, -1))
+            return luaL_error(lua, "recovery error kind requires an error");
+        if (lua_isinteger(lua, value_index)) {
+            lua_Integer count = lua_tointeger(lua, value_index);
             if (count < 0 || (uint64_t)count > ctx->size)
                 return luaL_error(lua, "write returned an invalid byte count");
             ctx->count = (size_t)count;
-        } else if (lua_isboolean(lua, -2) || lua_istable(lua, -2) || lua_isuserdata(lua, -2)) {
+        } else if (lua_isboolean(lua, value_index) || lua_istable(lua, value_index) || lua_isuserdata(lua, value_index)) {
             ctx->count = ctx->size;
         } else {
             return luaL_error(lua, "write must return a byte count or success value");
         }
         ctx->written += ctx->count;
+    } else if (strcmp(method, "flush") == 0 || strcmp(method, "close") == 0) {
+        lua_call(lua, 1, results);
+        if (!lua_isnil(lua, error_index) || lua_isnil(lua, value_index) ||
+            (lua_isboolean(lua, value_index) && !lua_toboolean(lua, value_index))) {
+            if (ctx->recovery_mode) ctx->recovery_status = recovery_kind(lua, -1);
+            const char *error = lua_tostring(lua, error_index);
+            return luaL_error(lua, "%s: %s", method, error ? error : "failed");
+        }
+        if (ctx->recovery_mode && !lua_isnil(lua, -1))
+            return luaL_error(lua, "recovery error kind requires an error");
     } else {
         static const char *origins[] = {"set", "cur", "end"};
         if (ctx->origin < 0 || ctx->origin > 2)
@@ -133,6 +173,7 @@ static int callback_call(lua_State *lua) {
 static int callback(stream_context *ctx, const char *method) {
     lua_State *lua = ctx->lua;
     ctx->method = method;
+    ctx->recovery_status = CZARLIB_RECOVERY_ERROR;
     lua_pushcfunction(lua, callback_call);
     lua_pushvalue(lua, ctx->index);
     lua_pushlightuserdata(lua, ctx);
@@ -172,6 +213,10 @@ static int stream_seek(void *context, int32_t origin, int64_t offset, uint64_t *
     int status = callback(ctx, "seek");
     *position = ctx->position;
     return status;
+}
+
+static int stream_flush(void *context) {
+    return callback(context, "flush");
 }
 
 static czarlib_stream stream(stream_context *ctx, lua_State *lua, int index,
@@ -256,13 +301,362 @@ static int extract_to_writer(lua_State *lua) {
     return stream_finish(lua, status, error, contexts, 2, written, 1);
 }
 
+typedef struct recovery_context recovery_context;
+
+typedef struct {
+    stream_context stream;
+    recovery_context *owner;
+} recovery_connection;
+
+struct recovery_context {
+    lua_State *lua;
+    int connector_index;
+    int cleanup_index;
+    int connect_status;
+    int cleanup_recording_failed;
+    char last_error[512];
+    recovery_connection connection;
+};
+
+static int recovery_connect_call(lua_State *lua) {
+    recovery_context *ctx = lua_touserdata(lua, 2);
+    lua_pushvalue(lua, 1);
+    lua_call(lua, 0, 3);
+    if (lua_isnil(lua, -3)) {
+        ctx->connect_status = recovery_kind(lua, -1);
+        const char *error = lua_tostring(lua, -2);
+        return luaL_error(lua, "connect: %s", error ? error : "failed");
+    }
+    if (!lua_isnil(lua, -2) || !lua_isnil(lua, -1))
+        return luaL_error(lua, "connector must return a stream or nil, error, kind");
+    if (!lua_istable(lua, -3) && !lua_isuserdata(lua, -3))
+        return luaL_error(lua, "connector must return a stream");
+    lua_pushvalue(lua, -3);
+    return 1;
+}
+
+static int recovery_read(void *opaque, unsigned char *buffer, size_t capacity, size_t *count) {
+    recovery_connection *connection = opaque;
+    int status = stream_read(&connection->stream, buffer, capacity, count);
+    if (!status) return CZARLIB_RECOVERY_OK;
+    snprintf(connection->owner->last_error, sizeof(connection->owner->last_error),
+             "%s", connection->stream.error);
+    return connection->stream.recovery_status;
+}
+
+static int recovery_write(void *opaque, const unsigned char *buffer, size_t length, size_t *count) {
+    recovery_connection *connection = opaque;
+    int status = stream_write(&connection->stream, buffer, length, count);
+    if (!status) return CZARLIB_RECOVERY_OK;
+    snprintf(connection->owner->last_error, sizeof(connection->owner->last_error),
+             "%s", connection->stream.error);
+    return connection->stream.recovery_status;
+}
+
+static int recovery_flush(void *opaque) {
+    recovery_connection *connection = opaque;
+    int status = stream_flush(&connection->stream);
+    if (!status) return CZARLIB_RECOVERY_OK;
+    snprintf(connection->owner->last_error, sizeof(connection->owner->last_error),
+             "%s", connection->stream.error);
+    return connection->stream.recovery_status;
+}
+
+static int recovery_append_cleanup(lua_State *lua) {
+    const stream_context *ctx = lua_touserdata(lua, 2);
+    lua_pushstring(lua, ctx->error);
+    lua_rawseti(lua, 1, (lua_Integer)lua_rawlen(lua, 1) + 1);
+    return 0;
+}
+
+static void recovery_release(void *opaque) {
+    recovery_connection *connection = opaque;
+    recovery_context *ctx = connection->owner;
+    lua_State *lua = ctx->lua;
+    if (callback(&connection->stream, "close")) {
+        lua_pushcfunction(lua, recovery_append_cleanup);
+        lua_pushvalue(lua, ctx->cleanup_index);
+        lua_pushlightuserdata(lua, &connection->stream);
+        if (lua_pcall(lua, 2, 0, 0) != LUA_OK) {
+            ctx->cleanup_recording_failed = 1;
+            lua_pop(lua, 1);
+        }
+    }
+    lua_settop(lua, connection->stream.index - 1);
+}
+
+static int recovery_connect(void *opaque, czarlib_recovery_connection *out) {
+    recovery_context *ctx = opaque;
+    lua_State *lua = ctx->lua;
+    ctx->connect_status = CZARLIB_RECOVERY_ERROR;
+    lua_pushcfunction(lua, recovery_connect_call);
+    lua_pushvalue(lua, ctx->connector_index);
+    lua_pushlightuserdata(lua, ctx);
+    if (lua_pcall(lua, 2, 1, 0) != LUA_OK) {
+        const char *error = lua_type(lua, -1) == LUA_TSTRING ? lua_tostring(lua, -1) : NULL;
+        snprintf(ctx->last_error, sizeof(ctx->last_error), "%s", error ? error : "connector failed");
+        lua_pop(lua, 1);
+        return ctx->connect_status;
+    }
+    ctx->last_error[0] = '\0';
+    recovery_connection *connection = &ctx->connection;
+    stream(&connection->stream, lua, -1, 1, 1, 0);
+    connection->stream.recovery_mode = 1;
+    connection->owner = ctx;
+    out->stream = (czarlib_stream){connection, recovery_read, recovery_write, NULL};
+    out->flush = recovery_flush;
+    out->release = recovery_release;
+    return CZARLIB_RECOVERY_OK;
+}
+
+static int recoverable_transfer(lua_State *lua, int sending) {
+    luaL_argcheck(lua, lua_istable(lua, 1) || lua_isuserdata(lua, 1), 1, "stream expected");
+    luaL_checktype(lua, 2, LUA_TFUNCTION);
+    lua_Integer reconnects = luaL_checkinteger(lua, 3);
+    lua_Integer delay = luaL_checkinteger(lua, 4);
+    luaL_argcheck(lua, reconnects >= 0 && (uint64_t)reconnects <= SIZE_MAX, 3, "invalid reconnect limit");
+    luaL_argcheck(lua, delay >= 0, 4, "invalid reconnect delay");
+    luaL_checkstack(lua, 32, "recovery callbacks");
+    lua_newtable(lua);
+    recovery_context ctx = {0};
+    ctx.lua = lua;
+    ctx.connector_index = lua_absindex(lua, 2);
+    ctx.cleanup_index = lua_absindex(lua, -1);
+    stream_context endpoint;
+    czarlib_stream native = stream(&endpoint, lua, 1, sending, !sending, 0);
+    char *message = NULL;
+    int status = sending
+        ? czarlib_send_recoverable_stream(&native, &ctx, recovery_connect, (size_t)reconnects,
+                                          (uint64_t)delay, &message)
+        : czarlib_receive_recoverable_stream(&native, &ctx, recovery_connect, (size_t)reconnects,
+                                             (uint64_t)delay, &message);
+    if (ctx.cleanup_recording_failed) {
+        lua_pushliteral(lua, "additional cleanup errors could not be recorded");
+        lua_rawseti(lua, ctx.cleanup_index, (lua_Integer)lua_rawlen(lua, ctx.cleanup_index) + 1);
+    }
+    if (status == 0 && lua_rawlen(lua, ctx.cleanup_index) == 0)
+        return finish(lua, status, message);
+    lua_pushnil(lua);
+    if (status == 0) {
+        lua_pushliteral(lua, "recovery connection cleanup failed");
+    } else if (endpoint.error[0]) {
+        lua_pushstring(lua, endpoint.error);
+    } else if (ctx.last_error[0]) {
+        lua_pushstring(lua, ctx.last_error);
+    } else if (message) {
+        lua_pushstring(lua, message);
+    } else {
+        lua_pushfstring(lua, "czarlib failed with status %d", status);
+    }
+    czarlib_string_free(message);
+    if (lua_rawlen(lua, ctx.cleanup_index) != 0) {
+        lua_pushvalue(lua, ctx.cleanup_index);
+        return 3;
+    }
+    return 2;
+}
+
+static int send_recoverable(lua_State *lua) { return recoverable_transfer(lua, 1); }
+static int receive_recoverable(lua_State *lua) { return recoverable_transfer(lua, 0); }
+
+#define COMPRESSED_STREAM_METATABLE "luazarlib.compressed_stream"
+#define MAX_COMPRESSED_READ (1024 * 1024)
+
+typedef struct {
+    stream_context context;
+    czarlib_compressed_stream *handle;
+    int busy;
+} compressed_stream;
+
+static int read_block_id(lua_State *lua, int options, const char *field,
+                         czarlib_stream_block_id *id) {
+    lua_getfield(lua, options, field);
+    if (lua_isnil(lua, -1)) {
+        lua_pop(lua, 1);
+        return 0;
+    }
+    luaL_checktype(lua, -1, LUA_TTABLE);
+    lua_getfield(lua, -1, "stream_id");
+    size_t length;
+    luaL_checktype(lua, -1, LUA_TSTRING);
+    const char *bytes = lua_tolstring(lua, -1, &length);
+    if (length != sizeof(id->stream_id))
+        luaL_error(lua, "%s.stream_id must contain 16 bytes", field);
+    memcpy(id->stream_id, bytes, sizeof(id->stream_id));
+    lua_pop(lua, 1);
+    lua_getfield(lua, -1, "block_index");
+    lua_Integer index = luaL_checkinteger(lua, -1);
+    if (index < 0 || (uint64_t)index > UINT32_MAX)
+        luaL_error(lua, "%s.block_index must be between 0 and 4294967295", field);
+    id->block_index = (uint32_t)index;
+    lua_pop(lua, 2);
+    return 1;
+}
+
+static void push_block_id(lua_State *lua, const czarlib_stream_block_id *id) {
+    lua_createtable(lua, 0, 2);
+    lua_pushlstring(lua, (const char *)id->stream_id, sizeof(id->stream_id));
+    lua_setfield(lua, -2, "stream_id");
+    lua_pushinteger(lua, (lua_Integer)id->block_index);
+    lua_setfield(lua, -2, "block_index");
+}
+
+static int compressed_new(lua_State *lua) {
+    luaL_argcheck(lua, lua_istable(lua, 1) || lua_isuserdata(lua, 1), 1, "stream expected");
+    size_t mode_length;
+    const char *mode = luaL_optlstring(lua, 2, "rw", &mode_length);
+    int readable = (mode_length == 1 && memcmp(mode, "r", 1) == 0) ||
+                   (mode_length == 2 && memcmp(mode, "rw", 2) == 0);
+    int writable = (mode_length == 1 && memcmp(mode, "w", 1) == 0) ||
+                   (mode_length == 2 && memcmp(mode, "rw", 2) == 0);
+    luaL_argcheck(lua, readable || writable, 2, "mode must be r, w, or rw");
+    int legacy = 0, has_write = 0, has_read = 0;
+    czarlib_stream_block_id next_write, next_read;
+    if (!lua_isnoneornil(lua, 3)) {
+        luaL_checktype(lua, 3, LUA_TTABLE);
+        lua_getfield(lua, 3, "legacy");
+        if (!lua_isnil(lua, -1)) luaL_checktype(lua, -1, LUA_TBOOLEAN);
+        legacy = lua_toboolean(lua, -1);
+        lua_pop(lua, 1);
+        has_write = read_block_id(lua, 3, "next_write", &next_write);
+        has_read = read_block_id(lua, 3, "next_read", &next_read);
+    }
+    luaL_argcheck(lua, !legacy || (!has_write && !has_read), 3,
+                  "legacy streams cannot resume with block IDs");
+    compressed_stream *wrapper = lua_newuserdatauv(lua, sizeof(*wrapper), 1);
+    memset(wrapper, 0, sizeof(*wrapper));
+    luaL_setmetatable(lua, COMPRESSED_STREAM_METATABLE);
+    lua_pushvalue(lua, 1);
+    lua_setiuservalue(lua, -2, 1);
+    czarlib_stream transport = stream(&wrapper->context, lua, 1, readable, writable, 0);
+    char *error = NULL;
+    int status = czarlib_compressed_stream_new(&transport, writable ? stream_flush : NULL,
+        legacy, has_write ? &next_write : NULL, has_read ? &next_read : NULL,
+        &wrapper->handle, &error);
+    if (status != 0) return finish(lua, status, error);
+    czarlib_string_free(error);
+    return 1;
+}
+
+static int compressed_begin(lua_State *lua, compressed_stream *wrapper) {
+    if (!wrapper->handle || wrapper->busy) {
+        lua_pushnil(lua);
+        lua_pushstring(lua, wrapper->busy ? "compressed stream callback cannot reenter the stream"
+                                         : "compressed stream is closed");
+        return 0;
+    }
+    luaL_checkstack(lua, 16, "compressed stream callback");
+    lua_getiuservalue(lua, 1, 1);
+    wrapper->context.lua = lua;
+    wrapper->context.index = lua_absindex(lua, -1);
+    wrapper->context.error[0] = '\0';
+    wrapper->busy = 1;
+    return 1;
+}
+
+static int compressed_result(lua_State *lua, compressed_stream *wrapper, int status, char *error) {
+    wrapper->busy = 0;
+    return stream_finish(lua, status, error, &wrapper->context, 1, 0, 0);
+}
+
+static int compressed_read(lua_State *lua) {
+    compressed_stream *wrapper = luaL_checkudata(lua, 1, COMPRESSED_STREAM_METATABLE);
+    lua_Integer requested = luaL_checkinteger(lua, 2);
+    luaL_argcheck(lua, requested >= 0, 2, "size must not be negative");
+    size_t capacity = requested > MAX_COMPRESSED_READ ? MAX_COMPRESSED_READ : (size_t)requested;
+    unsigned char *buffer = lua_newuserdatauv(lua, capacity ? capacity : 1, 0);
+    if (!compressed_begin(lua, wrapper)) return 2;
+    size_t count = 0;
+    char *error = NULL;
+    int status = czarlib_compressed_stream_read(wrapper->handle, buffer, capacity, &count, &error);
+    wrapper->busy = 0;
+    if (status != 0) return stream_finish(lua, status, error, &wrapper->context, 1, 0, 0);
+    czarlib_string_free(error);
+    lua_pushlstring(lua, (const char *)buffer, count);
+    return 1;
+}
+
+static int compressed_write(lua_State *lua) {
+    compressed_stream *wrapper = luaL_checkudata(lua, 1, COMPRESSED_STREAM_METATABLE);
+    size_t length;
+    luaL_checktype(lua, 2, LUA_TSTRING);
+    const char *data = lua_tolstring(lua, 2, &length);
+    if (!compressed_begin(lua, wrapper)) return 2;
+    size_t count = 0;
+    char *error = NULL;
+    int status = czarlib_compressed_stream_write(wrapper->handle,
+        (const unsigned char *)data, length, &count, &error);
+    wrapper->busy = 0;
+    if (status != 0) return stream_finish(lua, status, error, &wrapper->context, 1, 0, 0);
+    czarlib_string_free(error);
+    lua_pushinteger(lua, (lua_Integer)count);
+    return 1;
+}
+
+static int compressed_flush(lua_State *lua) {
+    compressed_stream *wrapper = luaL_checkudata(lua, 1, COMPRESSED_STREAM_METATABLE);
+    if (!compressed_begin(lua, wrapper)) return 2;
+    char *error = NULL;
+    int status = czarlib_compressed_stream_flush(wrapper->handle, &error);
+    return compressed_result(lua, wrapper, status, error);
+}
+
+static int compressed_block_id(lua_State *lua, int which) {
+    compressed_stream *wrapper = luaL_checkudata(lua, 1, COMPRESSED_STREAM_METATABLE);
+    if (!compressed_begin(lua, wrapper)) return 2;
+    czarlib_stream_block_id id;
+    int present = 0;
+    char *error = NULL;
+    int status = czarlib_compressed_stream_block_id(wrapper->handle, which, &id, &present, &error);
+    wrapper->busy = 0;
+    if (status != 0) return stream_finish(lua, status, error, &wrapper->context, 1, 0, 0);
+    czarlib_string_free(error);
+    if (present) push_block_id(lua, &id);
+    else lua_pushnil(lua);
+    return 1;
+}
+
+static int compressed_last_written(lua_State *lua) { return compressed_block_id(lua, 0); }
+static int compressed_last_read(lua_State *lua) { return compressed_block_id(lua, 1); }
+static int compressed_next_write(lua_State *lua) { return compressed_block_id(lua, 2); }
+
+static int compressed_close(lua_State *lua) {
+    compressed_stream *wrapper = luaL_checkudata(lua, 1, COMPRESSED_STREAM_METATABLE);
+    if (wrapper->busy) {
+        lua_pushnil(lua);
+        lua_pushliteral(lua, "compressed stream callback cannot reenter the stream");
+        return 2;
+    }
+    czarlib_compressed_stream_free(wrapper->handle);
+    wrapper->handle = NULL;
+    lua_pushnil(lua);
+    lua_setiuservalue(lua, 1, 1);
+    lua_pushboolean(lua, 1);
+    return 1;
+}
+
 int luaopen__luazarlib(lua_State *lua) {
     static const luaL_Reg functions[] = {
         {"execute_json", execute_json},
         {"create_archive_from_readers", create_from_readers},
         {"extract_single_file_to_writer", extract_to_writer},
+        {"compressed_stream", compressed_new},
+        {"send_recoverable_stream", send_recoverable},
+        {"receive_recoverable_stream", receive_recoverable},
         {NULL, NULL},
     };
+    static const luaL_Reg methods[] = {
+        {"read", compressed_read}, {"write", compressed_write}, {"flush", compressed_flush},
+        {"last_written_block", compressed_last_written}, {"last_read_block", compressed_last_read},
+        {"next_write_block", compressed_next_write}, {"close", compressed_close},
+        {"__gc", compressed_close}, {"__close", compressed_close},
+        {NULL, NULL},
+    };
+    luaL_newmetatable(lua, COMPRESSED_STREAM_METATABLE);
+    luaL_setfuncs(lua, methods, 0);
+    lua_pushvalue(lua, -1);
+    lua_setfield(lua, -2, "__index");
+    lua_pop(lua, 1);
     luaL_newlib(lua, functions);
     return 1;
 }

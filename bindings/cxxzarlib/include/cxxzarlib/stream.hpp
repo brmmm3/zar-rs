@@ -2,11 +2,14 @@
 #define CXXZARLIB_STREAM_HPP
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <functional>
 #include <iosfwd>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -56,6 +59,44 @@ private:
     std::unique_ptr<Impl> impl_;
     bool block_id(int which, StreamBlockId &id) const;
 };
+
+struct StreamRecoveryOptions {
+    std::size_t max_reconnects = 3;
+    std::chrono::milliseconds reconnect_delay{100};
+};
+
+// Each connector call returns a fresh, bidirectional connection.
+class RecoveryConnection {
+public:
+    virtual ~RecoveryConnection() = default;
+    virtual std::size_t read(unsigned char *buffer, std::size_t capacity) = 0;
+    virtual std::size_t write(const unsigned char *buffer, std::size_t length) = 0;
+    virtual void flush() = 0;
+    virtual void close() = 0;
+};
+
+using RecoveryConnector = std::function<std::unique_ptr<RecoveryConnection>()>;
+
+// Exposes both the transfer exception (if any) and all recorded close failures.
+class RecoveryError : public std::runtime_error {
+public:
+    RecoveryError(std::exception_ptr transfer_error,
+                  std::vector<std::exception_ptr> close_errors,
+                  bool close_error_recording_failed);
+    std::exception_ptr transfer_error() const noexcept;
+    const std::vector<std::exception_ptr> &close_errors() const noexcept;
+    bool close_error_recording_failed() const noexcept;
+
+private:
+    std::exception_ptr transfer_error_;
+    std::vector<std::exception_ptr> close_errors_;
+    bool close_error_recording_failed_;
+};
+
+void send_recoverable_stream(std::istream &source, const RecoveryConnector &connector,
+                             const StreamRecoveryOptions &options = {});
+void receive_recoverable_stream(std::ostream &destination, const RecoveryConnector &connector,
+                                const StreamRecoveryOptions &options = {});
 
 } // namespace cxxzarlib
 

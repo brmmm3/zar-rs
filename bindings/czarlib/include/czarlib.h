@@ -12,7 +12,7 @@ extern "C" {
  * Run a ZAR archive operation using a UTF-8 JSON object as input.
  *
  * Supported operation names:
- *   create_archive, add_archive, remove_archive, read_custom_metadata,
+ *   create_archive, add_archive, remove_archive, rename_archive_entries, read_custom_metadata,
  *   update_custom_metadata, update_commit_details, join_archive, undo_archive, remove_archive_commits,
  *   encrypt_archive_commits, decrypt_archive_commits, check_archive,
  *   info_archive, cross_commit_references, list_archive, diff_archive, grep_archive, extract_archive,
@@ -64,6 +64,30 @@ int czarlib_remove_archive_commits(
     const char *output, const czarlib_bytes *default_password,
     const czarlib_commit_password *passwords, size_t password_count,
     int *replay_validated, char **error_message);
+
+typedef struct {
+    const char *from;
+    const char *to;
+} czarlib_archive_rename;
+
+/*
+ * Rename or move entries in one commit. Paths are canonical UTF-8 archive
+ * paths. base is NULL for a normal archive or names the base of an overlay.
+ * The array must be nonempty. password, when non-NULL, is both the default
+ * history password and the new commit encryption password. Per-commit
+ * passwords override the default for history only. Password buffers and array
+ * ownership follow czarlib_remove_archive_commits. NULL aead/scope select
+ * "aes-256-gcm"/"header-and-data"; other supported values are documented in
+ * README.md. All inputs are caller-owned and retained only during the call.
+ *
+ * error_message is a required writable, non-aliasing slot initialized to NULL.
+ * Return codes and error ownership match czarlib_execute_json.
+ */
+int czarlib_rename_archive_entries(
+    const char *archive, const czarlib_archive_rename *renames, size_t rename_count,
+    const char *base, const czarlib_bytes *password,
+    const czarlib_commit_password *passwords, size_t password_count,
+    const char *aead, const char *scope, char **error_message);
 
 typedef int (*czarlib_read_callback)(void *context, unsigned char *buffer,
                                      size_t capacity, size_t *count);
@@ -153,6 +177,63 @@ int czarlib_compressed_stream_block_id(const czarlib_compressed_stream *stream,
     int which, czarlib_stream_block_id *id, int *present, char **error_message);
 /* NULL is accepted. */
 void czarlib_compressed_stream_free(czarlib_compressed_stream *stream);
+
+/* Statuses for recovery connector and connection I/O callbacks only. */
+enum czarlib_recovery_status {
+    CZARLIB_RECOVERY_OK = 0,
+    CZARLIB_RECOVERY_ERROR = 1,
+    CZARLIB_RECOVERY_UNEXPECTED_EOF = 2,
+    CZARLIB_RECOVERY_BROKEN_PIPE = 3,
+    CZARLIB_RECOVERY_CONNECTION_ABORTED = 4,
+    CZARLIB_RECOVERY_CONNECTION_RESET = 5,
+    CZARLIB_RECOVERY_CONNECTION_REFUSED = 6,
+    CZARLIB_RECOVERY_NOT_CONNECTED = 7,
+    CZARLIB_RECOVERY_TIMED_OUT = 8,
+    CZARLIB_RECOVERY_WOULD_BLOCK = 9
+};
+
+typedef void (*czarlib_release_callback)(void *context);
+typedef struct {
+    czarlib_stream stream;
+    czarlib_flush_callback flush;
+    czarlib_release_callback release;
+} czarlib_recovery_connection;
+typedef int (*czarlib_recovery_connect_callback)(
+    void *context, czarlib_recovery_connection *connection);
+
+/*
+ * Automatic recoverable transfer over the ZARREC01 protocol, which is not
+ * compatible with czarlib_compressed_stream. Source needs read; destination
+ * needs write. The connector is called for the initial connection and again
+ * on retry, returning a fresh bidirectional stream with read, write, flush and
+ * release callbacks. When release is provided, a successful connection is
+ * released exactly once before reconnecting or returning, even if another
+ * callback is missing. Without release, the connector must reclaim its context.
+ * The release callback cannot report errors and must not unwind. On connector
+ * failure the connector owns cleanup of any resources it created. On success
+ * the connection context stays valid until release; seek is unused.
+ *
+ * Connector/read/write/flush use the recovery status constants above; values
+ * 2-9 are retryable, and all other nonzero statuses are fatal. EOF returned as
+ * a successful zero-length read is also retryable. Source and destination use
+ * the normal stream status contract and errors are never retried. Short I/O
+ * is supported. max_reconnects is a total retry limit after the first attempt;
+ * reconnect_delay_ms is the delay before each retry. Callbacks are synchronous
+ * and must not unwind. Other pointers and contexts remain caller-owned; the
+ * source/destination are not flushed or closed. A failure may leave partial
+ * output; acknowledge means written, not durable, and losing the final
+ * acknowledgement leaves completion uncertain. Connector implementations must
+ * authenticate the same peer each time and set timeouts. Checksums do not
+ * encrypt or authenticate. State exists only for this call.
+ *
+ * Returns/status/error ownership follow the streaming operations above.
+ */
+int czarlib_send_recoverable_stream(const czarlib_stream *source,
+    void *connector_context, czarlib_recovery_connect_callback connector,
+    size_t max_reconnects, uint64_t reconnect_delay_ms, char **error_message);
+int czarlib_receive_recoverable_stream(const czarlib_stream *destination,
+    void *connector_context, czarlib_recovery_connect_callback connector,
+    size_t max_reconnects, uint64_t reconnect_delay_ms, char **error_message);
 
 /* Free a returned error or JSON response. NULL is accepted. */
 void czarlib_string_free(char *value);

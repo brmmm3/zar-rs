@@ -19,15 +19,20 @@ public static partial class ZarLibrary
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int SeekCallback(IntPtr context, int origin, long offset, out ulong position);
 
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int FlushCallback(IntPtr context);
+
     private static readonly ReadCallback ReadDelegate = ReadStream;
     private static readonly WriteCallback WriteDelegate = WriteStream;
     private static readonly SeekCallback SeekDelegate = SeekStream;
+    private static readonly FlushCallback FlushDelegate = FlushStream;
     private static readonly IntPtr ReadPointer = Marshal.GetFunctionPointerForDelegate(ReadDelegate);
     private static readonly IntPtr WritePointer = Marshal.GetFunctionPointerForDelegate(WriteDelegate);
     private static readonly IntPtr SeekPointer = Marshal.GetFunctionPointerForDelegate(SeekDelegate);
+    internal static readonly IntPtr FlushPointer = Marshal.GetFunctionPointerForDelegate(FlushDelegate);
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct NativeStream
+    internal struct NativeStream
     {
         public IntPtr Context;
         public IntPtr Read;
@@ -52,16 +57,18 @@ public static partial class ZarLibrary
         in NativeStream archive, byte[] path, in NativeStream destination,
         byte[] optionsJson, out ulong written, out IntPtr errorMessage);
 
-    private sealed class StreamCall : IDisposable
+    internal sealed class StreamCall : IDisposable
     {
         private readonly List<GCHandle> _handles = new();
         public ExceptionDispatchInfo? Failure { get; set; }
+        internal RecoveryCall? Recovery { get; init; }
 
         public NativeStream Add(Stream stream)
         {
             ArgumentNullException.ThrowIfNull(stream);
             var handle = GCHandle.Alloc(new StreamContext(this, stream));
-            _handles.Add(handle);
+            try { _handles.Add(handle); }
+            catch { handle.Free(); throw; }
             return new NativeStream
             {
                 Context = GCHandle.ToIntPtr(handle),
@@ -162,6 +169,23 @@ public static partial class ZarLibrary
                 _ => throw new IOException("Invalid native seek origin"),
             };
             position = checked((ulong)state.Stream.Seek(offset, seekOrigin));
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            if (state != null) state.Call.Failure ??= ExceptionDispatchInfo.Capture(ex);
+            return 1;
+        }
+    }
+
+    private static int FlushStream(IntPtr context)
+    {
+        StreamContext? state = null;
+        try
+        {
+            state = (StreamContext)GCHandle.FromIntPtr(context).Target!;
+            if (state.Call.Failure != null) return 1;
+            state.Stream.Flush();
             return 0;
         }
         catch (Exception ex)

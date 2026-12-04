@@ -91,6 +91,53 @@ public sealed partial class ZarLibTests : IDisposable
     }
 
     [Fact]
+    public void RenameArchiveEntriesPreservesHistoryAndRejectsInvalidInputs()
+    {
+        Write("first.txt", "first");
+        Write("second.txt", "second");
+        ZarLibrary.CreateArchive(new { archive = "history.zar", paths = new[] { "first.txt", "second.txt" } });
+        var before = File.ReadAllBytes("history.zar");
+        Assert.Throws<ArgumentException>(() => ZarLibrary.RenameArchiveEntries("history.zar", []));
+        Assert.Throws<ArgumentException>(() => ZarLibrary.RenameArchiveEntries("history.zar", [("first\0.txt", "new")]));
+        Assert.Throws<ZarException>(() => ZarLibrary.RenameArchiveEntries("history.zar", [("../first", "new")]));
+        Assert.Throws<ZarException>(() => ZarLibrary.RenameArchiveEntries("history.zar", [("first.txt", "second.txt")]));
+        Assert.Equal(before, File.ReadAllBytes("history.zar"));
+        ZarLibrary.RenameArchiveEntries("history.zar",
+            [("first.txt", "new-first"), ("second.txt", "new-second")]);
+        var current = ZarLibrary.ExtractArchiveToMemory(new { archive = "history.zar" });
+        var previous = ZarLibrary.ExtractArchiveToMemory(new { archive = "history.zar", to = "00000001" });
+        AssertFile(current, "new-first", "first");
+        AssertFile(current, "new-second", "second");
+        AssertFile(previous, "first.txt", "first");
+        Assert.DoesNotContain("first.txt", current.Keys);
+    }
+
+    [Fact]
+    public void RenameArchiveEntriesSupportsBinaryAndEmptyPasswords()
+    {
+        Write("input", "data");
+        ZarLibrary.CreateArchive(new { archive = "history.zar", paths = new[] { "input" } });
+        byte[] binary = [0, 255, 42];
+        ZarLibrary.RenameArchiveEntries("history.zar", [("input", "moved")],
+            password: binary, aead: "chacha20-poly1305");
+        var before = File.ReadAllBytes("history.zar");
+        Assert.Throws<ZarException>(() => ZarLibrary.RenameArchiveEntries(
+            "history.zar", [("moved", "again")], password: [1]));
+        Assert.Equal(before, File.ReadAllBytes("history.zar"));
+        ZarLibrary.RenameArchiveEntries("history.zar", [("moved", "again")],
+            password: [], passwords: new Dictionary<string, byte[]> { ["00000002"] = binary });
+        ZarLibrary.RenameArchiveEntries("history.zar", [("again", "final")],
+            passwords: new Dictionary<string, byte[]> { ["00000002"] = binary, ["00000003"] = [] });
+        using var info = JsonDocument.Parse(ZarLibrary.InfoArchive(new { archive = "history.zar" }));
+        var commits = info.RootElement.EnumerateArray().ToArray();
+        Assert.Equal(4, commits.Length);
+        Assert.True(commits[1].GetProperty("header_encrypted").GetBoolean());
+        Assert.True(commits[2].GetProperty("header_encrypted").GetBoolean());
+        Assert.False(commits[3].GetProperty("header_encrypted").GetBoolean());
+        Assert.Equal(new byte[] { 0, 255, 42 }, binary);
+    }
+
+    [Fact]
     public void FullArchiveOperations()
     {
         Fixture();

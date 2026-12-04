@@ -1,4 +1,7 @@
+import errno
 import io
+import queue
+import socket
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -84,6 +87,181 @@ def test_stream_creation_is_compatible_with_path_operations(tmp_path):
 
 class MarkerError(Exception):
     pass
+
+
+@pytest.mark.parametrize("fault", ["partial", "lost_ack", "connect"])
+def test_recoverable_stream_reconnects_without_duplicate_output(fault):
+    pairs = queue.Queue()
+    sockets = []
+    sender_connections = 0
+    receiver_connections = 0
+
+    class Transport:
+        def __init__(self, sock, fault=None):
+            self.sock = sock
+            self.fault = fault
+            self.writes = 0
+
+        def read(self, size):
+            result = self.sock.recv(size)
+            if self.fault == "lost_ack" and result:
+                self.sock.close()
+                self.fault = None
+                raise ConnectionResetError("lost acknowledgement")
+            return result
+
+        def write(self, data):
+            self.writes += 1
+            if self.fault == "partial" and self.writes > 1:
+                if self.writes == 2:
+                    return self.sock.send(data[:20])
+                self.sock.close()
+                self.fault = None
+                raise ConnectionResetError("partial block")
+            return self.sock.send(data)
+
+        def flush(self):
+            pass
+
+    def connect_sender():
+        nonlocal sender_connections
+        sender_connections += 1
+        if fault == "connect" and sender_connections == 1:
+            raise ConnectionRefusedError("temporary")
+        left, right = socket.socketpair()
+        for sock in (left, right):
+            sock.settimeout(3)
+            sockets.append(sock)
+        pairs.put(right)
+        return Transport(left, fault if sender_connections == 1 else None)
+
+    def connect_receiver():
+        nonlocal receiver_connections
+        receiver_connections += 1
+        return Transport(pairs.get(timeout=3))
+
+    payload = bytes(range(251)) * 4300
+    output = io.BytesIO()
+    try:
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            receiver = executor.submit(
+                pyzarlib.receive_recoverable_stream,
+                output, connect_receiver, max_reconnects=3, reconnect_delay_ms=0,
+            )
+            pyzarlib.send_recoverable_stream(
+                io.BytesIO(payload), connect_sender, max_reconnects=3, reconnect_delay_ms=0
+            )
+            receiver.result(timeout=5)
+        assert output.getvalue() == payload
+        assert sender_connections == 2
+        assert receiver_connections == (1 if fault == "connect" else 2)
+        assert not output.closed
+    finally:
+        for sock in sockets:
+            sock.close()
+
+
+def test_recoverable_stream_errors_and_retry_limits():
+    attempts = 0
+
+    def offline():
+        nonlocal attempts
+        attempts += 1
+        raise ConnectionRefusedError("offline")
+
+    with pytest.raises(ConnectionRefusedError, match="offline"):
+        pyzarlib.send_recoverable_stream(
+            io.BytesIO(b"data"), offline, max_reconnects=2, reconnect_delay_ms=0
+        )
+    assert attempts == 3
+
+    attempts = 0
+
+    def disconnected():
+        nonlocal attempts
+        attempts += 1
+        raise OSError(errno.ENOTCONN, "not connected")
+
+    with pytest.raises(OSError, match="not connected"):
+        pyzarlib.send_recoverable_stream(
+            io.BytesIO(), disconnected, max_reconnects=1, reconnect_delay_ms=0
+        )
+    assert attempts == 2
+
+    def bad_connector():
+        raise MarkerError("connector failed")
+
+    with pytest.raises(MarkerError, match="connector failed"):
+        pyzarlib.receive_recoverable_stream(io.BytesIO(), bad_connector)
+
+    class BadSource:
+        def read(self, size):
+            raise MarkerError("source failed")
+
+    with pytest.raises(MarkerError, match="source failed"):
+        pyzarlib.send_recoverable_stream(BadSource(), bad_connector)
+
+    class BrokenTransport:
+        def write(self, data):
+            raise ConnectionResetError("write failed")
+
+        def flush(self):
+            pass
+
+    with pytest.raises(ConnectionResetError, match="write failed"):
+        pyzarlib.send_recoverable_stream(
+            io.BytesIO(), BrokenTransport, max_reconnects=1, reconnect_delay_ms=0
+        )
+
+    class BadFlush:
+        def write(self, data):
+            return len(data)
+
+        def flush(self):
+            return 1
+
+    with pytest.raises(TypeError, match="flush.*None"):
+        pyzarlib.send_recoverable_stream(io.BytesIO(), BadFlush, max_reconnects=0)
+
+
+def test_recoverable_stream_propagates_destination_errors():
+    left, right = socket.socketpair()
+    left.settimeout(3)
+    right.settimeout(3)
+
+    class Transport:
+        def __init__(self, sock):
+            self.sock = sock
+
+        def read(self, size):
+            return self.sock.recv(size)
+
+        def write(self, data):
+            return self.sock.send(data)
+
+        def flush(self):
+            pass
+
+    class BadDestination:
+        def write(self, data):
+            right.close()
+            raise MarkerError("destination failed")
+
+    try:
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            sender = executor.submit(
+                pyzarlib.send_recoverable_stream,
+                io.BytesIO(b"payload"), lambda: Transport(left), max_reconnects=0,
+            )
+            with pytest.raises(MarkerError, match="destination failed"):
+                pyzarlib.receive_recoverable_stream(
+                    BadDestination(), lambda: Transport(right), max_reconnects=0
+                )
+            with pytest.raises((ConnectionError, RuntimeError)):
+                sender.result(timeout=5)
+    finally:
+        left.close()
+        right.close()
 
 
 def test_compressed_stream_roundtrip_and_resume():

@@ -1,17 +1,22 @@
 package org.zar.jarlib.jni;
 
 import java.io.IOException;
+import java.io.EOFException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.ref.Cleaner;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.charset.CharacterCodingException;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.Path;
+import java.net.SocketTimeoutException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 
 /** JNI binding to the czarlib archive APIs. */
 public final class ZarLibrary {
@@ -33,6 +38,17 @@ public final class ZarLibrary {
             StreamBridge archive, byte[][] paths, StreamBridge[] inputs, byte[] options);
     private static native String extractToWriterNative(
             StreamBridge archive, byte[] path, StreamBridge output, byte[] options, long[] written);
+    private static native long compressedNewNative(boolean read, boolean write, boolean legacy,
+            byte[] nextWrite, byte[] nextRead) throws ZarException;
+    private static native int compressedReadNative(long handle, StreamBridge bridge,
+            byte[] bytes, int offset, int length) throws IOException, ZarException;
+    private static native int compressedWriteNative(long handle, StreamBridge bridge,
+            byte[] bytes, int offset, int length) throws IOException, ZarException;
+    private static native void compressedFlushNative(long handle, StreamBridge bridge) throws IOException, ZarException;
+    private static native byte[] compressedBlockIdNative(long handle, int which) throws ZarException;
+    private static native void compressedFreeNative(long handle);
+    private static native String recoverableNative(StreamBridge endpoint, RecoveryBridge recovery,
+            boolean sending, int maxReconnects, long delayMillis) throws IOException;
 
     /** A regular file to archive; its stream is consumed but not closed. */
     public record StreamInput(String path, InputStream input) {
@@ -101,6 +117,7 @@ public final class ZarLibrary {
         StreamBridge(InputStream input) { this.input = input; output = null; channel = null; }
         StreamBridge(OutputStream output) { input = null; this.output = output; channel = null; }
         StreamBridge(SeekableByteChannel channel) { input = null; output = null; this.channel = channel; }
+        StreamBridge(InputStream input, OutputStream output) { this.input = input; this.output = output; channel = null; }
 
         private int read(byte[] bytes) throws IOException {
             int n = input != null ? input.read(bytes) : channel.read(ByteBuffer.wrap(bytes));
@@ -118,6 +135,10 @@ public final class ZarLibrary {
             return n;
         }
 
+        private void flush() throws IOException {
+            if (output != null) output.flush();
+        }
+
         private long seek(int origin, long offset) throws IOException {
             long base = switch (origin) {
                 case 0 -> 0;
@@ -132,6 +153,319 @@ public final class ZarLibrary {
                 return channel.position();
             } catch (ArithmeticException e) {
                 throw new IOException("seek position overflow", e);
+            }
+        }
+    }
+
+    /** A fresh bidirectional connection, owned and closed by the recovery operation. */
+    public interface RecoveryConnection extends AutoCloseable {
+        InputStream input();
+        OutputStream output();
+        @Override void close() throws IOException;
+    }
+
+    @FunctionalInterface
+    public interface RecoveryConnector {
+        RecoveryConnection connect() throws IOException;
+    }
+
+    public record StreamRecoveryOptions(int maxReconnects, long reconnectDelayMillis) {
+        public StreamRecoveryOptions {
+            if (maxReconnects < 0 || reconnectDelayMillis < 0)
+                throw new IllegalArgumentException("recovery options must be nonnegative");
+        }
+
+        public static StreamRecoveryOptions defaults() {
+            return new StreamRecoveryOptions(3, 100);
+        }
+    }
+
+    /** Explicitly identifies a retryable connector or transport failure. */
+    public enum RecoveryErrorKind {
+        UNEXPECTED_EOF, BROKEN_PIPE, CONNECTION_ABORTED, CONNECTION_RESET,
+        CONNECTION_REFUSED, NOT_CONNECTED, TIMED_OUT, WOULD_BLOCK
+    }
+
+    public static final class RecoveryException extends IOException {
+        private final RecoveryErrorKind kind;
+
+        public RecoveryException(RecoveryErrorKind kind, String message) {
+            super(message);
+            this.kind = Objects.requireNonNull(kind, "kind");
+        }
+
+        public RecoveryException(RecoveryErrorKind kind, String message, Throwable cause) {
+            super(message, cause);
+            this.kind = Objects.requireNonNull(kind, "kind");
+        }
+
+        public RecoveryErrorKind kind() { return kind; }
+    }
+
+    private static final class RecoveryBridge {
+        private final RecoveryConnector connector;
+        private final List<Throwable> cleanupFailures = new ArrayList<>();
+        private RecoveryConnection connection;
+        private Throwable lastFailure;
+
+        RecoveryBridge(RecoveryConnector connector) { this.connector = connector; }
+
+        private StreamBridge connect() throws IOException {
+            RecoveryConnection next = Objects.requireNonNull(connector.connect(), "connector returned null");
+            try {
+                StreamBridge stream = new StreamBridge(
+                        Objects.requireNonNull(next.input(), "connection input"),
+                        Objects.requireNonNull(next.output(), "connection output"));
+                connection = next;
+                lastFailure = null;
+                return stream;
+            } catch (RuntimeException | Error failure) {
+                try { next.close(); } catch (Throwable cleanup) { cleanupFailures.add(cleanup); }
+                throw failure;
+            }
+        }
+
+        private int failed(Throwable failure) {
+            lastFailure = failure;
+            if (failure instanceof RecoveryException recovery) return switch (recovery.kind()) {
+                case UNEXPECTED_EOF -> 2;
+                case BROKEN_PIPE -> 3;
+                case CONNECTION_ABORTED -> 4;
+                case CONNECTION_RESET -> 5;
+                case CONNECTION_REFUSED -> 6;
+                case NOT_CONNECTED -> 7;
+                case TIMED_OUT -> 8;
+                case WOULD_BLOCK -> 9;
+            };
+            if (failure instanceof EOFException) return 2;
+            if (failure instanceof SocketTimeoutException) return 8;
+            return 1;
+        }
+
+        private void release() {
+            RecoveryConnection current = connection;
+            connection = null;
+            try { current.close(); } catch (Throwable failure) { cleanupFailures.add(failure); }
+        }
+
+        private void finish(Throwable failure, String nativeError) throws IOException, ZarException {
+            if (failure == null && nativeError != null)
+                failure = lastFailure != null ? lastFailure : new ZarException(nativeError);
+            if (!cleanupFailures.isEmpty()) {
+                if (failure == null) failure = new IOException("recovery connection cleanup failed");
+                for (Throwable cleanup : cleanupFailures) {
+                    if (cleanup == failure)
+                        failure.addSuppressed(new IOException("recovery connection cleanup failed", cleanup));
+                    else
+                        failure.addSuppressed(cleanup);
+                }
+            }
+            if (failure instanceof IOException error) throw error;
+            if (failure instanceof ZarException error) throw error;
+            if (failure instanceof RuntimeException error) throw error;
+            if (failure instanceof Error error) throw error;
+            if (failure != null) throw new IOException("recovery callback failed", failure);
+        }
+    }
+
+    private static void recoverable(StreamBridge endpoint, RecoveryConnector connector,
+            StreamRecoveryOptions options, boolean sending) throws IOException, ZarException {
+        RecoveryBridge recovery = new RecoveryBridge(Objects.requireNonNull(connector, "connector"));
+        Objects.requireNonNull(options, "options");
+        String nativeError = null;
+        Throwable failure = null;
+        try {
+            nativeError = recoverableNative(endpoint, recovery, sending,
+                    options.maxReconnects(), options.reconnectDelayMillis());
+        } catch (Throwable error) {
+            failure = error;
+        }
+        recovery.finish(failure, nativeError);
+    }
+
+    /** Sends without closing the source; each connection is closed by the operation. */
+    public static void sendRecoverableStream(InputStream source, RecoveryConnector connector,
+            StreamRecoveryOptions options) throws IOException, ZarException {
+        recoverable(new StreamBridge(Objects.requireNonNull(source, "source")), connector, options, true);
+    }
+
+    public static void sendRecoverableStream(InputStream source, RecoveryConnector connector)
+            throws IOException, ZarException {
+        sendRecoverableStream(source, connector, StreamRecoveryOptions.defaults());
+    }
+
+    /** Receives without flushing or closing the destination. */
+    public static void receiveRecoverableStream(OutputStream destination, RecoveryConnector connector,
+            StreamRecoveryOptions options) throws IOException, ZarException {
+        recoverable(new StreamBridge(Objects.requireNonNull(destination, "destination")), connector, options, false);
+    }
+
+    public static void receiveRecoverableStream(OutputStream destination, RecoveryConnector connector)
+            throws IOException, ZarException {
+        receiveRecoverableStream(destination, connector, StreamRecoveryOptions.defaults());
+    }
+
+    /** A transport-direction identifier and its unsigned 32-bit block index. */
+    public record StreamBlockId(UUID streamId, long blockIndex) {
+        public StreamBlockId {
+            Objects.requireNonNull(streamId, "streamId");
+            if (blockIndex < 0 || blockIndex > 0xffff_ffffL)
+                throw new IllegalArgumentException("blockIndex must fit in an unsigned 32-bit integer");
+        }
+
+        private byte[] encode() {
+            return ByteBuffer.allocate(20).putLong(streamId.getMostSignificantBits())
+                    .putLong(streamId.getLeastSignificantBits()).putInt((int) blockIndex).array();
+        }
+
+        private static StreamBlockId decode(byte[] bytes) {
+            ByteBuffer data = ByteBuffer.wrap(bytes);
+            return new StreamBlockId(new UUID(data.getLong(), data.getLong()),
+                    Integer.toUnsignedLong(data.getInt()));
+        }
+    }
+
+    /**
+     * Compressed transport over caller-owned streams. Close does not flush or close them.
+     * Calls are serialized and callbacks must not reenter this object.
+     */
+    public static final class CompressedStream implements AutoCloseable {
+        private static final Cleaner CLEANER = Cleaner.create();
+        private static final int MAX_TRANSFER = 1024 * 1024;
+        private final StreamBridge bridge;
+        private final State state;
+        private final Cleaner.Cleanable cleanable;
+
+        private static final class State implements Runnable {
+            private long handle;
+            private boolean busy;
+            State(long handle) { this.handle = handle; }
+            private void begin() throws IOException {
+                if (handle == 0) throw new IOException("compressed stream is closed");
+                if (busy) throw new IOException("compressed stream callbacks cannot reenter the stream");
+                busy = true;
+            }
+            @Override public synchronized void run() {
+                if (handle != 0) {
+                    compressedFreeNative(handle);
+                    handle = 0;
+                }
+            }
+        }
+
+        public CompressedStream(InputStream input, OutputStream output) throws ZarException {
+            this(input, output, false, null, null);
+        }
+
+        public CompressedStream(InputStream input, OutputStream output, boolean legacy,
+                StreamBlockId nextWrite, StreamBlockId nextRead) throws ZarException {
+            if (input == null && output == null) throw new IllegalArgumentException("input or output is required");
+            if (legacy && (nextWrite != null || nextRead != null))
+                throw new IllegalArgumentException("legacy streams cannot resume with block IDs");
+            bridge = new StreamBridge(input, output);
+            long handle = compressedNewNative(input != null, output != null, legacy,
+                    nextWrite == null ? null : nextWrite.encode(), nextRead == null ? null : nextRead.encode());
+            try {
+                state = new State(handle);
+                cleanable = CLEANER.register(this, state);
+            } catch (RuntimeException | Error failure) {
+                compressedFreeNative(handle);
+                throw failure;
+            }
+        }
+
+        /** Reads bytes, returning -1 at EOF, or 0 for an empty request. */
+        public int read(byte[] bytes, int offset, int length) throws IOException, ZarException {
+            Objects.checkFromIndexSize(offset, length, bytes.length);
+            synchronized (state) {
+                state.begin();
+                try {
+                    if (bridge.input == null) throw new IOException("transport is not readable");
+                    int count = compressedReadNative(state.handle, bridge, bytes, offset, Math.min(length, MAX_TRANSFER));
+                    return count == 0 && length != 0 ? -1 : count;
+                } finally { state.busy = false; }
+            }
+        }
+
+        /** Writes all bytes or throws; failures may leave partial transport output. */
+        public void write(byte[] bytes, int offset, int length) throws IOException, ZarException {
+            Objects.checkFromIndexSize(offset, length, bytes.length);
+            synchronized (state) {
+                state.begin();
+                try {
+                    if (bridge.output == null) throw new IOException("transport is not writable");
+                    int total = 0;
+                    while (total < length) {
+                        int count = compressedWriteNative(state.handle, bridge, bytes, offset + total,
+                                Math.min(length - total, MAX_TRANSFER));
+                        if (count <= 0) throw new IOException("compressed stream made no write progress");
+                        total += count;
+                    }
+                } finally { state.busy = false; }
+            }
+        }
+
+        public void flush() throws IOException, ZarException {
+            synchronized (state) {
+                state.begin();
+                try { compressedFlushNative(state.handle, bridge); }
+                finally { state.busy = false; }
+            }
+        }
+
+        private StreamBlockId blockId(int which) throws IOException, ZarException {
+            synchronized (state) {
+                state.begin();
+                try {
+                    byte[] bytes = compressedBlockIdNative(state.handle, which);
+                    return bytes == null ? null : StreamBlockId.decode(bytes);
+                } finally { state.busy = false; }
+            }
+        }
+
+        public StreamBlockId lastWrittenBlock() throws IOException, ZarException { return blockId(0); }
+        public StreamBlockId lastReadBlock() throws IOException, ZarException { return blockId(1); }
+        public StreamBlockId nextWriteBlock() throws IOException, ZarException { return blockId(2); }
+
+        /** Returns an input view whose close also closes this wrapper. */
+        public InputStream inputStream() {
+            if (bridge.input == null) throw new IllegalStateException("transport is not readable");
+            return new InputStream() {
+                @Override public int read() throws IOException {
+                    byte[] byteValue = new byte[1];
+                    return read(byteValue, 0, 1) < 0 ? -1 : Byte.toUnsignedInt(byteValue[0]);
+                }
+                @Override public int read(byte[] bytes, int offset, int length) throws IOException {
+                    try { return CompressedStream.this.read(bytes, offset, length); }
+                    catch (ZarException e) { throw new IOException("compressed stream read failed", e); }
+                }
+                @Override public void close() throws IOException { CompressedStream.this.close(); }
+            };
+        }
+
+        /** Returns an output view whose close also closes this wrapper, without flushing it. */
+        public OutputStream outputStream() {
+            if (bridge.output == null) throw new IllegalStateException("transport is not writable");
+            return new OutputStream() {
+                @Override public void write(int value) throws IOException {
+                    write(new byte[] {(byte) value}, 0, 1);
+                }
+                @Override public void write(byte[] bytes, int offset, int length) throws IOException {
+                    try { CompressedStream.this.write(bytes, offset, length); }
+                    catch (ZarException e) { throw new IOException("compressed stream write failed", e); }
+                }
+                @Override public void flush() throws IOException {
+                    try { CompressedStream.this.flush(); }
+                    catch (ZarException e) { throw new IOException("compressed stream flush failed", e); }
+                }
+                @Override public void close() throws IOException { CompressedStream.this.close(); }
+            };
+        }
+
+        @Override public void close() throws IOException {
+            synchronized (state) {
+                if (state.busy) throw new IOException("compressed stream callbacks cannot reenter the stream");
+                cleanable.clean();
             }
         }
     }

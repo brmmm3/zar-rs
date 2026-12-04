@@ -1,10 +1,14 @@
 use crate::{content_aead, encoding_options, parse_encryption_scope, password_set, runtime_error};
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::exceptions::{
+    PyBlockingIOError, PyBrokenPipeError, PyConnectionAbortedError, PyConnectionRefusedError,
+    PyConnectionResetError, PyEOFError, PyOSError, PyTimeoutError, PyTypeError, PyValueError,
+};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes};
 use std::collections::HashMap;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use zarlib::operations::{self, StreamBlockId, StreamEncryption, StreamInput};
 
 type CallbackError = Arc<Mutex<Option<PyErr>>>;
@@ -129,6 +133,173 @@ impl Write for PythonTransport {
             Ok(())
         })
     }
+}
+
+fn recovery_error(error: PyErr) -> io::Error {
+    let kind = Python::attach(|py| {
+        if error.is_instance_of::<PyBrokenPipeError>(py) {
+            io::ErrorKind::BrokenPipe
+        } else if error.is_instance_of::<PyConnectionAbortedError>(py) {
+            io::ErrorKind::ConnectionAborted
+        } else if error.is_instance_of::<PyConnectionResetError>(py) {
+            io::ErrorKind::ConnectionReset
+        } else if error.is_instance_of::<PyConnectionRefusedError>(py) {
+            io::ErrorKind::ConnectionRefused
+        } else if error.is_instance_of::<PyTimeoutError>(py) {
+            io::ErrorKind::TimedOut
+        } else if error.is_instance_of::<PyBlockingIOError>(py) {
+            io::ErrorKind::WouldBlock
+        } else if error.is_instance_of::<PyEOFError>(py) {
+            io::ErrorKind::UnexpectedEof
+        } else if error.is_instance_of::<PyOSError>(py) {
+            error
+                .value(py)
+                .getattr("errno")
+                .and_then(|value| value.extract::<i32>())
+                .map(|code| io::Error::from_raw_os_error(code).kind())
+                .unwrap_or(io::ErrorKind::Other)
+        } else {
+            io::ErrorKind::Other
+        }
+    });
+    io::Error::new(kind, error)
+}
+
+struct PythonRecoveryTransport(PythonTransport);
+
+impl PythonRecoveryTransport {
+    fn callback_result<T>(&self, result: io::Result<T>) -> io::Result<T> {
+        result.map_err(|error| {
+            match self
+                .0
+                .0
+                .error
+                .lock()
+                .expect("callback error lock poisoned")
+                .take()
+            {
+                Some(error) => recovery_error(error),
+                None => error,
+            }
+        })
+    }
+}
+
+impl Read for PythonRecoveryTransport {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let result = self.0.read(buf);
+        self.callback_result(result)
+    }
+}
+
+impl Write for PythonRecoveryTransport {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let result = self.0.write(buf);
+        self.callback_result(result)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        let result = self.0.0.call(|_, object| {
+            if !object.call_method0("flush")?.is_none() {
+                return Err(PyTypeError::new_err("transport flush() must return None"));
+            }
+            Ok(())
+        });
+        self.callback_result(result)
+    }
+}
+
+fn recovery_result(result: io::Result<()>, error: &CallbackError) -> PyResult<()> {
+    if let Some(error) = error.lock().expect("callback error lock poisoned").take() {
+        return Err(error);
+    }
+    match result {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            let message = error.to_string();
+            if let Some(inner) = error.into_inner()
+                && let Ok(error) = inner.downcast::<PyErr>()
+            {
+                return Err(*error);
+            }
+            Err(runtime_error(message))
+        }
+    }
+}
+
+fn recoverable_transfer(
+    py: Python<'_>,
+    endpoint: Py<PyAny>,
+    connector: Py<PyAny>,
+    max_reconnects: usize,
+    reconnect_delay_ms: u64,
+    sending: bool,
+) -> PyResult<()> {
+    let error = Arc::new(Mutex::new(None));
+    let mut endpoint = PythonStream {
+        object: endpoint,
+        error: error.clone(),
+    };
+    let options = operations::StreamRecoveryOptions {
+        max_reconnects,
+        reconnect_delay: Duration::from_millis(reconnect_delay_ms),
+    };
+    let result = py.detach(|| {
+        let connect = || {
+            let object = Python::attach(|py| connector.bind(py).call0().map(Bound::unbind))
+                .map_err(recovery_error)?;
+            Ok(PythonRecoveryTransport(PythonTransport(PythonStream {
+                object,
+                error: Arc::new(Mutex::new(None)),
+            })))
+        };
+        if sending {
+            operations::send_recoverable_stream(&mut endpoint, options, connect)
+        } else {
+            operations::receive_recoverable_stream(&mut endpoint, options, connect)
+        }
+    });
+    recovery_result(result, &error)
+}
+
+/// Sends bytes over reconnectable, bidirectional Python streams.
+#[pyfunction]
+#[pyo3(signature = (source, connector, *, max_reconnects = 3, reconnect_delay_ms = 100))]
+pub(crate) fn send_recoverable_stream(
+    py: Python<'_>,
+    source: Py<PyAny>,
+    connector: Py<PyAny>,
+    max_reconnects: usize,
+    reconnect_delay_ms: u64,
+) -> PyResult<()> {
+    recoverable_transfer(
+        py,
+        source,
+        connector,
+        max_reconnects,
+        reconnect_delay_ms,
+        true,
+    )
+}
+
+/// Receives bytes over reconnectable, bidirectional Python streams.
+#[pyfunction]
+#[pyo3(signature = (destination, connector, *, max_reconnects = 3, reconnect_delay_ms = 100))]
+pub(crate) fn receive_recoverable_stream(
+    py: Python<'_>,
+    destination: Py<PyAny>,
+    connector: Py<PyAny>,
+    max_reconnects: usize,
+    reconnect_delay_ms: u64,
+) -> PyResult<()> {
+    recoverable_transfer(
+        py,
+        destination,
+        connector,
+        max_reconnects,
+        reconnect_delay_ms,
+        false,
+    )
 }
 
 type PythonBlockId = (Vec<u8>, u32);

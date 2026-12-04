@@ -77,6 +77,23 @@ replay of identical blocks; the transport does not authenticate or encrypt
 data. See the [header](./include/czarlib.h) and the
 [streaming guide](../../doc/streaming.md) for the full contract.
 
+`czarlib_send_recoverable_stream` and `czarlib_receive_recoverable_stream`
+provide automatic reconnection with the separate `ZARREC01` protocol.
+The connector supplies a fresh bidirectional callback stream on every
+connection, and a release callback closes or otherwise releases it exactly
+once before reconnecting or returning. Recovery-specific callback status
+constants distinguish retryable connection errors from fatal errors; normal
+source/destination callback failures are not retried. The connector must
+authenticate the same peer on every connection and set timeouts. Neither
+source nor destination is flushed or closed by the library.
+
+Acknowledgements mean written, not durable, and the final acknowledgement can
+be lost after the receiver completes. A failure may leave partial output.
+Recovery state exists only during the call, and checksums neither encrypt nor
+authenticate the transport. See the [header](./include/czarlib.h) and
+[streaming guide](../../doc/streaming.md#library-apis) for ownership, retry
+limits, and protocol details.
+
 ## C ABI and error handling
 
 `remove_archive_commits` accepts `archive`, an array of commit IDs in `commits`,
@@ -86,6 +103,15 @@ optional `output`, and optional `password`/`passwords`. It returns
 The typed `czarlib_remove_archive_commits` ABI accepts arbitrary password bytes,
 including NUL and non-UTF-8 values. See the header for pointer ownership and
 error handling.
+
+`rename_archive_entries` takes a nonempty `renames` array of objects with
+`from` and `to` canonical archive-relative paths and appends one commit.
+Set `base` to rename against a base archive and overlay, with `archive` naming
+the overlay. `password` unlocks existing history and encrypts the new commit;
+`passwords` supplies per-commit history passwords. `aead` and
+`encryption_scope` select encryption for the new commit. JSON passwords are
+UTF-8 strings. The typed `czarlib_rename_archive_entries` ABI also accepts
+arbitrary password bytes; see the header for its ownership and error contract.
 
 Call `czarlib_execute_json(operation, request_json, &response, &error)`. On
 success it returns `0` and sets `response` to an allocated JSON string. On
@@ -172,6 +198,7 @@ The output shapes follow the corresponding Python API:
 | `create_archive` | `archive`, `paths` | `commit_name`, `commit_description`, `block_size`, `compression_level`, `strict`, `overwrite`, `save_metadata`, `save_modification_time`, `save_creation_time`, `save_access_time`, `include_special_files`, `verbose`, `password`, `aead`, `encryption_scope`, `include_files`, `exclude_files`, `include_folders`, `exclude_folders` |
 | `add_archive` | `archive`, `paths` | `commit_name`, `commit_description`, same encoding, scan, and filter fields as create; `password`, `passwords`, `aead`, `encryption_scope` |
 | `remove_archive` | `archive`, `paths` | — |
+| `rename_archive_entries` | `archive`, `renames` | `base`, `password`, `passwords`, `aead`, `encryption_scope` |
 | `join_archive` | `archive`, `from_id`, `to_id` | `block_size`, `compression_level` |
 | `undo_archive` | `archive`, `commits` | — |
 | `encrypt_archive_commits` | `archive`, `from_id`, `to_id`, `new_password` | `output`, `aead`, `encryption_scope`, `password`, `passwords`, `strict` |

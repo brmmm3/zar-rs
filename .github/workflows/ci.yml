@@ -138,6 +138,10 @@ jobs:
             bindings/czarlib/tests/test_c_api.c -L target/debug -lczarlib \
             -Wl,-rpath,"$PWD/target/debug" -pthread -o /tmp/czarlib-test
           /tmp/czarlib-test
+          cc -std=c11 -Wall -Wextra -Werror -I bindings/czarlib/include \
+            bindings/czarlib/tests/test_recovery.c -L target/debug -lczarlib \
+            -Wl,-rpath,"$PWD/target/debug" -pthread -o /tmp/czarlib-recovery-test
+          /tmp/czarlib-recovery-test
       - name: Exercise C and C++ streaming
         run: |
           cc -std=c11 -Wall -Wextra -Werror -I bindings/czarlib/include \
@@ -150,6 +154,10 @@ jobs:
             bindings/cxxzarlib/tests/test_stream.cpp target/debug/libcxxzarlib.a \
             -ldl -lpthread -lm -o /tmp/cxxzarlib-stream-test
           /tmp/cxxzarlib-stream-test
+          c++ -std=c++14 -Wall -Wextra -Werror -I bindings/cxxzarlib/include \
+            bindings/cxxzarlib/tests/test_recovery.cpp target/debug/libcxxzarlib.a \
+            -ldl -lpthread -lm -o /tmp/cxxzarlib-recovery-test
+          /tmp/cxxzarlib-recovery-test
       - name: Build and exercise C zarc example
         run: |
           cc -std=c11 -Wall -Wextra -Werror -I bindings/czarlib/include \
@@ -219,6 +227,8 @@ jobs:
           cargo build --release --locked -p wasizarlib --target wasm32-wasip2
           cp target/wasm32-wasip2/release/wasizarlib.wasm target/wasm32-wasip2/release/wasizarlib-legacy.wasm
           cargo build --release --locked -p wasizarlib --features streaming --target wasm32-wasip2
+          cp target/wasm32-wasip2/release/wasizarlib.wasm target/wasm32-wasip2/release/wasizarlib-streaming.wasm
+          cargo build --release --locked -p wasizarlib --features recovery --target wasm32-wasip2
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # zizmor: ignore[cache-poisoning]
         with:
@@ -244,7 +254,8 @@ jobs:
           mkdir -p dist/wasizarlib
           mkdir -p dist/wasizarlib/wit
           cp target/wasm32-wasip2/release/wasizarlib-legacy.wasm dist/wasizarlib/wasizarlib.wasm
-          cp target/wasm32-wasip2/release/wasizarlib.wasm dist/wasizarlib/wasizarlib-streaming.wasm
+          cp target/wasm32-wasip2/release/wasizarlib-streaming.wasm dist/wasizarlib/wasizarlib-streaming.wasm
+          cp target/wasm32-wasip2/release/wasizarlib.wasm dist/wasizarlib/wasizarlib-recovery.wasm
           cp bindings/wasizarlib/README.md dist/wasizarlib/
           cp bindings/wasizarlib/wit/world.wit dist/wasizarlib/wit/
           mkdir -p dist/wasizarlib/wit/legacy

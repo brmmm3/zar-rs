@@ -157,6 +157,7 @@ typedef struct {
     jmethodID read;
     jmethodID write;
     jmethodID seek;
+    jmethodID flush;
     jthrowable exception;
 } stream_call;
 
@@ -369,6 +370,16 @@ static int stream_seek(void *opaque, int32_t origin, int64_t offset, uint64_t *p
     return 0;
 }
 
+static int stream_flush(void *opaque) {
+    stream_context *context = opaque;
+    stream_call *call = context->call;
+    JNIEnv *env = call->env;
+    if (call->exception != NULL) return 1;
+    (*env)->CallVoidMethod(env, context->bridge, call->flush);
+    capture_exception(call);
+    return call->exception != NULL;
+}
+
 static int init_stream_call(stream_call *call, JNIEnv *env, jobject bridge) {
     memset(call, 0, sizeof(*call));
     call->env = env;
@@ -377,8 +388,9 @@ static int init_stream_call(stream_call *call, JNIEnv *env, jobject bridge) {
     call->read = (*env)->GetMethodID(env, type, "read", "([B)I");
     if (call->read != NULL) call->write = (*env)->GetMethodID(env, type, "write", "([B)I");
     if (call->write != NULL) call->seek = (*env)->GetMethodID(env, type, "seek", "(IJ)J");
+    if (call->seek != NULL) call->flush = (*env)->GetMethodID(env, type, "flush", "()V");
     (*env)->DeleteLocalRef(env, type);
-    return call->seek != NULL;
+    return call->flush != NULL;
 }
 
 static jstring stream_result(JNIEnv *env, stream_call *call, int status, char *error) {
@@ -395,6 +407,112 @@ static jstring stream_result(JNIEnv *env, stream_call *call, int status, char *e
     }
     czarlib_string_free(error);
     return result;
+}
+
+typedef struct {
+    stream_call endpoint;
+    stream_call transport;
+    stream_context connection;
+    jobject recovery;
+    jmethodID connect;
+    jmethodID failed;
+    jmethodID release;
+} recovery_call;
+
+static int recovery_failure(recovery_call *call) {
+    JNIEnv *env = call->endpoint.env;
+    jthrowable failure = call->transport.exception;
+    call->transport.exception = NULL;
+    if (failure == NULL) return CZARLIB_RECOVERY_ERROR;
+    jint result = (*env)->CallIntMethod(env, call->recovery, call->failed, failure);
+    (*env)->DeleteLocalRef(env, failure);
+    if ((*env)->ExceptionCheck(env)) {
+        capture_exception(&call->endpoint);
+        return CZARLIB_RECOVERY_ERROR;
+    }
+    return result >= CZARLIB_RECOVERY_ERROR && result <= CZARLIB_RECOVERY_WOULD_BLOCK
+        ? result : CZARLIB_RECOVERY_ERROR;
+}
+
+static int recovery_read(void *opaque, unsigned char *buffer, size_t length, size_t *count) {
+    recovery_call *call = opaque;
+    int status = stream_read(&call->connection, buffer, length, count);
+    return status ? recovery_failure(call) : CZARLIB_RECOVERY_OK;
+}
+
+static int recovery_write(void *opaque, const unsigned char *buffer, size_t length, size_t *count) {
+    recovery_call *call = opaque;
+    int status = stream_write(&call->connection, buffer, length, count);
+    return status ? recovery_failure(call) : CZARLIB_RECOVERY_OK;
+}
+
+static int recovery_flush(void *opaque) {
+    recovery_call *call = opaque;
+    int status = stream_flush(&call->connection);
+    return status ? recovery_failure(call) : CZARLIB_RECOVERY_OK;
+}
+
+static void recovery_release(void *opaque) {
+    recovery_call *call = opaque;
+    JNIEnv *env = call->endpoint.env;
+    (*env)->CallVoidMethod(env, call->recovery, call->release);
+    capture_exception(&call->endpoint);
+    (*env)->DeleteLocalRef(env, call->connection.bridge);
+    call->connection.bridge = NULL;
+}
+
+static int recovery_connect(void *opaque, czarlib_recovery_connection *out) {
+    recovery_call *call = opaque;
+    JNIEnv *env = call->endpoint.env;
+    if (call->endpoint.exception != NULL) return CZARLIB_RECOVERY_ERROR;
+    jobject bridge = (*env)->CallObjectMethod(env, call->recovery, call->connect);
+    capture_exception(&call->transport);
+    if (call->transport.exception != NULL) return recovery_failure(call);
+    if (bridge == NULL) {
+        throw_named(env, "java/lang/IllegalStateException", "recovery connector returned no stream");
+        capture_exception(&call->endpoint);
+        return CZARLIB_RECOVERY_ERROR;
+    }
+    call->connection = (stream_context){&call->transport, bridge};
+    out->stream = (czarlib_stream){call, recovery_read, recovery_write, NULL};
+    out->flush = recovery_flush;
+    out->release = recovery_release;
+    return CZARLIB_RECOVERY_OK;
+}
+
+JNIEXPORT jstring JNICALL
+Java_org_zar_jarlib_jni_ZarLibrary_recoverableNative(
+    JNIEnv *env, jclass type, jobject endpoint, jobject recovery,
+    jboolean sending, jint max_reconnects, jlong delay_millis) {
+    (void)type;
+    if (max_reconnects < 0 || delay_millis < 0) {
+        throw_named(env, "java/lang/IllegalArgumentException", "recovery options must be nonnegative");
+        return NULL;
+    }
+    recovery_call call = {0};
+    if (!init_stream_call(&call.endpoint, env, endpoint) ||
+        !init_stream_call(&call.transport, env, endpoint)) return NULL;
+    call.recovery = recovery;
+    jclass recovery_type = (*env)->GetObjectClass(env, recovery);
+    if (recovery_type == NULL) return NULL;
+    call.connect = (*env)->GetMethodID(env, recovery_type, "connect",
+        "()Lorg/zar/jarlib/jni/ZarLibrary$StreamBridge;");
+    if (call.connect != NULL)
+        call.failed = (*env)->GetMethodID(env, recovery_type, "failed", "(Ljava/lang/Throwable;)I");
+    if (call.failed != NULL)
+        call.release = (*env)->GetMethodID(env, recovery_type, "release", "()V");
+    (*env)->DeleteLocalRef(env, recovery_type);
+    if (call.release == NULL) return NULL;
+    stream_context endpoint_context = {&call.endpoint, endpoint};
+    czarlib_stream stream = {&endpoint_context, sending ? stream_read : NULL,
+                              sending ? NULL : stream_write, NULL};
+    char *error = NULL;
+    int status = sending
+        ? czarlib_send_recoverable_stream(&stream, &call, recovery_connect,
+                                           (size_t)max_reconnects, (uint64_t)delay_millis, &error)
+        : czarlib_receive_recoverable_stream(&stream, &call, recovery_connect,
+                                              (size_t)max_reconnects, (uint64_t)delay_millis, &error);
+    return stream_result(env, &call.endpoint, status, error);
 }
 
 JNIEXPORT jstring JNICALL
@@ -496,4 +614,172 @@ Java_org_zar_jarlib_jni_ZarLibrary_extractToWriterNative(
         }
     }
     return stream_result(env, &call, status, error);
+}
+
+typedef struct {
+    czarlib_compressed_stream *handle;
+    stream_context context;
+} compressed_stream;
+
+static void compressed_throw_result(JNIEnv *env, stream_call *call, int status, char *error) {
+    jstring message = stream_result(env, call, status, error);
+    if (message == NULL) return;
+    jclass type = (*env)->FindClass(env, "org/zar/jarlib/jni/ZarException");
+    if (type != NULL) {
+        jmethodID constructor = (*env)->GetMethodID(env, type, "<init>", "(Ljava/lang/String;)V");
+        if (constructor != NULL) {
+            jobject exception = (*env)->NewObject(env, type, constructor, message);
+            if (exception != NULL) {
+                (*env)->Throw(env, (jthrowable)exception);
+                (*env)->DeleteLocalRef(env, exception);
+            }
+        }
+        (*env)->DeleteLocalRef(env, type);
+    }
+    (*env)->DeleteLocalRef(env, message);
+}
+
+static int compressed_id(JNIEnv *env, jbyteArray bytes, czarlib_stream_block_id *id) {
+    if (bytes == NULL) return 0;
+    if ((*env)->GetArrayLength(env, bytes) != 20) {
+        throw_named(env, "java/lang/IllegalArgumentException", "invalid compressed stream block ID");
+        return -1;
+    }
+    unsigned char raw[20];
+    (*env)->GetByteArrayRegion(env, bytes, 0, 20, (jbyte *)raw);
+    if ((*env)->ExceptionCheck(env)) return -1;
+    memcpy(id->stream_id, raw, 16);
+    id->block_index = ((uint32_t)raw[16] << 24) | ((uint32_t)raw[17] << 16)
+        | ((uint32_t)raw[18] << 8) | (uint32_t)raw[19];
+    return 1;
+}
+
+JNIEXPORT jlong JNICALL
+Java_org_zar_jarlib_jni_ZarLibrary_compressedNewNative(
+    JNIEnv *env, jclass type, jboolean readable, jboolean writable, jboolean legacy,
+    jbyteArray next_write, jbyteArray next_read) {
+    (void)type;
+    czarlib_stream_block_id write_id, read_id;
+    int has_write = compressed_id(env, next_write, &write_id);
+    if (has_write < 0) return 0;
+    int has_read = compressed_id(env, next_read, &read_id);
+    if (has_read < 0) return 0;
+    compressed_stream *wrapper = calloc(1, sizeof(*wrapper));
+    if (wrapper == NULL) {
+        throw_named(env, "java/lang/OutOfMemoryError", "could not allocate compressed stream");
+        return 0;
+    }
+    czarlib_stream transport = {&wrapper->context, readable ? stream_read : NULL,
+                                writable ? stream_write : NULL, NULL};
+    char *error = NULL;
+    int status = czarlib_compressed_stream_new(&transport, writable ? stream_flush : NULL, legacy,
+        has_write ? &write_id : NULL, has_read ? &read_id : NULL, &wrapper->handle, &error);
+    if (status != 0) {
+        stream_call call = {.env = env};
+        compressed_throw_result(env, &call, status, error);
+        free(wrapper);
+        return 0;
+    }
+    czarlib_string_free(error);
+    return (jlong)(uintptr_t)wrapper;
+}
+
+static compressed_stream *compressed_context(jlong handle) {
+    return (compressed_stream *)(uintptr_t)handle;
+}
+
+JNIEXPORT jint JNICALL
+Java_org_zar_jarlib_jni_ZarLibrary_compressedReadNative(
+    JNIEnv *env, jclass type, jlong handle, jobject bridge, jbyteArray bytes, jint offset, jint length) {
+    (void)type;
+    compressed_stream *wrapper = compressed_context(handle);
+    stream_call call;
+    if (!init_stream_call(&call, env, bridge)) return 0;
+    unsigned char *buffer = malloc(length ? (size_t)length : 1);
+    if (buffer == NULL) {
+        throw_named(env, "java/lang/OutOfMemoryError", "could not allocate compressed read buffer");
+        return 0;
+    }
+    wrapper->context = (stream_context){&call, bridge};
+    size_t count = 0;
+    char *error = NULL;
+    int status = czarlib_compressed_stream_read(wrapper->handle, buffer, (size_t)length, &count, &error);
+    wrapper->context = (stream_context){0};
+    if (status == 0 && call.exception == NULL && count > 0)
+        (*env)->SetByteArrayRegion(env, bytes, offset, (jsize)count, (const jbyte *)buffer);
+    free(buffer);
+    compressed_throw_result(env, &call, status, error);
+    return (jint)count;
+}
+
+JNIEXPORT jint JNICALL
+Java_org_zar_jarlib_jni_ZarLibrary_compressedWriteNative(
+    JNIEnv *env, jclass type, jlong handle, jobject bridge, jbyteArray bytes, jint offset, jint length) {
+    (void)type;
+    compressed_stream *wrapper = compressed_context(handle);
+    stream_call call;
+    if (!init_stream_call(&call, env, bridge)) return 0;
+    unsigned char *buffer = malloc(length ? (size_t)length : 1);
+    if (buffer == NULL) {
+        throw_named(env, "java/lang/OutOfMemoryError", "could not allocate compressed write buffer");
+        return 0;
+    }
+    (*env)->GetByteArrayRegion(env, bytes, offset, length, (jbyte *)buffer);
+    if ((*env)->ExceptionCheck(env)) { free(buffer); return 0; }
+    wrapper->context = (stream_context){&call, bridge};
+    size_t count = 0;
+    char *error = NULL;
+    int status = czarlib_compressed_stream_write(wrapper->handle, buffer, (size_t)length, &count, &error);
+    wrapper->context = (stream_context){0};
+    free(buffer);
+    compressed_throw_result(env, &call, status, error);
+    return (jint)count;
+}
+
+JNIEXPORT void JNICALL
+Java_org_zar_jarlib_jni_ZarLibrary_compressedFlushNative(
+    JNIEnv *env, jclass type, jlong handle, jobject bridge) {
+    (void)type;
+    compressed_stream *wrapper = compressed_context(handle);
+    stream_call call;
+    if (!init_stream_call(&call, env, bridge)) return;
+    wrapper->context = (stream_context){&call, bridge};
+    char *error = NULL;
+    int status = czarlib_compressed_stream_flush(wrapper->handle, &error);
+    wrapper->context = (stream_context){0};
+    compressed_throw_result(env, &call, status, error);
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_org_zar_jarlib_jni_ZarLibrary_compressedBlockIdNative(
+    JNIEnv *env, jclass type, jlong handle, jint which) {
+    (void)type;
+    compressed_stream *wrapper = compressed_context(handle);
+    czarlib_stream_block_id id;
+    int present = 0;
+    char *error = NULL;
+    int status = czarlib_compressed_stream_block_id(wrapper->handle, which, &id, &present, &error);
+    stream_call call = {.env = env};
+    compressed_throw_result(env, &call, status, error);
+    if (status != 0 || !present || (*env)->ExceptionCheck(env)) return NULL;
+    unsigned char raw[20];
+    memcpy(raw, id.stream_id, 16);
+    raw[16] = (unsigned char)(id.block_index >> 24);
+    raw[17] = (unsigned char)(id.block_index >> 16);
+    raw[18] = (unsigned char)(id.block_index >> 8);
+    raw[19] = (unsigned char)id.block_index;
+    jbyteArray result = (*env)->NewByteArray(env, 20);
+    if (result != NULL) (*env)->SetByteArrayRegion(env, result, 0, 20, (const jbyte *)raw);
+    return result;
+}
+
+JNIEXPORT void JNICALL
+Java_org_zar_jarlib_jni_ZarLibrary_compressedFreeNative(JNIEnv *env, jclass type, jlong handle) {
+    (void)env;
+    (void)type;
+    compressed_stream *wrapper = compressed_context(handle);
+    if (wrapper != NULL) {
+        czarlib_compressed_stream_free(wrapper->handle);
+        free(wrapper);
+    }
 }
