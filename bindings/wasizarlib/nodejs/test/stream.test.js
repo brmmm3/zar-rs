@@ -155,3 +155,140 @@ test("input failures, invalid host results and commit selection are surfaced", a
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+function memoryTransport(initial = Buffer.alloc(0)) {
+  let data = Buffer.from(initial);
+  let position = 0;
+  return {
+    read(max) {
+      const part = data.subarray(position, position + Math.min(max, 97));
+      position += part.length;
+      return part;
+    },
+    write(bytes) {
+      const part = bytes.subarray(0, 113);
+      data = Buffer.concat([data, part]);
+      return part.length;
+    },
+    flush() {},
+    bytes() { return data; },
+  };
+}
+
+test("compressed streams support partial I/O, block checkpoints, and resume", async () => {
+  const zar = await createWasizarlib();
+  const transport = memoryTransport();
+  const writer = zar.openCompressedStream(transport, { readable: false });
+  const first = Buffer.alloc(700_000, 42);
+  const second = Buffer.alloc(600_000, 13);
+  assert.equal(writer.write(first), first.length);
+  assert.equal(writer.write(second), 348_576);
+  const firstId = writer.lastWrittenBlock();
+  assert.equal(firstId.streamId.length, 16);
+  assert.equal(firstId.blockIndex, 0);
+  const checkpoint = writer.nextWriteBlock();
+  assert.equal(checkpoint.blockIndex, 1);
+  writer.close();
+  writer.close();
+  assert.throws(() => writer.write(second), /closed/);
+
+  const resumedTransport = memoryTransport();
+  const resumedWriter = zar.openCompressedStream(resumedTransport, {
+    readable: false, nextWrite: checkpoint,
+  });
+  const tail = second.subarray(348_576);
+  assert.equal(resumedWriter.write(tail), tail.length);
+  resumedWriter.flush();
+  assert.deepEqual(resumedWriter.lastWrittenBlock(), checkpoint);
+  resumedWriter.close();
+
+  const reader = zar.openCompressedStream(memoryTransport(transport.bytes()), { writable: false });
+  assert.equal(reader.lastReadBlock(), undefined);
+  const part = reader.read(1024);
+  assert.equal(reader.lastReadBlock(), undefined);
+  const rest = reader.read(1_048_576);
+  assert.deepEqual(Buffer.concat([part, rest]), Buffer.concat([first, second.subarray(0, 348_576)]));
+  assert.deepEqual(reader.lastReadBlock(), firstId);
+  assert.equal(reader.read(10).length, 0);
+  reader.close();
+
+  const resumedReader = zar.openCompressedStream(memoryTransport(resumedTransport.bytes()), {
+    writable: false, nextRead: checkpoint,
+  });
+  assert.deepEqual(Buffer.from(resumedReader.read(1_048_576)), tail);
+  assert.deepEqual(resumedReader.lastReadBlock(), checkpoint);
+  resumedReader.close();
+});
+
+test("compressed stream validates callbacks, failures, legacy mode and resource lifetime", async () => {
+  const zar = await createWasizarlib();
+  const transport = memoryTransport();
+  assert.throws(() => zar.openCompressedStream({}), /readable or writable/);
+  assert.throws(() => zar.openCompressedStream({ write() {} }), /write and flush/);
+  assert.throws(() => zar.openCompressedStream(transport, {
+    nextRead: { streamId: new Uint8Array(15), blockIndex: 0 },
+  }), /16 streamId/);
+  assert.throws(() => zar.openCompressedStream(transport, {
+    nextWrite: { streamId: new Uint8Array(16), blockIndex: -1 },
+  }), /u32/);
+  assert.throws(() => zar.openCompressedStream(transport, {
+    legacy: true, nextRead: { streamId: new Uint8Array(16), blockIndex: 0 },
+  }), /legacy/);
+
+  const legacy = zar.openCompressedStream(transport, { readable: false, legacy: true });
+  assert.throws(() => legacy.read(1), /not readable/);
+  assert.throws(() => legacy.write(Buffer.alloc(1_048_577)), /1 MiB/);
+  assert.throws(() => legacy.read(-1), /u32/);
+  legacy.write(Buffer.from("legacy"));
+  legacy.flush();
+  assert.equal(legacy.lastWrittenBlock(), undefined);
+  legacy.close();
+  const legacyReader = zar.openCompressedStream(memoryTransport(transport.bytes()), {
+    writable: false, legacy: true,
+  });
+  assert.equal(Buffer.from(legacyReader.read(100)).toString(), "legacy");
+  assert.equal(legacyReader.lastReadBlock(), undefined);
+  assert.throws(() => legacyReader.write(Buffer.from("x")), /not writable/);
+  legacyReader.close();
+
+  const invalidRead = zar.openCompressedStream({ read: (max) => Buffer.alloc(max + 1) });
+  assert.throws(() => invalidRead.read(1), /invalid synchronous read/);
+  invalidRead.close();
+  const invalidWrite = zar.openCompressedStream({ write: () => 0, flush() {} });
+  invalidWrite.write(Buffer.from("x"));
+  assert.throws(() => invalidWrite.flush(), /failed to write whole buffer/);
+  invalidWrite.close();
+  const corrupt = Buffer.from(transport.bytes());
+  corrupt[corrupt.length - 1] ^= 0xff;
+  const corruptReader = zar.openCompressedStream(memoryTransport(corrupt), { writable: false, legacy: true });
+  assert.throws(() => corruptReader.read(100));
+  assert.throws(() => corruptReader.read(100), /resume on a new stream/);
+  corruptReader.close();
+
+  const broken = zar.openCompressedStream({
+    write: (bytes) => bytes.length,
+    flush() { throw new Error("flush failed"); },
+  });
+  broken.write(Buffer.from("x"));
+  assert.throws(() => broken.flush(), /flush failed/);
+  assert.ok(broken.lastWrittenBlock());
+  assert.throws(() => broken.write(Buffer.from("y")), /resume on a new stream/);
+  assert.throws(() => broken.flush(), /resume on a new stream/);
+  broken.close();
+
+  let reentrant;
+  const bad = zar.openCompressedStream({
+    write() { reentrant.close(); return 1; },
+    flush() {},
+  });
+  reentrant = bad;
+  bad.write(Buffer.from("x"));
+  assert.throws(() => bad.flush(), /cannot be reentered/);
+  assert.throws(() => bad.flush(), /resume on a new stream|failed/);
+  bad.close();
+
+  const asyncFlush = zar.openCompressedStream({ write: (bytes) => bytes.length, flush: () => Promise.resolve() });
+  assert.throws(() => asyncFlush.flush(), /invalid synchronous flush/);
+  assert.throws(() => asyncFlush.write(Buffer.from("x")), /resume on a new stream/);
+  asyncFlush.close();
+});

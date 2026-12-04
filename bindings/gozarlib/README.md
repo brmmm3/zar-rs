@@ -7,6 +7,7 @@ and Go functions for every C-wrapper operation:
 - `CreateArchive`
 - `AddArchive`
 - `RemoveArchive`
+- `RenameArchiveEntries`
 - `JoinArchive`
 - `UndoArchive`
 - `RemoveArchiveCommits`
@@ -37,6 +38,13 @@ archive's internal paths.
 and returns whether retained history was replay-validated. Set `options.Output`
 to write a separate archive; otherwise the input is replaced. Password options
 use the same UTF-8 string conventions as the C JSON API.
+
+`RenameArchiveEntries(archive, renames, options)` moves a nonempty slice of
+`ArchiveRename` pairs in one commit. `RenameOptions.Base` selects an overlay
+base. `Password` is a byte slice used both for history and to encrypt the new
+commit; `Passwords` maps commit IDs to history password bytes. A nil password
+disables new-commit encryption, while a non-nil empty slice is an empty
+password. `AEAD` and `EncryptionScope` select the new commit's encryption.
 
 The Go wrapper provides `ReadCustomMetadata` and `UpdateCustomMetadata`.
 Requests use the same JSON fields as the C API:
@@ -205,6 +213,43 @@ their streams. Errors may leave partial output: the extraction count reports
 bytes accepted by the writer even on failure. Callback errors remain available
 via `errors.Is`; callback panics become errors. Separate calls can run
 concurrently when their streams are safe to use independently.
+
+`NewCompressedStream` wraps an `io.Reader` and/or `io.Writer` for compressed,
+checksummed transport. Its `Write` implements `io.Writer`, and `Read` reports
+`io.EOF` at the end of the transport. `Flush` emits buffered blocks and calls
+the writer's `Flush() error` method if it has one; otherwise it only emits
+the blocks. `Close` releases native resources without flushing or closing the
+underlying transport. Always close the wrapper, do not copy it, and do not
+reenter it from its callbacks.
+
+`LastWrittenBlock`, `LastReadBlock`, and `NextWriteBlock` expose checkpoints.
+`CompressedStreamOptions` supports legacy mode or resuming identified streams;
+resume requires caller-coordinated acknowledgements and identical replay.
+The transport provides integrity checks, not authentication or encryption.
+See the [streaming guide](../../doc/streaming.md) for recovery details.
+
+### Automatic recovery
+
+`SendRecoverableStream(source, connector, options)` and
+`ReceiveRecoverableStream(destination, connector, options)` transfer bytes
+using the separate `ZARREC01` protocol, not `CompressedStream`. A
+`RecoveryConnector` returns a fresh `io.ReadWriteCloser` for the same
+authenticated peer on each call and must set appropriate I/O timeouts. Its
+connections are closed before reconnecting or returning. Close errors are
+returned even if the transfer otherwise succeeds. Source and destination
+remain caller-owned; the destination is not flushed.
+
+Nil options use three reconnects and a 100 ms delay. Non-nil
+`StreamRecoveryOptions` specifies the total `MaxReconnects` and a nonnegative,
+whole-millisecond `ReconnectDelay`; zero retries disables reconnection.
+Connection resets, broken pipes, refused or aborted connections, timeouts,
+would-block, and unexpected EOF are retryable. Callback errors remain
+available through `errors.Is`, and callback panics become errors.
+
+Acknowledgements confirm writes, not durability; a lost final acknowledgement
+can leave completion uncertain. Errors can leave partial output. Recovery
+state is in memory only, and the protocol supplies neither encryption nor
+authentication. See the [streaming guide](../../doc/streaming.md#library-apis).
 
 ## Examples
 

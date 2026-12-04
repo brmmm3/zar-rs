@@ -26,13 +26,16 @@ type StreamInput struct {
 }
 
 type streamState struct {
-	mu      sync.Mutex
-	reader  io.Reader
-	writer  io.Writer
-	seeker  io.Seeker
-	pending error
-	err     error
-	written uint64
+	mu          sync.Mutex
+	reader      io.Reader
+	writer      io.Writer
+	seeker      io.Seeker
+	pending     error
+	err         error
+	written     uint64
+	strictWrite bool
+	recovery    *recoveryState
+	closer      io.Closer
 }
 
 func (s *streamState) fail(err error) {
@@ -138,7 +141,22 @@ func goStreamWrite(handle C.uintptr_t, ptr *C.uchar, size C.size_t, count *C.siz
 	}
 	if err != nil {
 		s.fail(err)
-		if n == 0 {
+		if n == 0 || s.strictWrite {
+			return 1
+		}
+	}
+	return 0
+}
+
+//export goStreamFlush
+func goStreamFlush(handle C.uintptr_t) (status C.int) {
+	s := cgo.Handle(handle).Value().(*streamState)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	defer s.recoverCallback(&status)
+	if flusher, ok := s.writer.(interface{ Flush() error }); ok {
+		if err := flusher.Flush(); err != nil {
+			s.fail(err)
 			return 1
 		}
 	}

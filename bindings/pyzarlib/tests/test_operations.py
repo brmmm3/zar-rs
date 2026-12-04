@@ -267,6 +267,55 @@ def test_undo_removes_trailing_commits_but_retains_first(
     with pytest.raises(RuntimeError, match="greater than zero"):
         pyzarlib.undo_archive(archive, 0)
 
+
+def test_rename_archive_entries_preserves_history_and_rejects_invalid_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    archive = create_sample_archive(tmp_path, monkeypatch)
+    before = archive.read_bytes()
+    for renames in ([], [("../input", "new")], [("input/alpha.txt", "/new")]):
+        with pytest.raises(ValueError):
+            pyzarlib.rename_archive_entries(archive, renames)
+        assert archive.read_bytes() == before
+    with pytest.raises(RuntimeError):
+        pyzarlib.rename_archive_entries(archive, [("missing", "new")])
+    assert archive.read_bytes() == before
+
+    pyzarlib.rename_archive_entries(
+        archive,
+        [("input/alpha.txt", "input/renamed.txt"), ("input/nested", "input/moved")],
+    )
+    current = pyzarlib.extract_archive_to_memory(archive)
+    old = pyzarlib.extract_archive_to_memory(archive, to="00000001")
+    assert current["input/renamed.txt"] == old["input/alpha.txt"]
+    assert current["input/moved/beta.bin"] == old["input/nested/beta.bin"]
+    assert "input/alpha.txt" not in current
+    assert pyzarlib.check_archive(archive)["commits"] == 2
+
+
+def test_rename_archive_entries_with_binary_passwords(tmp_path: Path) -> None:
+    archive = tmp_path / "encrypted.zar"
+    source = tmp_path / "source"
+    source.write_bytes(b"data")
+    old_password = b"\x00\xffold"
+    new_password = b"\x00\xfenew"
+    pyzarlib.create_archive(archive, [source], password=old_password)
+    before = archive.read_bytes()
+    with pytest.raises(RuntimeError):
+        pyzarlib.rename_archive_entries(archive, [("source", "moved")], password=b"bad")
+    assert archive.read_bytes() == before
+    pyzarlib.rename_archive_entries(
+        archive,
+        [("source", "moved")],
+        password=new_password,
+        passwords={"00000001": old_password},
+        aead="chacha20-poly1305",
+    )
+    assert pyzarlib.extract_archive_to_memory(
+        archive, password=new_password, passwords={"00000001": old_password}
+    ) == {"moved": b"data"}
+
+
 def test_remove_selected_commits_to_output(tmp_path: Path) -> None:
     first = tmp_path / "first"
     second = tmp_path / "second"

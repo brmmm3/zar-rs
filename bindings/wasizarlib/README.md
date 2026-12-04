@@ -55,7 +55,15 @@ cargo build --release --locked -p wasizarlib --features streaming --target wasm3
 
 The latter command overwrites the same output path. The release archive
 contains both `wasizarlib.wasm` (JSON-only) and
-`wasizarlib-streaming.wasm`.
+`wasizarlib-streaming.wasm`. The separate recovery world is built with:
+
+```sh
+cargo build --release --locked -p wasizarlib --features recovery --target wasm32-wasip2
+```
+
+It also overwrites that output path and is distributed as
+`wasizarlib-recovery.wasm`. The existing streaming world does not require the
+recovery imports.
 
 The streaming component additionally exports typed `remove-archive-commits`,
 accepting arbitrary password bytes and returning whether retained history was
@@ -163,6 +171,56 @@ preopens. The existing path-based API remains sandboxed by its preopens.
 The Node adapter exposes `createFromStreams` and `extractToStream`; see
 [`nodejs/README.md`](./nodejs/README.md) and the runnable
 [`nodejs/examples/stream.mjs`](./nodejs/examples/stream.mjs).
+
+### Compressed transport
+
+The streaming world also exports `open-compressed-stream` and a stateful
+`compressed-stream` resource for checksummed compressed transport blocks.
+The host resolves its handle for every resource method, and must keep the
+underlying transport and its independent position alive until the resource is
+dropped. Reads return at most 1 MiB; writes accept at most 1 MiB and may be
+short. `flush` emits buffered blocks, but the host must separately flush its
+transport. If that flush fails, discard the resource and reconnect using a
+coordinated checkpoint; do not continue writing on it. Dropping the resource
+does not flush or close the transport.
+
+Block IDs have a 16-byte stream ID and a u32 index. The last read ID is
+reported only after the entire decoded block has been delivered. The last
+written ID indicates that the block reached the host callback, not that it was
+flushed, received, or persisted. Resume requires both peers to agree on the
+next IDs, discard partial delivery, and replay identical data with identical
+block boundaries. In particular, after a host flush failure, the last written
+block may need replay; `next-write-block` alone is not an acknowledgement.
+Legacy streams omit IDs and cannot resume using them. Checksums do not
+authenticate or encrypt data. See the [recovery contract](../../doc/streaming.md#library-apis).
+
+### Recoverable transfer
+
+The `recovery` feature selects the `wasizarlib-recovery` world, which includes
+the streaming world and additionally imports `recovery-streams` and exports
+`recoverable.send` and `recoverable.receive`. It uses `ZARREC01`, not the
+compressed-stream resource. Source and destination are ordinary stream
+handles; a connector handle identifies a host connector that returns a fresh
+bidirectional connection handle. The host implements recovery `read`, `write`,
+`flush`, and `close` callbacks. Each successful connection is closed once
+before reconnecting or returning. Connector failures must clean up resources
+created before a handle is returned. Source and destination remain caller-owned.
+
+Connector and transport errors include a message and a WIT error kind:
+`unexpected-eof`, `broken-pipe`, `connection-aborted`, `connection-reset`,
+`connection-refused`, `not-connected`, `timed-out`, and `would-block` are
+retryable; `fatal` is not. EOF on a connection also causes a retry. Source
+and destination errors are never retried. Options specify the total number of
+reconnects after the initial attempt and the delay in milliseconds. Errors
+return an optional transfer error and a list of connection-close errors, so a
+cleanup failure is reported even after a successful transfer.
+
+All callbacks are synchronous and must not reenter the component. Authenticate
+the same peer on every connection and set appropriate timeouts; checksums do
+not encrypt or authenticate the transport. A failed transfer can leave partial
+output. Acknowledgements mean written, not durable, and losing the final
+acknowledgement leaves completion uncertain. Recovery state exists only for
+the duration of the call.
 
 ## Runtime capabilities
 

@@ -20,6 +20,14 @@ using the [C request schema](../czarlib/README.md).
 selected commits and returns whether retained history was replay-validated.
 The optional output path leaves the input unchanged; passwords are UTF-8 strings.
 
+`RenameArchiveEntries(archive, renames, baseArchive, password, passwords, aead,
+encryptionScope)` moves archive-relative `(From, To)` pairs in one commit.
+`baseArchive` selects an overlay base. `password` is an arbitrary byte array
+used to unlock history and encrypt the new commit; `passwords` maps commit IDs
+to byte arrays for history. A null password disables new-commit encryption,
+while an empty array is an empty password. Callers retain and must clear their
+password arrays.
+
 The C# wrapper provides `ReadCustomMetadata` and `UpdateCustomMetadata`:
 
 ```csharp
@@ -107,6 +115,40 @@ Creation supports `encoding_options` (including `block_size` and
 `compression_level`), `password`, `aead`, and `encryption_scope`; extraction
 supports `password`, per-commit `passwords`, and `to`. See the C wrapper's
 documentation for their values.
+
+`ZarCompressedStream` wraps a caller-owned `Stream` as a compressed,
+checksummed transport. `Flush()` emits buffered blocks and flushes the
+underlying stream; disposal releases the wrapper without flushing or closing
+the transport. `LastWrittenBlock`, `LastReadBlock`, and `NextWriteBlock`
+expose optional `ZarStreamBlockId` checkpoints. Constructor checkpoints resume
+identified streams; legacy mode has no IDs. Resume requires caller-coordinated
+acknowledgements and identical replay. Calls on a wrapper are serialized, but
+its callbacks must not reenter it. Checksums do not authenticate or encrypt
+data; see the [streaming guide](../../doc/streaming.md) for recovery details.
+
+### Automatic recovery
+
+`ZarLibrary.SendRecoverableStream(source, connector, options)` and
+`ReceiveRecoverableStream(destination, connector, options)` transfer bytes
+using the separate `ZARREC01` protocol, not `ZarCompressedStream`. The
+`Func<Stream>` connector returns a fresh readable, writable stream for the
+same authenticated peer each time and must configure I/O timeouts. Each
+connection is disposed before reconnecting or returning. Source and
+destination remain caller-owned; the destination is not flushed.
+
+`ZarStreamRecoveryOptions` defaults to three reconnects and a 100 ms delay;
+zero reconnects disables retries. The delay must be a nonnegative whole
+number of milliseconds. Retryable socket exceptions include connection
+reset, aborted or refused, not connected, timeout and would-block; wrapped
+`SocketException`, `TimeoutException`, and `EndOfStreamException` are
+recognized. Other exceptions fail the transfer. Callback exceptions are
+re-thrown; when connection disposal fails, an `AggregateException` contains
+the transfer failure, if any, and all recorded disposal failures.
+
+Acknowledgements confirm writes, not durability; a lost final acknowledgement
+can leave completion uncertain. Errors can leave partial output. Recovery
+state is in memory only, and the protocol supplies neither encryption nor
+authentication. See the [streaming guide](../../doc/streaming.md#library-apis).
 
 ## API
 

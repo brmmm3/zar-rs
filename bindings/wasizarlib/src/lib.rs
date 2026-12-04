@@ -8,19 +8,34 @@ pub fn execute_json(operation: &str, request_json: &str) -> Result<String, Strin
 
 #[cfg(all(target_os = "wasi", feature = "streaming"))]
 mod component {
+    use std::cell::RefCell;
     use std::io::{self, Read, Seek, SeekFrom, Write};
     use zarlib::operations::{
-        EncodingOptions, PasswordSet, StreamEncryption, StreamInput, create_archive_from_readers,
+        COMPRESSED_STREAM_BLOCK_SIZE, CompressedStream, EncodingOptions, PasswordSet,
+        StreamBlockId, StreamEncryption, StreamInput, create_archive_from_readers,
         extract_single_file_to_writer, parse_commit_id,
     };
     use zarlib::{ContentAead, EncryptionScope};
 
+    #[cfg(not(feature = "recovery"))]
     wit_bindgen::generate!({
         path: "wit",
         world: "wasizarlib",
     });
 
+    #[cfg(feature = "recovery")]
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "wasizarlib-recovery",
+    });
+
     struct Wasizarlib;
+
+    struct CompressedTransport {
+        stream: RefCell<CompressedStream<HostStream>>,
+        readable: bool,
+        writable: bool,
+    }
 
     const IO_CHUNK: usize = 64 * 1024;
 
@@ -73,7 +88,219 @@ mod component {
         }
     }
 
+    #[cfg(feature = "recovery")]
+    type CleanupErrors = std::rc::Rc<RefCell<Vec<String>>>;
+
+    #[cfg(feature = "recovery")]
+    struct RecoveryTransport {
+        handle: u32,
+        cleanup_errors: CleanupErrors,
+    }
+
+    #[cfg(feature = "recovery")]
+    fn recovery_error(error: zar::wasizarlib::recovery_streams::Failure) -> io::Error {
+        use zar::wasizarlib::recovery_streams::ErrorKind;
+        let kind = match error.kind {
+            ErrorKind::Fatal => io::ErrorKind::Other,
+            ErrorKind::UnexpectedEof => io::ErrorKind::UnexpectedEof,
+            ErrorKind::BrokenPipe => io::ErrorKind::BrokenPipe,
+            ErrorKind::ConnectionAborted => io::ErrorKind::ConnectionAborted,
+            ErrorKind::ConnectionReset => io::ErrorKind::ConnectionReset,
+            ErrorKind::ConnectionRefused => io::ErrorKind::ConnectionRefused,
+            ErrorKind::NotConnected => io::ErrorKind::NotConnected,
+            ErrorKind::TimedOut => io::ErrorKind::TimedOut,
+            ErrorKind::WouldBlock => io::ErrorKind::WouldBlock,
+        };
+        io::Error::new(kind, error.message)
+    }
+
+    #[cfg(feature = "recovery")]
+    impl Read for RecoveryTransport {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if buf.is_empty() {
+                return Ok(0);
+            }
+            let max = buf.len().min(IO_CHUNK);
+            let data = zar::wasizarlib::recovery_streams::read(self.handle, max as u32)
+                .map_err(recovery_error)?;
+            if data.len() > max {
+                return Err(io::Error::other("host read exceeded requested size"));
+            }
+            buf[..data.len()].copy_from_slice(&data);
+            Ok(data.len())
+        }
+    }
+
+    #[cfg(feature = "recovery")]
+    impl Write for RecoveryTransport {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if buf.is_empty() {
+                return Ok(0);
+            }
+            let bytes = &buf[..buf.len().min(IO_CHUNK)];
+            let count = zar::wasizarlib::recovery_streams::write(self.handle, bytes)
+                .map_err(recovery_error)? as usize;
+            if count > bytes.len() {
+                return Err(io::Error::other("host write exceeded supplied size"));
+            }
+            Ok(count)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            zar::wasizarlib::recovery_streams::flush(self.handle).map_err(recovery_error)
+        }
+    }
+
+    #[cfg(feature = "recovery")]
+    impl Drop for RecoveryTransport {
+        fn drop(&mut self) {
+            if let Err(error) = zar::wasizarlib::recovery_streams::close(self.handle) {
+                self.cleanup_errors.borrow_mut().push(error);
+            }
+        }
+    }
+
+    #[cfg(feature = "recovery")]
+    fn recoverable_transfer(
+        endpoint: u32,
+        connector: u32,
+        options: exports::zar::wasizarlib::recoverable::Options,
+        sending: bool,
+    ) -> Result<(), exports::zar::wasizarlib::recoverable::Failure> {
+        use exports::zar::wasizarlib::recoverable::Failure;
+        use zarlib::operations::{
+            StreamRecoveryOptions, receive_recoverable_stream, send_recoverable_stream,
+        };
+        let cleanup_errors: CleanupErrors = Default::default();
+        let options = StreamRecoveryOptions {
+            max_reconnects: options.max_reconnects as usize,
+            reconnect_delay: std::time::Duration::from_millis(options.reconnect_delay_ms),
+        };
+        let connect = || {
+            let handle =
+                zar::wasizarlib::recovery_streams::connect(connector).map_err(recovery_error)?;
+            Ok(RecoveryTransport {
+                handle,
+                cleanup_errors: cleanup_errors.clone(),
+            })
+        };
+        let result = if sending {
+            send_recoverable_stream(&mut HostStream(endpoint), options, connect)
+        } else {
+            receive_recoverable_stream(&mut HostStream(endpoint), options, connect)
+        };
+        let errors = std::mem::take(&mut *cleanup_errors.borrow_mut());
+        match (result, errors.is_empty()) {
+            (Ok(()), true) => Ok(()),
+            (result, _) => Err(Failure {
+                transfer_error: result.err().map(|error| error.to_string()),
+                cleanup_errors: errors,
+            }),
+        }
+    }
+
+    #[cfg(feature = "recovery")]
+    impl exports::zar::wasizarlib::recoverable::Guest for Wasizarlib {
+        fn send(
+            source: u32,
+            connector: u32,
+            options: exports::zar::wasizarlib::recoverable::Options,
+        ) -> Result<(), exports::zar::wasizarlib::recoverable::Failure> {
+            recoverable_transfer(source, connector, options, true)
+        }
+
+        fn receive(
+            destination: u32,
+            connector: u32,
+            options: exports::zar::wasizarlib::recoverable::Options,
+        ) -> Result<(), exports::zar::wasizarlib::recoverable::Failure> {
+            recoverable_transfer(destination, connector, options, false)
+        }
+    }
+
+    fn block_id(
+        id: exports::zar::wasizarlib::operations::StreamBlockId,
+    ) -> Result<StreamBlockId, String> {
+        let stream_id = id
+            .stream_id
+            .try_into()
+            .map_err(|_| "stream ID must contain exactly 16 bytes".to_string())?;
+        Ok(StreamBlockId {
+            stream_id,
+            block_index: id.block_index,
+        })
+    }
+
+    fn exported_block_id(id: StreamBlockId) -> exports::zar::wasizarlib::operations::StreamBlockId {
+        exports::zar::wasizarlib::operations::StreamBlockId {
+            stream_id: id.stream_id.to_vec(),
+            block_index: id.block_index,
+        }
+    }
+
+    impl exports::zar::wasizarlib::operations::GuestCompressedStream for CompressedTransport {
+        fn read(&self, max_bytes: u32) -> Result<Vec<u8>, String> {
+            if !self.readable {
+                return Err("transport is not readable".into());
+            }
+            let mut output = vec![0; (max_bytes as usize).min(COMPRESSED_STREAM_BLOCK_SIZE)];
+            let n = self
+                .stream
+                .borrow_mut()
+                .read(&mut output)
+                .map_err(|error| error.to_string())?;
+            output.truncate(n);
+            Ok(output)
+        }
+
+        fn write(&self, bytes: Vec<u8>) -> Result<u32, String> {
+            if !self.writable {
+                return Err("transport is not writable".into());
+            }
+            if bytes.len() > COMPRESSED_STREAM_BLOCK_SIZE {
+                return Err("write exceeds the 1 MiB transfer limit".into());
+            }
+            self.stream
+                .borrow_mut()
+                .write(&bytes)
+                .map(|n| n as u32)
+                .map_err(|error| error.to_string())
+        }
+
+        fn flush(&self) -> Result<(), String> {
+            self.stream
+                .borrow_mut()
+                .flush()
+                .map_err(|error| error.to_string())
+        }
+
+        fn last_written_block(
+            &self,
+        ) -> Option<exports::zar::wasizarlib::operations::StreamBlockId> {
+            self.stream
+                .borrow()
+                .last_written_block()
+                .map(exported_block_id)
+        }
+
+        fn last_read_block(&self) -> Option<exports::zar::wasizarlib::operations::StreamBlockId> {
+            self.stream
+                .borrow()
+                .last_read_block()
+                .map(exported_block_id)
+        }
+
+        fn next_write_block(&self) -> Option<exports::zar::wasizarlib::operations::StreamBlockId> {
+            self.stream
+                .borrow()
+                .next_write_block()
+                .map(exported_block_id)
+        }
+    }
+
     impl exports::zar::wasizarlib::operations::Guest for Wasizarlib {
+        type CompressedStream = CompressedTransport;
+
         fn execute(operation: String, request_json: String) -> Result<String, String> {
             super::execute_json(&operation, &request_json)
         }
@@ -102,6 +329,38 @@ mod component {
             )
             .map(|result| result.replay_validated)
             .map_err(|error| error.to_string())
+        }
+
+        fn open_compressed_stream(
+            handle: u32,
+            readable: bool,
+            writable: bool,
+            legacy: bool,
+            next_write: Option<exports::zar::wasizarlib::operations::StreamBlockId>,
+            next_read: Option<exports::zar::wasizarlib::operations::StreamBlockId>,
+        ) -> Result<exports::zar::wasizarlib::operations::CompressedStream, String> {
+            if !readable && !writable {
+                return Err("transport must be readable or writable".into());
+            }
+            if legacy && (next_write.is_some() || next_read.is_some()) {
+                return Err("legacy streams cannot resume with block IDs".into());
+            }
+            let stream = if legacy {
+                CompressedStream::new_legacy(HostStream(handle))
+            } else {
+                CompressedStream::resume(
+                    HostStream(handle),
+                    next_write.map(block_id).transpose()?,
+                    next_read.map(block_id).transpose()?,
+                )
+            };
+            Ok(exports::zar::wasizarlib::operations::CompressedStream::new(
+                CompressedTransport {
+                    stream: RefCell::new(stream),
+                    readable,
+                    writable,
+                },
+            ))
         }
 
         fn create_from_streams(

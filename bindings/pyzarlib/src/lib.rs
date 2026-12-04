@@ -9,7 +9,8 @@ use zarlib::operations::{
     CreateInputOptions, EncodingOptions, ExistingPolicy, ExtractedKind, ExtractionOptions,
     FilterSet, Progress,
 };
-use zarlib::{ContentAead, DeviceKind, EncryptionScope, MetadataType, Toc, TocEntry};
+use zarlib::{ArchivePath, ContentAead, DeviceKind, EncryptionScope, MetadataType, Toc, TocEntry};
+use zeroize::Zeroizing;
 
 mod stream;
 
@@ -411,6 +412,54 @@ fn remove_archive(py: Python<'_>, archive: PathBuf, paths: Vec<PathBuf>) -> PyRe
     let archive = archive_string(archive)?;
     py.detach(|| operations::remove_archive(&archive, &paths).map_err(|e| e.to_string()))
         .map_err(runtime_error)
+}
+
+#[pyfunction]
+#[pyo3(signature = (archive, renames, *, base = None, password = None, passwords = None, aead = "aes-256-gcm", encryption_scope = "header-and-data"))]
+#[allow(clippy::too_many_arguments)]
+fn rename_archive_entries(
+    py: Python<'_>,
+    archive: PathBuf,
+    renames: Vec<(String, String)>,
+    base: Option<PathBuf>,
+    password: Option<Vec<u8>>,
+    passwords: Option<HashMap<String, Vec<u8>>>,
+    aead: &str,
+    encryption_scope: &str,
+) -> PyResult<()> {
+    let archive = archive_string(archive)?;
+    let base = base.map(archive_string).transpose()?;
+    if renames.is_empty() {
+        return Err(value_error("renames must not be empty"));
+    }
+    let renames = renames
+        .into_iter()
+        .map(|(from, to)| {
+            Ok((
+                ArchivePath::new(from).map_err(value_error)?,
+                ArchivePath::new(to).map_err(value_error)?,
+            ))
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    let aead = content_aead(aead)?;
+    let scope = parse_encryption_scope(encryption_scope)?;
+    let password = password.map(Zeroizing::new);
+    let passwords = password_set(password.as_ref().map(|value| value.to_vec()), passwords)?;
+    let encryption = password
+        .as_ref()
+        .map(|value| (value.as_slice(), aead, scope));
+    py.detach(|| {
+        match base.as_deref() {
+            Some(base) => operations::rename_overlay_entries_with_encryption(
+                base, &archive, &renames, encryption, &passwords,
+            ),
+            None => operations::rename_archive_entries_with_encryption(
+                &archive, &renames, encryption, &passwords,
+            ),
+        }
+        .map_err(|error| error.to_string())
+    })
+    .map_err(runtime_error)
 }
 
 #[pyfunction]
@@ -1146,6 +1195,11 @@ fn toc_dicts(py: Python<'_>, toc: Toc) -> PyResult<Bound<'_, PyList>> {
 #[pymodule(gil_used = false)]
 fn _pyzarlib(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<stream::PythonCompressedStream>()?;
+    module.add_function(wrap_pyfunction!(stream::send_recoverable_stream, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        stream::receive_recoverable_stream,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(create_archive, module)?)?;
     module.add_function(wrap_pyfunction!(
         stream::create_archive_from_streams,
@@ -1154,6 +1208,7 @@ fn _pyzarlib(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(stream::extract_file_to_stream, module)?)?;
     module.add_function(wrap_pyfunction!(add_archive, module)?)?;
     module.add_function(wrap_pyfunction!(remove_archive, module)?)?;
+    module.add_function(wrap_pyfunction!(rename_archive_entries, module)?)?;
     module.add_function(wrap_pyfunction!(undo_archive, module)?)?;
     module.add_function(wrap_pyfunction!(remove_archive_commits, module)?)?;
     module.add_function(wrap_pyfunction!(join_archive, module)?)?;

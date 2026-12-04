@@ -7,7 +7,7 @@ use zarlib::operations::{
     self, AddInputOptions, CollisionPolicy, CreateFilterOptions, CreateInputOptions,
     EncodingOptions, ExistingPolicy, ExtractionOptions, FilterSet, Progress,
 };
-use zarlib::{ContentAead, EncryptionScope, MetadataType};
+use zarlib::{ArchivePath, ContentAead, EncryptionScope, MetadataType};
 
 mod stream;
 
@@ -181,11 +181,16 @@ fn passwords(request: &Value) -> Result<operations::PasswordSet, String> {
 }
 
 fn content_aead(request: &Value) -> Result<ContentAead, String> {
-    match request
-        .get("aead")
-        .and_then(Value::as_str)
-        .unwrap_or("aes-256-gcm")
-    {
+    parse_content_aead(
+        request
+            .get("aead")
+            .and_then(Value::as_str)
+            .unwrap_or("aes-256-gcm"),
+    )
+}
+
+fn parse_content_aead(value: &str) -> Result<ContentAead, String> {
+    match value {
         "aes-256-gcm" => Ok(ContentAead::Aes256Gcm),
         "chacha20-poly1305" => Ok(ContentAead::ChaCha20Poly1305),
         _ => Err("'aead' must be 'aes-256-gcm' or 'chacha20-poly1305'".to_owned()),
@@ -193,11 +198,16 @@ fn content_aead(request: &Value) -> Result<ContentAead, String> {
 }
 
 fn encryption_scope(request: &Value) -> Result<EncryptionScope, String> {
-    match request
-        .get("encryption_scope")
-        .and_then(Value::as_str)
-        .unwrap_or("header-and-data")
-    {
+    parse_encryption_scope(
+        request
+            .get("encryption_scope")
+            .and_then(Value::as_str)
+            .unwrap_or("header-and-data"),
+    )
+}
+
+fn parse_encryption_scope(value: &str) -> Result<EncryptionScope, String> {
+    match value {
         "data" => Ok(EncryptionScope::Data),
         "header" => Ok(EncryptionScope::Header),
         "header-and-data" => Ok(EncryptionScope::HeaderAndData),
@@ -316,6 +326,44 @@ fn update_commit_details(request: &Value) -> Result<Value, String> {
 fn remove(request: &Value) -> Result<Value, String> {
     operations::remove_archive(required_string(request, "archive")?, &paths(request)?)
         .map_err(|error| error.to_string())?;
+    Ok(Value::Null)
+}
+
+fn rename_archive_entries(request: &Value) -> Result<Value, String> {
+    let archive = required_string(request, "archive")?;
+    let base = optional_string(request, "base")?;
+    let renames = request
+        .get("renames")
+        .and_then(Value::as_array)
+        .ok_or("'renames' must be an array of objects")?
+        .iter()
+        .map(|pair| {
+            let from = ArchivePath::new(required_string(pair, "from")?)
+                .map_err(|error| format!("invalid 'from' path: {error}"))?;
+            let to = ArchivePath::new(required_string(pair, "to")?)
+                .map_err(|error| format!("invalid 'to' path: {error}"))?;
+            Ok((from, to))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    if renames.is_empty() {
+        return Err("'renames' must not be empty".to_owned());
+    }
+    optional_string(request, "aead")?;
+    optional_string(request, "encryption_scope")?;
+    let aead = content_aead(request)?;
+    let scope = encryption_scope(request)?;
+    let encryption =
+        optional_string(request, "password")?.map(|password| (password.as_bytes(), aead, scope));
+    let passwords = passwords(request)?;
+    match base {
+        Some(base) => operations::rename_overlay_entries_with_encryption(
+            base, archive, &renames, encryption, &passwords,
+        ),
+        None => operations::rename_archive_entries_with_encryption(
+            archive, &renames, encryption, &passwords,
+        ),
+    }
+    .map_err(|error| error.to_string())?;
     Ok(Value::Null)
 }
 
@@ -819,6 +867,7 @@ fn execute(operation: &str, request: &Value) -> Result<Value, String> {
         "create_archive" => create(request),
         "add_archive" => add(request),
         "remove_archive" => remove(request),
+        "rename_archive_entries" => rename_archive_entries(request),
         "read_custom_metadata" => read_custom_metadata(request),
         "update_custom_metadata" => update_custom_metadata(request),
         "update_commit_details" => update_commit_details(request),
@@ -933,11 +982,21 @@ pub struct CCommitPassword {
     password: CBytes,
 }
 
-unsafe fn bytes_from_c(value: &CBytes) -> Result<Vec<u8>, String> {
+#[repr(C)]
+pub struct CArchiveRename {
+    from: *const c_char,
+    to: *const c_char,
+}
+
+unsafe fn bytes_ref_from_c(value: &CBytes) -> Result<&[u8], String> {
     if value.data.is_null() || value.length > isize::MAX as usize {
         return Err("invalid password buffer".into());
     }
-    Ok(unsafe { std::slice::from_raw_parts(value.data, value.length) }.to_vec())
+    Ok(unsafe { std::slice::from_raw_parts(value.data, value.length) })
+}
+
+unsafe fn bytes_from_c(value: &CBytes) -> Result<Vec<u8>, String> {
+    Ok(unsafe { bytes_ref_from_c(value) }?.to_vec())
 }
 
 unsafe fn text_from_c<'a>(value: *const c_char, name: &str) -> Result<&'a str, String> {
@@ -947,6 +1006,34 @@ unsafe fn text_from_c<'a>(value: *const c_char, name: &str) -> Result<&'a str, S
     unsafe { CStr::from_ptr(value) }
         .to_str()
         .map_err(|_| format!("{name} is not valid UTF-8"))
+}
+
+unsafe fn password_set_from_c(
+    default_password: *const CBytes,
+    passwords: *const CCommitPassword,
+    password_count: usize,
+) -> Result<operations::PasswordSet, String> {
+    let default = if default_password.is_null() {
+        None
+    } else {
+        Some(unsafe { bytes_from_c(&*default_password) }?)
+    };
+    let mut set = operations::PasswordSet::new(default);
+    let entries = if password_count == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(passwords, password_count) }
+    };
+    let mut seen = std::collections::HashSet::new();
+    for entry in entries {
+        let commit = unsafe { text_from_c(entry.commit, "password commit ID") }?;
+        let id = operations::parse_commit_id(commit).map_err(|e| e.to_string())?;
+        if !seen.insert(id) {
+            return Err(format!("duplicate password for commit {commit}"));
+        }
+        set.insert_for_commit(id, unsafe { bytes_from_c(&entry.password) }?);
+    }
+    Ok(set)
 }
 
 /// Remove selected archive commits using binary passwords.
@@ -1003,26 +1090,7 @@ pub unsafe extern "C" fn czarlib_remove_archive_commits(
             .iter()
             .map(|&commit| unsafe { text_from_c(commit, "commit ID") }.map(str::to_owned))
             .collect::<Result<Vec<_>, _>>()?;
-        let default = if default_password.is_null() {
-            None
-        } else {
-            Some(unsafe { bytes_from_c(&*default_password) }?)
-        };
-        let mut set = operations::PasswordSet::new(default);
-        let entries = if password_count == 0 {
-            &[]
-        } else {
-            unsafe { std::slice::from_raw_parts(passwords, password_count) }
-        };
-        let mut seen = std::collections::HashSet::new();
-        for entry in entries {
-            let commit = unsafe { text_from_c(entry.commit, "password commit ID") }?;
-            let id = operations::parse_commit_id(commit).map_err(|e| e.to_string())?;
-            if !seen.insert(id) {
-                return Err(format!("duplicate password for commit {commit}"));
-            }
-            set.insert_for_commit(id, unsafe { bytes_from_c(&entry.password) }?);
-        }
+        let set = unsafe { password_set_from_c(default_password, passwords, password_count) }?;
         operations::remove_archive_commits_with_passwords(archive, &commits, output, &set)
             .map(|result| result.replay_validated)
             .map_err(|error| error.to_string())
@@ -1032,6 +1100,110 @@ pub unsafe extern "C" fn czarlib_remove_archive_commits(
             unsafe { *replay_validated = i32::from(validated) };
             0
         }
+        Ok(Err(message)) => {
+            if write_string(error_message, message.replace('\0', "\\0")).is_ok() {
+                1
+            } else {
+                2
+            }
+        }
+        Err(_) => {
+            let _ = write_string(error_message, "internal Rust panic".to_owned());
+            3
+        }
+    }
+}
+
+/// Rename archive entries using optional binary passwords and overlay base.
+///
+/// # Safety
+/// Pointers must be valid and aligned for the documented reads and writes.
+/// The error output must not alias any input and must remain valid until return.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn czarlib_rename_archive_entries(
+    archive: *const c_char,
+    renames: *const CArchiveRename,
+    rename_count: usize,
+    base: *const c_char,
+    default_password: *const CBytes,
+    passwords: *const CCommitPassword,
+    password_count: usize,
+    aead: *const c_char,
+    scope: *const c_char,
+    error_message: *mut *mut c_char,
+) -> i32 {
+    if error_message.is_null() || !error_message.is_aligned() {
+        return 2;
+    }
+    unsafe { *error_message = std::ptr::null_mut() };
+    if archive.is_null()
+        || rename_count > isize::MAX as usize / std::mem::size_of::<CArchiveRename>()
+        || (rename_count != 0 && (renames.is_null() || !renames.is_aligned()))
+        || password_count > isize::MAX as usize / std::mem::size_of::<CCommitPassword>()
+        || (password_count != 0 && (passwords.is_null() || !passwords.is_aligned()))
+        || (!default_password.is_null() && !default_password.is_aligned())
+    {
+        return 2;
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| -> Result<(), String> {
+        let archive = unsafe { text_from_c(archive, "archive") }?;
+        let base = if base.is_null() {
+            None
+        } else {
+            Some(unsafe { text_from_c(base, "base") }?)
+        };
+        let entries = if rename_count == 0 {
+            &[]
+        } else {
+            unsafe { std::slice::from_raw_parts(renames, rename_count) }
+        };
+        let renames = entries
+            .iter()
+            .map(|entry| {
+                let from = unsafe { text_from_c(entry.from, "from") }?;
+                let to = unsafe { text_from_c(entry.to, "to") }?;
+                Ok((
+                    ArchivePath::new(from).map_err(|e| format!("invalid 'from' path: {e}"))?,
+                    ArchivePath::new(to).map_err(|e| format!("invalid 'to' path: {e}"))?,
+                ))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        if renames.is_empty() {
+            return Err("'renames' must not be empty".into());
+        }
+        let aead = parse_content_aead(if aead.is_null() {
+            "aes-256-gcm"
+        } else {
+            unsafe { text_from_c(aead, "aead") }?
+        })?;
+        let scope = parse_encryption_scope(if scope.is_null() {
+            "header-and-data"
+        } else {
+            unsafe { text_from_c(scope, "encryption scope") }?
+        })?;
+        let encryption = if default_password.is_null() {
+            None
+        } else {
+            Some((
+                unsafe { bytes_ref_from_c(&*default_password) }?,
+                aead,
+                scope,
+            ))
+        };
+        let passwords =
+            unsafe { password_set_from_c(default_password, passwords, password_count) }?;
+        match base {
+            Some(base) => operations::rename_overlay_entries_with_encryption(
+                base, archive, &renames, encryption, &passwords,
+            ),
+            None => operations::rename_archive_entries_with_encryption(
+                archive, &renames, encryption, &passwords,
+            ),
+        }
+        .map_err(|error| error.to_string())
+    }));
+    match result {
+        Ok(Ok(())) => 0,
         Ok(Err(message)) => {
             if write_string(error_message, message.replace('\0', "\\0")).is_ok() {
                 1
@@ -1065,6 +1237,337 @@ mod tests {
     use super::execute_json;
     use serde_json::{Value, json};
     use std::io::Write;
+
+    #[test]
+    fn typed_rename_entries_supports_binary_passwords_and_validates_inputs() {
+        use super::{
+            CArchiveRename, CBytes, CCommitPassword, czarlib_rename_archive_entries,
+            czarlib_string_free,
+        };
+        use std::ffi::CString;
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join("input");
+        let archive = directory.path().join("archive.zar");
+        std::fs::write(&input, b"data").unwrap();
+        execute_json(
+            "create_archive",
+            &json!({"archive": archive, "paths": [input]}).to_string(),
+        )
+        .unwrap();
+        let archive_c = CString::new(archive.to_str().unwrap()).unwrap();
+        let from = CString::new("input").unwrap();
+        let to = CString::new("moved").unwrap();
+        let renames = [CArchiveRename {
+            from: from.as_ptr(),
+            to: to.as_ptr(),
+        }];
+        let secret = [0, 0xff, 42];
+        let password = CBytes {
+            data: secret.as_ptr(),
+            length: secret.len(),
+        };
+        let mut error = std::ptr::null_mut();
+        let call = |pairs: *const CArchiveRename,
+                    count: usize,
+                    password: *const CBytes,
+                    passwords: *const CCommitPassword,
+                    password_count: usize,
+                    error: &mut *mut std::ffi::c_char| unsafe {
+            czarlib_rename_archive_entries(
+                archive_c.as_ptr(),
+                pairs,
+                count,
+                std::ptr::null(),
+                password,
+                passwords,
+                password_count,
+                std::ptr::null(),
+                std::ptr::null(),
+                error,
+            )
+        };
+        assert_eq!(
+            call(
+                std::ptr::null(),
+                1,
+                std::ptr::null(),
+                std::ptr::null(),
+                0,
+                &mut error
+            ),
+            2
+        );
+        assert!(error.is_null());
+        assert_eq!(
+            call(
+                std::ptr::null(),
+                0,
+                std::ptr::null(),
+                std::ptr::null(),
+                0,
+                &mut error
+            ),
+            1
+        );
+        assert!(!error.is_null());
+        unsafe { czarlib_string_free(error) };
+        let id = CString::new("00000001").unwrap();
+        let passwords = [
+            CCommitPassword {
+                commit: id.as_ptr(),
+                password: CBytes {
+                    data: secret.as_ptr(),
+                    length: secret.len(),
+                },
+            },
+            CCommitPassword {
+                commit: id.as_ptr(),
+                password: CBytes {
+                    data: secret.as_ptr(),
+                    length: secret.len(),
+                },
+            },
+        ];
+        let before = std::fs::read(&archive).unwrap();
+        assert_eq!(
+            call(
+                renames.as_ptr(),
+                1,
+                &password,
+                passwords.as_ptr(),
+                2,
+                &mut error
+            ),
+            1
+        );
+        unsafe { czarlib_string_free(error) };
+        assert_eq!(std::fs::read(&archive).unwrap(), before);
+        assert_eq!(
+            call(
+                renames.as_ptr(),
+                1,
+                &password,
+                std::ptr::null(),
+                0,
+                &mut error
+            ),
+            0
+        );
+        assert!(error.is_null());
+        let result = zarlib::operations::extract_archive_to_memory(
+            archive.to_str().unwrap(),
+            None,
+            Some(&secret),
+            None,
+            0,
+        )
+        .unwrap();
+        assert_eq!(result.get("moved").unwrap(), b"data");
+        assert!(!result.contains_key("input"));
+    }
+
+    #[test]
+    fn typed_rename_entries_supports_overlay() {
+        use super::{CArchiveRename, czarlib_rename_archive_entries};
+        use std::ffi::CString;
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join("input");
+        let base = directory.path().join("base.zar");
+        let overlay = directory.path().join("overlay.zar");
+        let saved = directory.path().join("saved.zar");
+        std::fs::write(&input, b"data").unwrap();
+        execute_json(
+            "create_archive",
+            &json!({"archive": base, "paths": [input]}).to_string(),
+        )
+        .unwrap();
+        zarlib::operations::create_overlay_archive(&base, &overlay).unwrap();
+        let base_c = CString::new(base.to_str().unwrap()).unwrap();
+        let overlay_c = CString::new(overlay.to_str().unwrap()).unwrap();
+        let from = CString::new("input").unwrap();
+        let to = CString::new("moved").unwrap();
+        let rename = CArchiveRename {
+            from: from.as_ptr(),
+            to: to.as_ptr(),
+        };
+        let mut error = std::ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                czarlib_rename_archive_entries(
+                    overlay_c.as_ptr(),
+                    &rename,
+                    1,
+                    base_c.as_ptr(),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    0,
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    &mut error,
+                )
+            },
+            0
+        );
+        assert!(error.is_null());
+        zarlib::operations::save_overlay_archive(
+            &base,
+            &overlay,
+            &saved,
+            zarlib::operations::EncodingOptions::default(),
+            &zarlib::operations::PasswordSet::default(),
+            None,
+        )
+        .unwrap();
+        let extracted: Value = serde_json::from_str(
+            &execute_json(
+                "extract_archive_to_memory",
+                &json!({"archive": saved}).to_string(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(extracted, json!({"moved": [100, 97, 116, 97]}));
+    }
+
+    #[test]
+    fn rename_entries_json_validates_and_preserves_history() {
+        let directory = tempfile::tempdir().unwrap();
+        let first = directory.path().join("first");
+        let second = directory.path().join("second");
+        let archive = directory.path().join("archive.zar");
+        std::fs::write(&first, b"one").unwrap();
+        std::fs::write(&second, b"two").unwrap();
+        execute_json(
+            "create_archive",
+            &json!({"archive": archive, "paths": [first, second]}).to_string(),
+        )
+        .unwrap();
+        let before = std::fs::read(&archive).unwrap();
+        for renames in [
+            json!([]),
+            json!([{"from": "../first", "to": "new"}]),
+            json!([{"from": "first", "to": "/new"}]),
+            json!([{"from": "first", "to": 1}]),
+            json!([{"from": "first", "to": "second"}]),
+            json!([{"from": "missing", "to": "new"}]),
+        ] {
+            assert!(
+                execute_json(
+                    "rename_archive_entries",
+                    &json!({"archive": archive, "renames": renames}).to_string()
+                )
+                .is_err()
+            );
+            assert_eq!(std::fs::read(&archive).unwrap(), before);
+        }
+        assert!(
+            execute_json(
+                "rename_archive_entries",
+                &json!({"archive": archive, "renames": [{"from": "first", "to": "new"}], "aead": true}).to_string()
+            )
+            .is_err()
+        );
+        execute_json(
+            "rename_archive_entries",
+            &json!({"archive": archive, "renames": [
+                {"from": "first", "to": "new-first"},
+                {"from": "second", "to": "new-second"}
+            ]})
+            .to_string(),
+        )
+        .unwrap();
+        let read = |request: Value| -> Value {
+            serde_json::from_str(
+                &execute_json("extract_archive_to_memory", &request.to_string()).unwrap(),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            read(json!({"archive": archive})),
+            json!({"new-first": [111, 110, 101], "new-second": [116, 119, 111]})
+        );
+        assert_eq!(
+            read(json!({"archive": archive, "to": "00000001"})),
+            json!({"first": [111, 110, 101], "second": [116, 119, 111]})
+        );
+    }
+
+    #[test]
+    fn rename_entries_json_encrypted_history_and_new_commit() {
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join("input");
+        let archive = directory.path().join("archive.zar");
+        std::fs::write(&input, b"data").unwrap();
+        execute_json(
+            "create_archive",
+            &json!({"archive": archive, "paths": [input], "password": "old"}).to_string(),
+        )
+        .unwrap();
+        let before = std::fs::read(&archive).unwrap();
+        let rename = json!({
+            "archive": archive, "renames": [{"from": "input", "to": "moved"}],
+            "password": "new", "passwords": {"00000001": "old"},
+            "aead": "chacha20-poly1305", "encryption_scope": "header-and-data"
+        });
+        assert!(
+            execute_json(
+                "rename_archive_entries",
+                &json!({"archive": archive, "renames": [{"from": "input", "to": "moved"}], "password": "wrong"}).to_string()
+            )
+            .is_err()
+        );
+        assert_eq!(std::fs::read(&archive).unwrap(), before);
+        execute_json("rename_archive_entries", &rename.to_string()).unwrap();
+        let extracted: Value = serde_json::from_str(
+            &execute_json(
+                "extract_archive_to_memory",
+                &json!({"archive": archive, "password": "new", "passwords": {"00000001": "old"}})
+                    .to_string(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(extracted, json!({"moved": [100, 97, 116, 97]}));
+    }
+
+    #[test]
+    fn rename_entries_json_overlay_uses_base_state() {
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join("input");
+        let base = directory.path().join("base.zar");
+        let overlay = directory.path().join("overlay.zar");
+        let saved = directory.path().join("saved.zar");
+        std::fs::write(&input, b"data").unwrap();
+        execute_json(
+            "create_archive",
+            &json!({"archive": base, "paths": [input]}).to_string(),
+        )
+        .unwrap();
+        zarlib::operations::create_overlay_archive(&base, &overlay).unwrap();
+        execute_json(
+            "rename_archive_entries",
+            &json!({"archive": overlay, "base": base, "renames": [{"from": "input", "to": "moved"}]}).to_string(),
+        )
+        .unwrap();
+        zarlib::operations::save_overlay_archive(
+            &base,
+            &overlay,
+            &saved,
+            zarlib::operations::EncodingOptions::default(),
+            &zarlib::operations::PasswordSet::default(),
+            None,
+        )
+        .unwrap();
+        let extracted: Value = serde_json::from_str(
+            &execute_json(
+                "extract_archive_to_memory",
+                &json!({"archive": saved}).to_string(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(extracted, json!({"moved": [100, 97, 116, 97]}));
+    }
 
     #[test]
     fn typed_commit_removal_accepts_binary_passwords_and_checks_duplicates() {

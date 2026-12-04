@@ -122,6 +122,73 @@ archive indexes, compression block/workspace, or header memory. See the
 [component documentation](../README.md#streaming) for commit and integrity
 semantics.
 
+### Compressed transport
+
+`openCompressedStream(transport, options)` wraps synchronous host callbacks
+in checksummed compressed blocks. `transport.read(maxBytes)` and
+`transport.write(bytes)` follow the callback contract above; a writable
+transport must also provide synchronous `flush()` returning `undefined`.
+Capabilities default to the methods present and can be restricted with
+`{ readable: false, writable: false }` (at least one must remain enabled).
+
+```js
+const stream = zar.openCompressedStream(transport, { readable: false });
+try {
+  const count = stream.write(Buffer.from("hello"));
+  // Retry any bytes after count; each call accepts at most 1 MiB.
+  stream.flush();
+  const last = stream.lastWrittenBlock();
+} finally {
+  stream.close();
+}
+```
+
+`read(maxBytes)` returns at most 1 MiB (empty means EOF or a zero-size
+request), and `write(bytes)` can return a short count. `flush()` emits pending
+blocks and then calls the host transport's `flush()`. `close()` is idempotent
+and releases the resource without flushing or closing the transport. Callbacks
+and resource methods must not reenter the same component instance.
+
+`lastWrittenBlock()`, `lastReadBlock()`, and `nextWriteBlock()` return
+`undefined` or `{ streamId: Uint8Array, blockIndex: number }`; the stream ID
+contains 16 bytes. Resume with `{ nextWrite, nextRead }`, or choose
+`{ legacy: true }` for the older format without IDs or ID-based resume.
+Last-written means accepted by the host callback, not acknowledged or durable;
+last-read advances only when the entire block has been delivered. If the host
+flush fails, further writes and flushes are rejected: discard the wrapper,
+coordinate the next checkpoint with the peer, and replay identical data and
+boundaries on a new transport. The last emitted block may need replay even if
+`nextWriteBlock()` has advanced. Recovery is not automatic. Checksums detect
+corruption but provide neither authentication nor encryption. See the
+[recovery contract](../../../doc/streaming.md#library-apis).
+
+### Recoverable transfer
+
+`sendRecoverableStream(source, connector, options)` and
+`receiveRecoverableStream(destination, connector, options)` use `ZARREC01`,
+not `openCompressedStream`. The connector is a synchronous function returning
+a fresh transport with `read`, `write`, `flush`, and `close` methods. Flush
+and close must return `undefined`. Each returned transport is closed exactly
+once before reconnecting or returning; connector failures must clean up their
+own resources. The source and destination remain open and are not flushed.
+
+`{ maxReconnects: 3, reconnectDelayMs: 100 }` are the defaults; the delay is a
+nonnegative safe integer or u64 `bigint`. Errors with standard Node codes
+`EPIPE`, `ECONNABORTED`, `ECONNRESET`, `ECONNREFUSED`, `ENOTCONN`,
+`ETIMEDOUT`, `EAGAIN`, or `EWOULDBLOCK` are retryable. Alternatively, throw
+`new RecoveryError(kind, message)` for one of `unexpected-eof`, `broken-pipe`,
+`connection-aborted`, `connection-reset`, `connection-refused`,
+`not-connected`, `timed-out`, or `would-block`. Other errors are fatal.
+Connection EOF is retryable; source and destination errors are not.
+
+Callback errors are propagated. If close fails, an `AggregateError` contains
+the transfer failure (if any) followed by close errors. Callbacks are blocking
+and must not return Promises or reenter the instance. Host connections are
+explicit capabilities outside WASI preopens; authenticate the same peer on
+every attempt and set timeouts. Checksums do not encrypt or authenticate data.
+Failures may leave partial output. Acknowledgements mean written, not durable,
+and losing the final acknowledgement leaves completion uncertain.
+
 The WASI operation dispatcher supports archive-level custom key/value metadata:
 
 ```js

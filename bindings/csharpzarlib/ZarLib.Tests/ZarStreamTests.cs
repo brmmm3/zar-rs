@@ -50,6 +50,17 @@ public sealed partial class ZarLibTests
         public override long Seek(long offset, SeekOrigin origin) => throw failure;
     }
 
+    private sealed class FailingFlush(Exception failure) : MemoryStream
+    {
+        public override void Flush() => throw failure;
+    }
+
+    private sealed class ReentrantFlush : MemoryStream
+    {
+        public Action? OnFlush { get; set; }
+        public override void Flush() => OnFlush?.Invoke();
+    }
+
     [Fact]
     public void StreamingRoundTripWithShortReadsAndUnicodePaths()
     {
@@ -128,5 +139,133 @@ public sealed partial class ZarLibTests
         Assert.Throws<ZarException>(() => ZarLibrary.CreateArchiveFromReaders(archive, [new("bad\0path", input)]));
         Assert.Throws<ZarException>(() => ZarLibrary.ExtractSingleFileToWriter(archive, "bad\0path", input));
         Assert.Throws<ZarException>(() => ZarLibrary.CreateArchiveFromReaders(archive, [], "{\0}"));
+    }
+
+    [Fact]
+    public void CompressedStreamRoundTripAndResume()
+    {
+        using var wire = new MemoryStream();
+        ZarStreamBlockId first, next;
+        using (var writer = new ZarCompressedStream(wire))
+        {
+            Assert.Null(writer.LastWrittenBlock);
+            writer.Write(Encoding.UTF8.GetBytes("first"));
+            writer.Flush();
+            first = Assert.IsType<ZarStreamBlockId>(writer.LastWrittenBlock);
+            next = Assert.IsType<ZarStreamBlockId>(writer.NextWriteBlock);
+            Assert.Equal(0U, first.BlockIndex);
+            Assert.Equal(1U, next.BlockIndex);
+            Assert.Equal(first.StreamId, next.StreamId);
+        }
+        using (var writer = new ZarCompressedStream(wire, nextWrite: next))
+        {
+            writer.Write(Encoding.UTF8.GetBytes("second"));
+            writer.Flush();
+        }
+        wire.Position = 0;
+        using (var reader = new ZarCompressedStream(wire))
+        {
+            var buffer = new byte[5];
+            Assert.Equal(2, reader.Read(buffer, 0, 2));
+            Assert.Null(reader.LastReadBlock);
+            Assert.Equal(3, reader.Read(buffer, 2, 3));
+            Assert.Equal("first", Encoding.UTF8.GetString(buffer));
+            Assert.Equal(first, reader.LastReadBlock);
+        }
+        using (var reader = new ZarCompressedStream(wire, nextRead: next))
+        using (var output = new MemoryStream())
+        {
+            reader.CopyTo(output);
+            Assert.Equal("second", Encoding.UTF8.GetString(output.ToArray()));
+        }
+        Assert.True(wire.CanRead);
+    }
+
+    [Fact]
+    public void CompressedStreamLegacyAndLargeWrites()
+    {
+        var data = Enumerable.Range(0, 2_100_000).Select(i => (byte)(i % 251)).ToArray();
+        using var wire = new MemoryStream();
+        using (var writer = new ZarCompressedStream(wire, legacy: true))
+        {
+            writer.Write(data, 0, data.Length);
+            writer.Flush();
+            Assert.Null(writer.LastWrittenBlock);
+            Assert.Null(writer.NextWriteBlock);
+        }
+        using var shortReader = new ShortReader(wire.ToArray());
+        using var reader = new ZarCompressedStream(shortReader, legacy: true);
+        using var output = new MemoryStream();
+        reader.CopyTo(output);
+        Assert.Equal(data, output.ToArray());
+        Assert.Null(reader.LastReadBlock);
+        Assert.Throws<ArgumentException>(() => new ZarCompressedStream(wire, true, nextRead: new(Guid.Empty, 0)));
+    }
+
+    [Fact]
+    public void CompressedStreamUsesExplicitCheckpoint()
+    {
+        var checkpoint = new ZarStreamBlockId(
+            new Guid("00112233-4455-6677-8899-aabbccddeeff"), 19);
+        using var wire = new MemoryStream();
+        using (var writer = new ZarCompressedStream(wire, nextWrite: checkpoint))
+        {
+            writer.WriteByte(42);
+            writer.Flush();
+            Assert.Equal(checkpoint, writer.LastWrittenBlock);
+        }
+        wire.Position = 0;
+        using var reader = new ZarCompressedStream(wire, nextRead: checkpoint);
+        Assert.Equal(42, reader.ReadByte());
+        Assert.Equal(checkpoint, reader.LastReadBlock);
+    }
+
+    [Fact]
+    public void CompressedStreamErrorsLifetimeAndReentrancy()
+    {
+        var failure = new IOException("flush failure");
+        using var transport = new FailingFlush(failure);
+        var writer = new ZarCompressedStream(transport);
+        writer.WriteByte(42);
+        Assert.Same(failure, Assert.Throws<IOException>(() => writer.Flush()));
+        Assert.Contains("resume on a new stream", Assert.Throws<ZarException>(() => writer.Flush()).Message);
+        writer.Dispose();
+        writer.Dispose();
+        Assert.True(transport.CanWrite);
+        Assert.False(writer.CanWrite);
+        Assert.Throws<ObjectDisposedException>(() => writer.WriteByte(1));
+        Assert.Throws<ObjectDisposedException>(() => writer.LastWrittenBlock);
+
+        using var unflushed = new MemoryStream();
+        using (var unused = new ZarCompressedStream(unflushed)) unused.WriteByte(1);
+        Assert.Empty(unflushed.ToArray());
+
+        using var reentrant = new ReentrantFlush();
+        using var wrapper = new ZarCompressedStream(reentrant);
+        reentrant.OnFlush = wrapper.Flush;
+        Assert.Contains("reenter", Assert.Throws<InvalidOperationException>(() => wrapper.Flush()).Message);
+
+        using var corrupt = new MemoryStream(Encoding.UTF8.GetBytes("invalid"), writable: false);
+        using var reader = new ZarCompressedStream(corrupt);
+        Assert.False(reader.CanWrite);
+        Assert.Throws<NotSupportedException>(() => reader.WriteByte(1));
+        Assert.Throws<ZarException>(() => reader.ReadByte());
+    }
+
+    [Fact]
+    public void CompressedStreamPreservesCallbackExceptions()
+    {
+        var readFailure = new IOException("read failure");
+        using var source = new FailingReader(readFailure);
+        using var reader = new ZarCompressedStream(source);
+        Assert.Same(readFailure, Assert.Throws<IOException>(() => reader.ReadByte()));
+
+        var writeFailure = new IOException("write failure");
+        using var destination = new FailingWriter(writeFailure);
+        using var writer = new ZarCompressedStream(destination);
+        writer.WriteByte(42);
+        Assert.Same(writeFailure, Assert.Throws<IOException>(() => writer.Flush()));
+        Assert.Null(writer.LastWrittenBlock);
+        Assert.Contains("resume on a new stream", Assert.Throws<ZarException>(() => writer.Flush()).Message);
     }
 }

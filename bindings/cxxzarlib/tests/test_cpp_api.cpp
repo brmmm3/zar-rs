@@ -301,6 +301,63 @@ void test_remove_selected_commits() {
     }
 }
 
+void test_rename_entries() {
+    write_file("rename-first", "first");
+    write_file("rename-second", "second");
+    (void)invoke("create_archive",
+                 R"({"archive":"rename.zar","paths":["rename-first","rename-second"]})");
+    rust::Vec<cxxzarlib::ArchiveRename> renames;
+    cxxzarlib::ArchiveRename first{};
+    first.from = rust::String("rename-first");
+    first.to = rust::String("new-first");
+    renames.push_back(std::move(first));
+    cxxzarlib::ArchiveRename second{};
+    second.from = rust::String("rename-second");
+    second.to = rust::String("new-second");
+    renames.push_back(std::move(second));
+    cxxzarlib::RenameOptions options{};
+    cxxzarlib::rename_archive_entries("rename.zar", renames, options);
+    auto current = invoke("extract_archive_to_memory", R"({"archive":"rename.zar"})");
+    require(current.find(R"("new-first":[102,105,114,115,116])") != std::string::npos,
+            "renamed file contents missing");
+    auto previous = invoke("extract_archive_to_memory",
+                           R"({"archive":"rename.zar","to":"00000001"})");
+    require(previous.find(R"("rename-first":[102,105,114,115,116])") != std::string::npos,
+            "history changed after rename");
+    auto before = read_file("rename.zar");
+    renames.clear();
+    cxxzarlib::ArchiveRename invalid{};
+    invalid.from = rust::String("../bad");
+    invalid.to = rust::String("invalid");
+    renames.push_back(std::move(invalid));
+    try {
+        cxxzarlib::rename_archive_entries("rename.zar", renames, options);
+        throw std::runtime_error("invalid rename unexpectedly accepted");
+    } catch (const rust::Error &) {
+    }
+    require(read_file("rename.zar") == before, "invalid rename changed archive");
+    renames.clear();
+    cxxzarlib::ArchiveRename encrypted{};
+    encrypted.from = rust::String("new-first");
+    encrypted.to = rust::String("encrypted");
+    renames.push_back(std::move(encrypted));
+    options.has_password = true;
+    options.password.push_back(0);
+    options.password.push_back(255);
+    options.password.push_back(42);
+    options.aead = rust::String("chacha20-poly1305");
+    cxxzarlib::rename_archive_entries("rename.zar", renames, options);
+    renames.clear();
+    cxxzarlib::ArchiveRename again{};
+    again.from = rust::String("encrypted");
+    again.to = rust::String("final");
+    renames.push_back(std::move(again));
+    cxxzarlib::rename_archive_entries("rename.zar", renames, options);
+    auto info = invoke("info_archive", R"({"archive":"rename.zar"})");
+    require(info.find("\"header_encrypted\":true") != std::string::npos,
+            "binary password did not encrypt rename commit");
+}
+
 void test_encrypt_decrypt_commit_range() {
     write_file("transform-first.txt", "first");
     write_file("transform-second.txt", "second");
@@ -535,7 +592,7 @@ void test_custom_metadata() {
 
 }
 
-int main() {
+int main(int argc, char **argv) {
     const auto unique = std::chrono::steady_clock::now()
                            .time_since_epoch()
                            .count();
@@ -545,6 +602,13 @@ int main() {
     try {
         fs::create_directories(temporary);
         fs::current_path(temporary);
+        if (argc == 2 && std::string(argv[1]) == "--rename-only") {
+            test_rename_entries();
+            fs::current_path(original);
+            fs::remove_all(temporary);
+            std::cout << "cxxzarlib rename test passed\n";
+            return 0;
+        }
         create_fixture();
         test_request_validation();
         test_create_list_check_info_extract();
@@ -554,6 +618,7 @@ int main() {
         test_join_and_suffix_preservation();
         test_undo_retains_the_first_commit();
         test_remove_selected_commits();
+        test_rename_entries();
         test_encrypt_decrypt_commit_range();
         test_extract_policies_memory_and_encryption();
         test_concurrent_calls();

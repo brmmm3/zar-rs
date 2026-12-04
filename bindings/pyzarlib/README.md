@@ -25,6 +25,13 @@ passwords=None)` removes selected commit IDs and returns whether all retained
 headers were replay-validated. It replaces the input unless `output` is given.
 Referenced commits cannot be removed.
 
+`rename_archive_entries(archive, renames, *, base=None, password=None,
+passwords=None, aead="aes-256-gcm", encryption_scope="header-and-data")`
+moves the nonempty sequence of `(from, to)` canonical archive-relative string
+pairs in one commit. Set `base` when `archive` is an overlay. Byte-valued
+`password` unlocks history and encrypts the new commit; `passwords` maps
+commit IDs to byte-valued history passwords.
+
 ## Compressed transports
 
 `CompressedStream(stream, *, legacy=False, next_write=None, next_read=None)`
@@ -43,6 +50,30 @@ to coordinate acknowledgements and replay identical data; it does not reconnect
 automatically. `legacy=True` selects the older format without IDs or resume.
 Checksums detect corruption but do not encrypt or authenticate the transport.
 See the [streaming guide](../../doc/streaming.md) for recovery limitations.
+
+### Automatic recovery
+
+`send_recoverable_stream(source, connector, *, max_reconnects=3,
+reconnect_delay_ms=100)` and `receive_recoverable_stream(destination,
+connector, *, max_reconnects=3, reconnect_delay_ms=100)` use a separate
+protocol, incompatible with `CompressedStream`. Each connector call must
+return a fresh synchronous bidirectional object with `read(size)` returning
+bytes, `write(bytes)` returning a positive byte count, and `flush()` returning
+`None`. Reads and writes may be short. The source must provide `read`; the
+destination must provide `write`. The functions do not close or flush the
+source or destination and do not explicitly close connector-provided objects.
+The caller must manage their lifetimes and release previous transports before
+reconnecting when necessary.
+
+Connection resets, broken pipes, refused or aborted connections, timeouts,
+blocking-I/O errors and EOF are retryable, up to the total reconnect limit;
+other callback exceptions are propagated without retry. A final callback
+exception is raised unchanged. The connector must authenticate the same peer
+on each connection and configure timeouts. Source data must stay unchanged.
+Acknowledgements confirm writes, not durability; a lost final acknowledgement
+can leave completion uncertain, and errors can leave partial output. State is
+in memory only, and the protocol provides no encryption or authentication. See
+the [streaming guide](../../doc/streaming.md#library-apis) for details.
 
 `create_archive` and `add_archive` accept optional `commit_name` and
 `commit_description` keywords. Use `update_commit_details(archive, commit,
@@ -588,6 +619,9 @@ staging-time filesystem timestamps, and extraction does not restore them.
   `exclude_files=None, include_folders=None, exclude_folders=None)`
   appends a commit and returns warnings.
 - `remove_archive(archive, paths)` appends tombstones.
+- `rename_archive_entries(archive, renames, *, base=None, password=None,
+  passwords=None, aead="aes-256-gcm", encryption_scope="header-and-data")`
+  renames or moves entries in one commit.
 - `join_archive(archive, from_id, to_id, *, block_size=8388608,
   compression_level=3)` compacts a contiguous commit range and returns
   warnings.

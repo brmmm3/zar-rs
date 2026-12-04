@@ -14,7 +14,7 @@
     "node": ">=22.20.0"
   },
   "scripts": {
-    "build": "cargo build --manifest-path ../../../Cargo.toml --release --locked -p wasizarlib --features streaming --target wasm32-wasip2 && npm run build:js",
+    "build": "cargo build --manifest-path ../../../Cargo.toml --release --locked -p wasizarlib --features recovery --target wasm32-wasip2 && npm run build:js",
     "build:js": "jco transpile ../../../target/wasm32-wasip2/release/wasizarlib.wasm --instantiation async --out-dir dist/component",
     "test": "node --test"
   },

@@ -6,7 +6,14 @@ package gozarlib
 #cgo linux LDFLAGS: -Wl,-rpath,${SRCDIR}/../../target/debug
 #cgo darwin LDFLAGS: -Wl,-rpath,${SRCDIR}/../../target/debug
 #include <stdlib.h>
+#include <string.h>
 #include "czarlib.h"
+
+static void czarlib_go_free_secret(void *buffer, size_t length) {
+	volatile unsigned char *p = buffer;
+	for (size_t i = 0; i < length; i++) p[i] = 0;
+	free(buffer);
+}
 */
 import "C"
 
@@ -111,6 +118,139 @@ func AddArchive(request any) (json.RawMessage, error) {
 // RemoveArchive appends tombstones for archive-relative paths.
 func RemoveArchive(request any) (json.RawMessage, error) {
 	return execute("remove_archive", request)
+}
+
+// ArchiveRename specifies canonical archive-relative source and destination paths.
+type ArchiveRename struct {
+	From string
+	To   string
+}
+
+// RenameOptions configures overlay and encryption support for RenameArchiveEntries.
+// Password is nil for no new encryption; a non-nil empty slice is an empty password.
+type RenameOptions struct {
+	Base            *string
+	Password        []byte
+	Passwords       map[string][]byte
+	AEAD            string
+	EncryptionScope string
+}
+
+// RenameArchiveEntries moves one or more entries in one archive commit.
+// Password unlocks history and encrypts the new commit. Passwords supplies
+// per-commit history passwords, overriding Password for those commits.
+func RenameArchiveEntries(archive string, renames []ArchiveRename, options RenameOptions) error {
+	validString := func(value, name string) error {
+		if !utf8.ValidString(value) || strings.IndexByte(value, 0) >= 0 {
+			return fmt.Errorf("%s must be valid UTF-8 without NUL", name)
+		}
+		return nil
+	}
+	if err := validString(archive, "archive"); err != nil {
+		return err
+	}
+	if len(renames) == 0 {
+		return errors.New("renames must not be empty")
+	}
+	cArchive := C.CString(archive)
+	defer C.free(unsafe.Pointer(cArchive))
+	cRenames := make([]C.czarlib_archive_rename, len(renames))
+	for i, rename := range renames {
+		if err := validString(rename.From, "from"); err != nil {
+			return err
+		}
+		if err := validString(rename.To, "to"); err != nil {
+			return err
+		}
+		cRenames[i].from = C.CString(rename.From)
+		cRenames[i].to = C.CString(rename.To)
+		defer C.free(unsafe.Pointer(cRenames[i].from))
+		defer C.free(unsafe.Pointer(cRenames[i].to))
+	}
+	var cBase *C.char
+	if options.Base != nil {
+		if err := validString(*options.Base, "base"); err != nil {
+			return err
+		}
+		cBase = C.CString(*options.Base)
+		defer C.free(unsafe.Pointer(cBase))
+	}
+	secret := func(value []byte) (C.czarlib_bytes, func()) {
+		size := len(value)
+		allocationSize := size
+		if allocationSize == 0 {
+			allocationSize = 1
+		}
+		buffer := C.malloc(C.size_t(allocationSize))
+		if size > 0 {
+			C.memcpy(buffer, unsafe.Pointer(&value[0]), C.size_t(size))
+		}
+		return C.czarlib_bytes{data: (*C.uchar)(buffer), length: C.size_t(size)}, func() {
+			C.czarlib_go_free_secret(buffer, C.size_t(allocationSize))
+		}
+	}
+	var cPassword C.czarlib_bytes
+	var password *C.czarlib_bytes
+	if options.Password != nil {
+		var release func()
+		cPassword, release = secret(options.Password)
+		defer release()
+		password = &cPassword
+	}
+	cPasswords := make([]C.czarlib_commit_password, 0, len(options.Passwords))
+	for commit, value := range options.Passwords {
+		if err := validString(commit, "password commit ID"); err != nil {
+			return err
+		}
+		id := C.CString(commit)
+		defer C.free(unsafe.Pointer(id))
+		bytes, release := secret(value)
+		defer release()
+		cPasswords = append(cPasswords, C.czarlib_commit_password{commit: id, password: bytes})
+	}
+	var passwordEntries *C.czarlib_commit_password
+	if len(cPasswords) > 0 {
+		passwordEntries = &cPasswords[0]
+	}
+	var cAEAD, cScope *C.char
+	if options.AEAD != "" {
+		if err := validString(options.AEAD, "aead"); err != nil {
+			return err
+		}
+		cAEAD = C.CString(options.AEAD)
+		defer C.free(unsafe.Pointer(cAEAD))
+	}
+	if options.EncryptionScope != "" {
+		if err := validString(options.EncryptionScope, "encryption scope"); err != nil {
+			return err
+		}
+		cScope = C.CString(options.EncryptionScope)
+		defer C.free(unsafe.Pointer(cScope))
+	}
+	var message *C.char
+	status := C.czarlib_rename_archive_entries(cArchive, &cRenames[0], C.size_t(len(cRenames)),
+		cBase, password, passwordEntries, C.size_t(len(cPasswords)), cAEAD, cScope, &message)
+	if message != nil {
+		defer C.czarlib_string_free(message)
+	}
+	switch status {
+	case 0:
+		return nil
+	case 1:
+		if message == nil {
+			return errors.New("czarlib operation failed without an error message")
+		}
+		return errors.New(C.GoString(message))
+	case 2:
+		return errors.New("czarlib rejected its arguments or could not allocate output")
+	case 3:
+		if message != nil {
+			return fmt.Errorf("czarlib caught a Rust panic: %s", C.GoString(message))
+		}
+		return errors.New("czarlib caught a Rust panic")
+	default:
+		return fmt.Errorf("czarlib returned unknown status %d", int(status))
+	}
 }
 
 // ReadCustomMetadata returns the effective archive-level metadata map.

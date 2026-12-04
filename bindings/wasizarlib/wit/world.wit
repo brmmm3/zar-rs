@@ -13,6 +13,43 @@ interface streams {
     seek: func(handle: u32, position: seek-position) -> result<u64, string>;
 }
 
+/// Connections are host-owned capabilities scoped to one recoverable transfer.
+interface recovery-streams {
+    enum error-kind {
+        fatal,
+        unexpected-eof,
+        broken-pipe,
+        connection-aborted,
+        connection-reset,
+        connection-refused,
+        not-connected,
+        timed-out,
+        would-block,
+    }
+    record failure {
+        kind: error-kind,
+        message: string,
+    }
+    connect: func(connector: u32) -> result<u32, failure>;
+    read: func(handle: u32, max-bytes: u32) -> result<list<u8>, failure>;
+    write: func(handle: u32, bytes: list<u8>) -> result<u32, failure>;
+    flush: func(handle: u32) -> result<_, failure>;
+    close: func(handle: u32) -> result<_, string>;
+}
+
+interface recoverable {
+    record options {
+        max-reconnects: u32,
+        reconnect-delay-ms: u64,
+    }
+    record failure {
+        transfer-error: option<string>,
+        cleanup-errors: list<string>,
+    }
+    send: func(source: u32, connector: u32, options: options) -> result<_, failure>;
+    receive: func(destination: u32, connector: u32, options: options) -> result<_, failure>;
+}
+
 interface operations {
     record stream-input {
         path: string,
@@ -38,6 +75,23 @@ interface operations {
         commit: string,
         password: list<u8>,
     }
+    record stream-block-id {
+        stream-id: list<u8>,
+        block-index: u32,
+    }
+    /// Stateful transport; handle is resolved by the host for each method call.
+    resource compressed-stream {
+        /// Returns at most 1 MiB; an empty list indicates EOF or a zero-size request.
+        read: func(max-bytes: u32) -> result<list<u8>, string>;
+        /// Accepts at most 1 MiB and may return a short count.
+        write: func(bytes: list<u8>) -> result<u32, string>;
+        /// Emits buffered blocks; the host must separately flush its transport.
+        /// If host flush fails, discard this resource and resume at a coordinated checkpoint.
+        flush: func() -> result<_, string>;
+        last-written-block: func() -> option<stream-block-id>;
+        last-read-block: func() -> option<stream-block-id>;
+        next-write-block: func() -> option<stream-block-id>;
+    }
     /// Execute any operation supported by the czarlib JSON API.
     ///
     /// The request is a JSON object and the response is a JSON value.
@@ -49,6 +103,9 @@ interface operations {
     /// Without output, the source is replaced. Passwords may contain arbitrary bytes.
     remove-archive-commits: func(archive: string, commits: list<string>, output: option<string>, password: option<list<u8>>, passwords: list<commit-password-bytes>) -> result<bool, string>;
 
+    /// Resume IDs contain exactly 16 stream-id bytes and cannot be used with legacy.
+    open-compressed-stream: func(handle: u32, readable: bool, writable: bool, legacy: bool, next-write: option<stream-block-id>, next-read: option<stream-block-id>) -> result<compressed-stream, string>;
+
     /// Archive handle must be seekable, writable, and initially empty.
     create-from-streams: func(archive: u32, inputs: list<stream-input>, options: create-options) -> result<_, string>;
     /// Archive handle must be seekable and readable; output is writable.
@@ -58,4 +115,11 @@ interface operations {
 world wasizarlib {
     import streams;
     export operations;
+}
+
+world wasizarlib-recovery {
+    import streams;
+    import recovery-streams;
+    export operations;
+    export recoverable;
 }

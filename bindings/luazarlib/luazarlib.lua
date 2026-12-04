@@ -138,4 +138,30 @@ function M.extract_single_file_to_writer(archive, path, output, options)
     return native.extract_single_file_to_writer(archive, path, output, encoded)
 end
 
+M.compressed_stream = native.compressed_stream
+
+local function recoverable(operation, endpoint, connector, options)
+    if options == nil then options = {} end
+    if type(options) ~= "table" then return nil, "options must be a table" end
+    local reconnects = options.max_reconnects
+    if reconnects == nil then reconnects = 3 end
+    local delay = options.reconnect_delay_ms
+    if delay == nil then delay = 100 end
+    if math.type(reconnects) ~= "integer" or reconnects < 0 then
+        return nil, "max_reconnects must be a nonnegative integer"
+    end
+    if math.type(delay) ~= "integer" or delay < 0 then
+        return nil, "reconnect_delay_ms must be a nonnegative integer"
+    end
+    return operation(endpoint, connector, reconnects, delay)
+end
+
+function M.send_recoverable_stream(source, connector, options)
+    return recoverable(native.send_recoverable_stream, source, connector, options)
+end
+
+function M.receive_recoverable_stream(destination, connector, options)
+    return recoverable(native.receive_recoverable_stream, destination, connector, options)
+end
+
 return M

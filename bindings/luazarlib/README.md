@@ -147,3 +147,54 @@ and `password`, `passwords`, and `to` for extraction. The nested
 `encoding_options` form is also accepted. Streaming does not deduplicate or
 preserve filesystem metadata. See the [C streaming guide](../czarlib/README.md#streaming)
 for block-size and integrity constraints.
+
+`zar.compressed_stream(transport, mode, options)` creates a compressed transport
+over a caller-owned Lua file or stream object. `mode` is `"r"`, `"w"`, or
+`"rw"` (the default). Writable transports must also provide `flush()`, returning
+success or `nil, message`. The wrapper offers `read(size)`, `write(bytes)`,
+`flush()`, and `close()`; methods return `nil, error` on failure. Reads return
+at most 1 MiB and `""` at EOF; writes can be partial. Flush emits buffered
+blocks and flushes the transport. Close and garbage collection do not flush or
+close it. Callbacks must not yield or reenter the wrapper.
+
+`last_written_block()`, `last_read_block()`, and `next_write_block()` return
+`nil` when absent or a table with a 16-byte binary `stream_id` and integer
+`block_index`. Pass these tables as `options.next_write` and `options.next_read`
+to resume identified streams, or set `options.legacy = true` for the older
+format without IDs. Resume requires caller-coordinated acknowledgements and
+identical replay; checksums do not authenticate or encrypt data. See the
+[streaming guide](../../doc/streaming.md) for recovery details.
+
+### Recoverable transfer
+
+`zar.send_recoverable_stream(source, connector, options)` and
+`zar.receive_recoverable_stream(destination, connector, options)` transfer
+bytes using the `ZARREC01` protocol, which is not compatible with
+`compressed_stream`. `source` provides `read`, and `destination` provides
+`write` as described above; neither is closed or flushed by the binding.
+
+The connector is called without arguments and returns a fresh bidirectional
+transport with `read`, `write`, `flush`, and `close` methods. Each successful
+connection is closed exactly once before reconnecting or returning. Connector
+failures must clean up any resources they created. All callbacks are
+synchronous and must not yield. Short reads and writes are supported. `flush`
+and `close` must return a success value, or `nil, message` on failure.
+
+Connector and transport failures may return `nil, message, kind`; a missing
+kind is fatal. The retryable kinds are `unexpected-eof`, `broken-pipe`,
+`connection-aborted`, `connection-reset`, `connection-refused`,
+`not-connected`, `timed-out`, and `would-block`. Unknown kinds and raised
+errors are fatal. An ordinary EOF on a transport is retryable; source and
+destination errors are never retried. `options.max_reconnects` defaults to 3
+total retries and `options.reconnect_delay_ms` to 100 milliseconds; both must
+be nonnegative integers.
+
+Success returns `true`. Failure returns `nil, error`; if any connection close
+fails, a third result contains an array of cleanup errors. If the transfer
+succeeded but cleanup failed, the result is `nil, "recovery connection cleanup
+failed", errors`. A failed transfer can leave partial output.
+
+Authenticate the same peer on every connection and configure timeouts.
+Checksums do not encrypt or authenticate the transport. Recovery state exists
+only during the call; acknowledgements mean written, not durable, and losing
+the final acknowledgement leaves completion uncertain.

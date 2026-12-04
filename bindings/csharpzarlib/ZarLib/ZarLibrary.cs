@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace Zar;
 
 /// <summary>
-/// C# wrapper for the ZAR archive library. All operations are forwarded to the
+/// C# wrapper for the ZAR archive library. Generic operations use the
 /// czarlib JSON C ABI. Requests may be JSON strings or any object serializable
 /// to a JSON object (for example a dictionary or an anonymous type).
 /// </summary>
@@ -24,6 +24,33 @@ public static partial class ZarLibrary
 
     [DllImport(NativeName, CallingConvention = CallingConvention.Cdecl)]
     private static extern void czarlib_string_free(IntPtr value);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeBytes
+    {
+        public IntPtr Data;
+        public nuint Length;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeCommitPassword
+    {
+        public IntPtr Commit;
+        public NativeBytes Password;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeArchiveRename
+    {
+        public IntPtr From;
+        public IntPtr To;
+    }
+
+    [DllImport(NativeName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int czarlib_rename_archive_entries(
+        byte[] archive, [In] NativeArchiveRename[] renames, nuint renameCount,
+        byte[]? baseArchive, IntPtr password, [In] NativeCommitPassword[] passwords,
+        nuint passwordCount, byte[]? aead, byte[]? scope, out IntPtr errorMessage);
 
     static ZarLibrary()
     {
@@ -121,6 +148,93 @@ public static partial class ZarLibrary
     public static string CreateArchive(object request) => Execute("create_archive", request);
     public static string AddArchive(object request) => Execute("add_archive", request);
     public static string RemoveArchive(object request) => Execute("remove_archive", request);
+
+    /// <summary>Moves archive-relative entries in one commit, optionally against an overlay base.
+    /// Password unlocks history and encrypts the new commit; per-commit passwords override it
+    /// for history. A null password disables new encryption; an empty array is an empty password.</summary>
+    public static void RenameArchiveEntries(
+        string archive, IReadOnlyList<(string From, string To)> renames, string? baseArchive = null,
+        byte[]? password = null, IReadOnlyDictionary<string, byte[]>? passwords = null,
+        string? aead = null, string? encryptionScope = null)
+    {
+        ArgumentNullException.ThrowIfNull(archive);
+        ArgumentNullException.ThrowIfNull(renames);
+        if (renames.Count == 0)
+        {
+            throw new ArgumentException("At least one rename is required.", nameof(renames));
+        }
+        static byte[] Text(string value)
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            if (value.Contains('\0'))
+            {
+                throw new ArgumentException("String arguments must not contain NUL.");
+            }
+            return new UTF8Encoding(false, true).GetBytes(value + '\0');
+        }
+        var handles = new List<GCHandle>();
+        IntPtr Pin(Array value)
+        {
+            var handle = GCHandle.Alloc(value, GCHandleType.Pinned);
+            handles.Add(handle);
+            return handle.AddrOfPinnedObject();
+        }
+        NativeBytes PinPassword(byte[] value)
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            return new NativeBytes
+            {
+                Data = Pin(value.Length == 0 ? new byte[1] : value),
+                Length = (nuint)value.Length,
+            };
+        }
+        try
+        {
+            var pairs = new NativeArchiveRename[renames.Count];
+            for (var i = 0; i < pairs.Length; i++)
+            {
+                pairs[i] = new NativeArchiveRename
+                {
+                    From = Pin(Text(renames[i].From)),
+                    To = Pin(Text(renames[i].To)),
+                };
+            }
+            var entries = new NativeCommitPassword[passwords?.Count ?? 0];
+            var index = 0;
+            if (passwords != null)
+            {
+                foreach (var entry in passwords)
+                {
+                    entries[index++] = new NativeCommitPassword
+                    {
+                        Commit = Pin(Text(entry.Key)),
+                        Password = PinPassword(entry.Value),
+                    };
+                }
+            }
+            var defaultPassword = password == null
+                ? IntPtr.Zero
+                : Pin(new[] { PinPassword(password) });
+            var status = czarlib_rename_archive_entries(
+                Text(archive), pairs, (nuint)pairs.Length,
+                baseArchive == null ? null : Text(baseArchive), defaultPassword,
+                entries, (nuint)entries.Length, aead == null ? null : Text(aead),
+                encryptionScope == null ? null : Text(encryptionScope), out var error);
+            var message = TakeString(error);
+            if (status != 0)
+            {
+                throw new ZarException(status, message ?? $"czarlib failed with status {status}");
+            }
+        }
+        finally
+        {
+            foreach (var handle in handles)
+            {
+                handle.Free();
+            }
+        }
+    }
+
     public static Dictionary<string, JsonElement> ReadCustomMetadata(object request)
     {
         using var document = JsonDocument.Parse(Execute("read_custom_metadata", request));

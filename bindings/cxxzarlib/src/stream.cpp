@@ -8,6 +8,7 @@
 #include <memory>
 #include <ostream>
 #include <stdexcept>
+#include <system_error>
 #include <utility>
 
 namespace cxxzarlib {
@@ -139,6 +140,136 @@ void check_result(int status, char *error, const Context &archive,
     }
     if (callback_error) detail += std::string(": ") + callback_error;
     throw std::runtime_error(detail);
+}
+
+struct RecoveryContext {
+    const RecoveryConnector &connector;
+    std::exception_ptr last_error;
+    std::vector<std::exception_ptr> close_errors;
+    bool close_error_recording_failed = false;
+};
+
+struct RecoveryConnectionContext {
+    RecoveryContext *owner;
+    std::unique_ptr<RecoveryConnection> connection;
+};
+
+int recovery_failure(RecoveryContext &ctx) noexcept {
+    ctx.last_error = std::current_exception();
+    try {
+        std::rethrow_exception(ctx.last_error);
+    } catch (const std::system_error &error) {
+        const auto code = error.code();
+        if (code == std::errc::broken_pipe) return CZARLIB_RECOVERY_BROKEN_PIPE;
+        if (code == std::errc::connection_aborted) return CZARLIB_RECOVERY_CONNECTION_ABORTED;
+        if (code == std::errc::connection_reset) return CZARLIB_RECOVERY_CONNECTION_RESET;
+        if (code == std::errc::connection_refused) return CZARLIB_RECOVERY_CONNECTION_REFUSED;
+        if (code == std::errc::not_connected) return CZARLIB_RECOVERY_NOT_CONNECTED;
+        if (code == std::errc::timed_out) return CZARLIB_RECOVERY_TIMED_OUT;
+        if (code == std::errc::resource_unavailable_try_again ||
+            code == std::errc::operation_would_block) return CZARLIB_RECOVERY_WOULD_BLOCK;
+    } catch (...) {
+    }
+    return CZARLIB_RECOVERY_ERROR;
+}
+
+int recovery_read(void *opaque, unsigned char *buffer, std::size_t capacity,
+                  std::size_t *count) noexcept {
+    auto &ctx = *static_cast<RecoveryConnectionContext *>(opaque);
+    *count = 0;
+    try {
+        const auto limit = std::min(capacity, max_transfer);
+        const auto n = ctx.connection->read(buffer, limit);
+        if (n > limit) throw std::runtime_error("recovery read returned an invalid count");
+        *count = n;
+        return CZARLIB_RECOVERY_OK;
+    } catch (...) {
+        return recovery_failure(*ctx.owner);
+    }
+}
+
+int recovery_write(void *opaque, const unsigned char *buffer, std::size_t length,
+                   std::size_t *count) noexcept {
+    auto &ctx = *static_cast<RecoveryConnectionContext *>(opaque);
+    *count = 0;
+    try {
+        const auto limit = std::min(length, max_transfer);
+        const auto n = ctx.connection->write(buffer, limit);
+        if (n > limit) throw std::runtime_error("recovery write returned an invalid count");
+        *count = n;
+        return CZARLIB_RECOVERY_OK;
+    } catch (...) {
+        return recovery_failure(*ctx.owner);
+    }
+}
+
+int recovery_flush(void *opaque) noexcept {
+    auto &ctx = *static_cast<RecoveryConnectionContext *>(opaque);
+    try {
+        ctx.connection->flush();
+        return CZARLIB_RECOVERY_OK;
+    } catch (...) {
+        return recovery_failure(*ctx.owner);
+    }
+}
+
+void recovery_release(void *opaque) noexcept {
+    std::unique_ptr<RecoveryConnectionContext> ctx(
+        static_cast<RecoveryConnectionContext *>(opaque));
+    try {
+        ctx->connection->close();
+    } catch (...) {
+        try {
+            ctx->owner->close_errors.push_back(std::current_exception());
+        } catch (...) {
+            ctx->owner->close_error_recording_failed = true;
+        }
+    }
+}
+
+int recovery_connect(void *opaque, czarlib_recovery_connection *out) noexcept {
+    auto &ctx = *static_cast<RecoveryContext *>(opaque);
+    try {
+        std::unique_ptr<RecoveryConnectionContext> connection(new RecoveryConnectionContext{&ctx, nullptr});
+        connection->connection = ctx.connector();
+        if (!connection->connection) throw std::runtime_error("recovery connector returned null");
+        ctx.last_error = nullptr;
+        out->stream = {connection.get(), recovery_read, recovery_write, nullptr};
+        out->flush = recovery_flush;
+        out->release = recovery_release;
+        connection.release();
+        return CZARLIB_RECOVERY_OK;
+    } catch (...) {
+        return recovery_failure(ctx);
+    }
+}
+
+void recoverable_transfer(Context &endpoint, const RecoveryConnector &connector,
+                          const StreamRecoveryOptions &options, bool sending) {
+    if (!connector) throw std::invalid_argument("recovery connector is empty");
+    if (options.reconnect_delay.count() < 0)
+        throw std::invalid_argument("recovery delay must not be negative");
+    RecoveryContext ctx{connector, nullptr, {}, false};
+    czarlib_stream stream = {&endpoint, sending ? read_stream : nullptr,
+                             sending ? nullptr : write_stream, nullptr};
+    char *message = nullptr;
+    const auto delay = static_cast<std::uint64_t>(options.reconnect_delay.count());
+    const int status = sending
+        ? czarlib_send_recoverable_stream(&stream, &ctx, recovery_connect,
+                                          options.max_reconnects, delay, &message)
+        : czarlib_receive_recoverable_stream(&stream, &ctx, recovery_connect,
+                                             options.max_reconnects, delay, &message);
+    std::exception_ptr transfer_error;
+    try {
+        std::unique_ptr<char, decltype(&czarlib_string_free)> guard(message, &czarlib_string_free);
+        if (status != 0 && ctx.last_error) std::rethrow_exception(ctx.last_error);
+        check_result(status, guard.release(), endpoint, nullptr, nullptr);
+    } catch (...) {
+        transfer_error = std::current_exception();
+    }
+    if (!ctx.close_errors.empty() || ctx.close_error_recording_failed)
+        throw RecoveryError(transfer_error, std::move(ctx.close_errors), ctx.close_error_recording_failed);
+    if (transfer_error) std::rethrow_exception(transfer_error);
 }
 
 } // namespace
@@ -282,6 +413,39 @@ bool CompressedStream::last_read_block(StreamBlockId &id) const {
 }
 bool CompressedStream::next_write_block(StreamBlockId &id) const {
     return block_id(2, id);
+}
+
+RecoveryError::RecoveryError(std::exception_ptr transfer_error,
+                             std::vector<std::exception_ptr> close_errors,
+                             bool close_error_recording_failed)
+    : std::runtime_error("recoverable transfer connection cleanup failed"),
+      transfer_error_(std::move(transfer_error)), close_errors_(std::move(close_errors)),
+      close_error_recording_failed_(close_error_recording_failed) {}
+
+std::exception_ptr RecoveryError::transfer_error() const noexcept {
+    return transfer_error_;
+}
+
+const std::vector<std::exception_ptr> &RecoveryError::close_errors() const noexcept {
+    return close_errors_;
+}
+
+bool RecoveryError::close_error_recording_failed() const noexcept {
+    return close_error_recording_failed_;
+}
+
+void send_recoverable_stream(std::istream &source, const RecoveryConnector &connector,
+                             const StreamRecoveryOptions &options) {
+    Context endpoint;
+    endpoint.input = &source;
+    recoverable_transfer(endpoint, connector, options, true);
+}
+
+void receive_recoverable_stream(std::ostream &destination, const RecoveryConnector &connector,
+                                const StreamRecoveryOptions &options) {
+    Context endpoint;
+    endpoint.output = &destination;
+    recoverable_transfer(endpoint, connector, options, false);
 }
 
 } // namespace cxxzarlib
