@@ -68,6 +68,11 @@ recovery imports.
 The streaming component additionally exports typed `remove-archive-commits`,
 accepting arbitrary password bytes and returning whether retained history was
 replay-validated. The legacy component keeps its JSON-only interface.
+It also exports typed `rename-archive-entries`: each `archive-rename` record
+has `source` and `destination` archive paths. `base` selects an overlay, and
+passwords are byte lists. A supplied default password both unlocks history and
+encrypts the new commit; the algorithm and scope default to AES-256-GCM and
+header-and-data.
 
 ## Node.js
 

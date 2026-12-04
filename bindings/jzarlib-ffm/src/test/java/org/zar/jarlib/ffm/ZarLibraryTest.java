@@ -1,6 +1,7 @@
 package org.zar.jarlib.ffm;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -214,6 +215,58 @@ final class ZarLibraryTest {
                     + ",\"password\":\"secret\"}").contains("\"commits\":1"));
             assertThrows(ZarException.class, () -> ZarLibrary.removeArchiveCommits(
                     archive, List.of("00000001"), null, new byte[] {0, (byte) 255}, Map.of()));
+        } finally {
+            deleteTree(directory);
+        }
+    }
+
+    @Test
+    void renamesEntriesWithBinaryPasswords() throws Exception {
+        Path directory = Files.createTempDirectory("ffm-rename-");
+        try {
+            Path first = directory.resolve("first");
+            Path second = directory.resolve("second");
+            Path archive = directory.resolve("archive.zar");
+            Files.writeString(first, "first");
+            Files.writeString(second, "second");
+            String archiveJson = quote(archive.toString());
+            ZarLibrary.createArchive("{\"archive\":" + archiveJson
+                    + ",\"paths\":[" + quote(first.toString()) + "," + quote(second.toString()) + "]}");
+            var before = Files.readAllBytes(archive);
+            assertThrows(ZarException.class, () -> ZarLibrary.renameArchiveEntries(archive,
+                    List.of(new ZarLibrary.ArchiveRename("../bad", "new")), null, null, Map.of(), null, null));
+            assertThrows(ZarException.class, () -> ZarLibrary.renameArchiveEntries(archive,
+                    List.of(), null, null, Map.of(), null, null));
+            assertThrows(ZarException.class, () -> ZarLibrary.renameArchiveEntries(archive,
+                    List.of(new ZarLibrary.ArchiveRename("first", "new")),
+                    directory.resolve("missing-base.zar"), null, Map.of(), null, null));
+            assertThrows(ZarException.class, () -> ZarLibrary.renameArchiveEntries(archive,
+                    List.of(new ZarLibrary.ArchiveRename("first\0", "new")), null, null, Map.of(), null, null));
+            assertArrayEquals(before, Files.readAllBytes(archive));
+            ZarLibrary.renameArchiveEntries(archive, List.of(
+                    new ZarLibrary.ArchiveRename("first", "moved"),
+                    new ZarLibrary.ArchiveRename("second", "other")), null, null, Map.of(), null, null);
+            assertTrue(ZarLibrary.extractArchiveToMemory("{\"archive\":" + archiveJson + "}")
+                    .contains("\"moved\":[102,105,114,115,116]"));
+            assertTrue(ZarLibrary.extractArchiveToMemory("{\"archive\":" + archiveJson
+                    + ",\"to\":\"00000001\"}").contains("\"first\":[102,105,114,115,116]"));
+            byte[] binary = {0, (byte) 255, 42};
+            ZarLibrary.renameArchiveEntries(archive, List.of(new ZarLibrary.ArchiveRename("moved", "encrypted")),
+                    null, binary, Map.of(), "chacha20-poly1305", null);
+            before = Files.readAllBytes(archive);
+            assertThrows(ZarException.class, () -> ZarLibrary.renameArchiveEntries(archive,
+                    List.of(new ZarLibrary.ArchiveRename("encrypted", "again")),
+                    null, new byte[] {1}, Map.of(), null, null));
+            assertArrayEquals(before, Files.readAllBytes(archive));
+            ZarLibrary.renameArchiveEntries(archive, List.of(new ZarLibrary.ArchiveRename("encrypted", "again")),
+                    null, new byte[0], Map.of("00000003", binary), null, null);
+            ZarLibrary.renameArchiveEntries(archive, List.of(new ZarLibrary.ArchiveRename("again", "final")),
+                    null, null, Map.of("00000003", binary, "00000004", new byte[0]), null, null);
+            String info = ZarLibrary.infoArchive("{\"archive\":" + archiveJson + "}");
+            assertEquals(2, info.split("\"header_encrypted\":true", -1).length - 1);
+            assertEquals(3, info.split("\"header_encrypted\":false", -1).length - 1);
+            assertTrue(ZarLibrary.checkArchive("{\"archive\":" + archiveJson + "}").contains("\"commits\":5"));
+            assertArrayEquals(new byte[] {0, (byte) 255, 42}, binary);
         } finally {
             deleteTree(directory);
         }

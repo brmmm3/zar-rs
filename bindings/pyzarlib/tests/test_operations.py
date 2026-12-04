@@ -316,6 +316,65 @@ def test_rename_archive_entries_with_binary_passwords(tmp_path: Path) -> None:
     ) == {"moved": b"data"}
 
 
+def test_overlay_lifecycle_preserves_base_and_compacts(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    base = tmp_path / "base.zar"
+    overlay = tmp_path / "overlay.zar"
+    output = tmp_path / "output.zar"
+    source.write_bytes(b"data")
+    pyzarlib.create_archive(base, [source])
+    original = base.read_bytes()
+    pyzarlib.create_overlay_archive(base, overlay)
+    before = overlay.read_bytes()
+    with pytest.raises(RuntimeError):
+        pyzarlib.create_overlay_archive(base, overlay)
+    assert overlay.read_bytes() == before
+    pyzarlib.rename_archive_entries(overlay, [("source", "moved")], base=base)
+    pyzarlib.rename_archive_entries(overlay, [("moved", "final")], base=base)
+    output.write_bytes(b"old destination")
+    saved_id = pyzarlib.save_overlay_archive(base, overlay, output)
+    assert len(pyzarlib.info_archive(output)) == 2
+    assert pyzarlib.info_archive(output)[-1]["id"] == saved_id
+    assert pyzarlib.extract_archive_to_memory(output) == {"final": b"data"}
+    assert base.read_bytes() == original
+
+
+@pytest.mark.parametrize("secret", [b"", b"\x00\xffsecret"])
+def test_overlay_save_requires_encryption_and_supports_binary_passwords(tmp_path: Path, secret: bytes) -> None:
+    source = tmp_path / "source"
+    base = tmp_path / "base.zar"
+    overlay = tmp_path / "overlay.zar"
+    output = tmp_path / "output.zar"
+    source.write_bytes(b"data")
+    pyzarlib.create_archive(base, [source])
+    pyzarlib.create_overlay_archive(base, overlay)
+    pyzarlib.rename_archive_entries(
+        overlay, [("source", "moved")], base=base, password=secret, encryption_scope="header"
+    )
+    output.write_bytes(b"preserved")
+    with pytest.raises(RuntimeError, match="encrypted output"):
+        pyzarlib.save_overlay_archive(base, overlay, output, passwords={"00000002": secret})
+    assert output.read_bytes() == b"preserved"
+    with pytest.raises(RuntimeError, match="protect"):
+        pyzarlib.save_overlay_archive(base, overlay, output, password=secret, encryption_scope="data")
+    assert output.read_bytes() == b"preserved"
+    with pytest.raises(ValueError):
+        pyzarlib.save_overlay_archive(base, overlay, output, block_size=1)
+    assert output.read_bytes() == b"preserved"
+    if not secret:
+        with pytest.raises(RuntimeError, match="password must not be empty"):
+            pyzarlib.save_overlay_archive(base, overlay, output, password=secret, encryption_scope="header")
+        assert output.read_bytes() == b"preserved"
+        return
+    output_password = b"\xffoutput"
+    saved_id = pyzarlib.save_overlay_archive(
+        base, overlay, output, password=output_password, passwords={"00000002": secret},
+        aead="chacha20-poly1305", encryption_scope="header"
+    )
+    assert pyzarlib.info_archive(output, password=output_password)[-1]["id"] == saved_id
+    assert pyzarlib.extract_archive_to_memory(output, password=output_password) == {"moved": b"data"}
+
+
 def test_remove_selected_commits_to_output(tmp_path: Path) -> None:
     first = tmp_path / "first"
     second = tmp_path / "second"

@@ -1,7 +1,7 @@
 use serde_json::{Map, Value, json};
 use std::ffi::{CStr, CString, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use zarlib::operations::{
     self, AddInputOptions, CollisionPolicy, CreateFilterOptions, CreateInputOptions,
@@ -365,6 +365,41 @@ fn rename_archive_entries(request: &Value) -> Result<Value, String> {
     }
     .map_err(|error| error.to_string())?;
     Ok(Value::Null)
+}
+
+fn create_overlay_archive(request: &Value) -> Result<Value, String> {
+    operations::create_overlay_archive(
+        Path::new(required_string(request, "base")?),
+        Path::new(required_string(request, "overlay")?),
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(Value::Null)
+}
+
+fn save_overlay_archive(request: &Value) -> Result<Value, String> {
+    let base = Path::new(required_string(request, "base")?);
+    let overlay = Path::new(required_string(request, "overlay")?);
+    let destination = Path::new(required_string(request, "destination")?);
+    let options = encoding_options(request)?;
+    optional_string(request, "aead")?;
+    optional_string(request, "encryption_scope")?;
+    optional_string(request, "aead")?;
+    optional_string(request, "encryption_scope")?;
+    let aead = content_aead(request)?;
+    let scope = encryption_scope(request)?;
+    let encryption =
+        optional_string(request, "password")?.map(|password| (password.as_bytes(), aead, scope));
+    let passwords = passwords(request)?;
+    let id = operations::save_overlay_archive(
+        base,
+        overlay,
+        destination,
+        options,
+        &passwords,
+        encryption,
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(json!({ "commit_id": format!("{:08x}", u32::from_le_bytes(id)) }))
 }
 
 fn custom_metadata_value(value: &Value) -> Result<MetadataType, String> {
@@ -868,6 +903,8 @@ fn execute(operation: &str, request: &Value) -> Result<Value, String> {
         "add_archive" => add(request),
         "remove_archive" => remove(request),
         "rename_archive_entries" => rename_archive_entries(request),
+        "create_overlay_archive" => create_overlay_archive(request),
+        "save_overlay_archive" => save_overlay_archive(request),
         "read_custom_metadata" => read_custom_metadata(request),
         "update_custom_metadata" => update_custom_metadata(request),
         "update_commit_details" => update_commit_details(request),
@@ -1237,6 +1274,129 @@ mod tests {
     use super::execute_json;
     use serde_json::{Value, json};
     use std::io::Write;
+
+    #[test]
+    fn overlay_lifecycle_json_compacts_renames_and_preserves_base() {
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join("input");
+        let base = directory.path().join("base.zar");
+        let overlay = directory.path().join("overlay.zar");
+        let output = directory.path().join("output.zar");
+        std::fs::write(&input, b"data").unwrap();
+        execute_json(
+            "create_archive",
+            &json!({"archive": base, "paths": [input]}).to_string(),
+        )
+        .unwrap();
+        let original = std::fs::read(&base).unwrap();
+        let create = json!({"base": base, "overlay": overlay}).to_string();
+        assert_eq!(
+            execute_json("create_overlay_archive", &create).unwrap(),
+            "null"
+        );
+        let overlay_before = std::fs::read(&overlay).unwrap();
+        assert!(execute_json("create_overlay_archive", &create).is_err());
+        assert_eq!(std::fs::read(&overlay).unwrap(), overlay_before);
+        for (from, to) in [("input", "moved"), ("moved", "final")] {
+            execute_json(
+                "rename_archive_entries",
+                &json!({"archive": overlay, "base": base, "renames": [{"from": from, "to": to}]})
+                    .to_string(),
+            )
+            .unwrap();
+        }
+        std::fs::write(&output, b"previous output").unwrap();
+        let save = json!({"base": base, "overlay": overlay, "destination": output});
+        let saved: Value =
+            serde_json::from_str(&execute_json("save_overlay_archive", &save.to_string()).unwrap())
+                .unwrap();
+        let info: Value = serde_json::from_str(
+            &execute_json("info_archive", &json!({"archive": output}).to_string()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(info.as_array().unwrap().len(), 2);
+        assert_eq!(saved["commit_id"], info[1]["id"]);
+        let files: Value = serde_json::from_str(
+            &execute_json(
+                "extract_archive_to_memory",
+                &json!({"archive": output}).to_string(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(files, json!({"final": [100, 97, 116, 97]}));
+        assert_eq!(std::fs::read(&base).unwrap(), original);
+    }
+
+    #[test]
+    fn overlay_save_json_requires_encrypted_output_and_valid_options() {
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join("input");
+        let base = directory.path().join("base.zar");
+        let overlay = directory.path().join("overlay.zar");
+        let output = directory.path().join("output.zar");
+        std::fs::write(&input, b"data").unwrap();
+        execute_json(
+            "create_archive",
+            &json!({"archive": base, "paths": [input]}).to_string(),
+        )
+        .unwrap();
+        execute_json(
+            "create_overlay_archive",
+            &json!({"base": base, "overlay": overlay}).to_string(),
+        )
+        .unwrap();
+        execute_json(
+            "rename_archive_entries",
+            &json!({"archive": overlay, "base": base,
+            "renames": [{"from": "input", "to": "moved"}], "password": "secret",
+            "encryption_scope": "header"})
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::write(&output, b"preserved").unwrap();
+        for extra in [
+            json!({"passwords": {"00000002": "secret"}}),
+            json!({"password": "secret", "encryption_scope": "data"}),
+            json!({"password": "secret", "encryption_scope": "header-and-data"}),
+        ] {
+            let mut request = json!({"base": base, "overlay": overlay, "destination": output});
+            request
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            assert!(execute_json("save_overlay_archive", &request.to_string()).is_err());
+            assert_eq!(std::fs::read(&output).unwrap(), b"preserved");
+        }
+        for field in ["aead", "encryption_scope"] {
+            let mut request = json!({"base": base, "overlay": overlay, "destination": output});
+            request[field] = json!(true);
+            assert!(
+                execute_json("save_overlay_archive", &request.to_string())
+                    .unwrap_err()
+                    .contains(field)
+            );
+            assert_eq!(std::fs::read(&output).unwrap(), b"preserved");
+        }
+        execute_json(
+            "save_overlay_archive",
+            &json!({"base": base, "overlay": overlay,
+            "destination": output, "password": "output-secret", "passwords": {"00000002": "secret"},
+            "aead": "chacha20-poly1305",
+            "encryption_scope": "header"})
+            .to_string(),
+        )
+        .unwrap();
+        let files: Value = serde_json::from_str(
+            &execute_json(
+                "extract_archive_to_memory",
+                &json!({"archive": output, "password": "output-secret"}).to_string(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(files, json!({"moved": [100, 97, 116, 97]}));
+    }
 
     #[test]
     fn typed_rename_entries_supports_binary_passwords_and_validates_inputs() {

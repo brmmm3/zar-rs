@@ -14,6 +14,7 @@ recovery = ["streaming"]
 [dependencies]
 czarlib = { path = "../czarlib", default-features = false }
 zarlib = { path = "../../zarlib", default-features = false }
+zeroize.workspace = true
 
 [target.'cfg(target_os = "wasi")'.dependencies]
 wit-bindgen = "0.64"

@@ -15,7 +15,8 @@ mod component {
         StreamBlockId, StreamEncryption, StreamInput, create_archive_from_readers,
         extract_single_file_to_writer, parse_commit_id,
     };
-    use zarlib::{ContentAead, EncryptionScope};
+    use zarlib::{ArchivePath, ContentAead, EncryptionScope};
+    use zeroize::Zeroizing;
 
     #[cfg(not(feature = "recovery"))]
     wit_bindgen::generate!({
@@ -329,6 +330,65 @@ mod component {
             )
             .map(|result| result.replay_validated)
             .map_err(|error| error.to_string())
+        }
+
+        fn rename_archive_entries(
+            archive: String,
+            renames: Vec<exports::zar::wasizarlib::operations::ArchiveRename>,
+            base: Option<String>,
+            password: Option<Vec<u8>>,
+            passwords: Vec<exports::zar::wasizarlib::operations::CommitPasswordBytes>,
+            algorithm: Option<exports::zar::wasizarlib::operations::Aead>,
+            scope: Option<exports::zar::wasizarlib::operations::EncryptionScope>,
+        ) -> Result<(), String> {
+            use exports::zar::wasizarlib::operations::{Aead, EncryptionScope as WitScope};
+            let password = password.map(Zeroizing::new);
+            let passwords = passwords
+                .into_iter()
+                .map(|entry| (entry.commit, Zeroizing::new(entry.password)))
+                .collect::<Vec<_>>();
+            if renames.is_empty() {
+                return Err("renames must not be empty".into());
+            }
+            let paths = renames
+                .into_iter()
+                .map(|entry| {
+                    Ok((
+                        ArchivePath::new(entry.source).map_err(|e| e.to_string())?,
+                        ArchivePath::new(entry.destination).map_err(|e| e.to_string())?,
+                    ))
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            let algorithm = match algorithm.unwrap_or(Aead::Aes256Gcm) {
+                Aead::Aes256Gcm => ContentAead::Aes256Gcm,
+                Aead::Chacha20Poly1305 => ContentAead::ChaCha20Poly1305,
+            };
+            let scope = match scope.unwrap_or(WitScope::HeaderAndData) {
+                WitScope::Data => EncryptionScope::Data,
+                WitScope::Header => EncryptionScope::Header,
+                WitScope::HeaderAndData => EncryptionScope::HeaderAndData,
+            };
+            let mut set = PasswordSet::new(password.as_ref().map(|p| p.to_vec()));
+            let mut seen = std::collections::HashSet::new();
+            for (commit, secret) in passwords {
+                let id = parse_commit_id(&commit).map_err(|error| error.to_string())?;
+                if !seen.insert(id) {
+                    return Err(format!("duplicate password for commit {commit}"));
+                }
+                set.insert_for_commit(id, secret.to_vec());
+            }
+            let encryption = password
+                .as_ref()
+                .map(|value| (value.as_slice(), algorithm, scope));
+            let result = match base.as_deref() {
+                Some(base) => zarlib::operations::rename_overlay_entries_with_encryption(
+                    base, &archive, &paths, encryption, &set,
+                ),
+                None => zarlib::operations::rename_archive_entries_with_encryption(
+                    &archive, &paths, encryption, &set,
+                ),
+            };
+            result.map_err(|error| error.to_string())
         }
 
         fn open_compressed_stream(

@@ -300,6 +300,86 @@ public final class ZarLibrary {
         return executeJson("remove_archive", requestJson);
     }
 
+    /** A pair of canonical archive-relative paths. */
+    public record ArchiveRename(String from, String to) {
+        public ArchiveRename {
+            Objects.requireNonNull(from, "from");
+            Objects.requireNonNull(to, "to");
+        }
+    }
+
+    /**
+     * Moves entries in one commit, optionally against an overlay base.
+     * A non-null password unlocks history and encrypts the new commit;
+     * passwords overrides it for individual history commits. Passwords may
+     * contain arbitrary bytes; callers own and must clear their arrays.
+     */
+    public static void renameArchiveEntries(Path archive, List<ArchiveRename> renames, Path base,
+            byte[] password, Map<String, byte[]> passwords, String aead, String encryptionScope)
+            throws ZarException {
+        Objects.requireNonNull(archive, "archive");
+        var pairs = List.copyOf(renames);
+        var passwordEntries = Map.copyOf(passwords);
+        var size = (ValueLayout) LINKER.canonicalLayouts().get("size_t");
+        var renameLayout = MemoryLayout.structLayout(ADDRESS.withName("from"), ADDRESS.withName("to"));
+        var bytesLayout = MemoryLayout.structLayout(ADDRESS.withName("data"), size.withName("length"));
+        var entryLayout = MemoryLayout.structLayout(ADDRESS.withName("commit"), bytesLayout.withName("password"));
+        long passwordOffset = entryLayout.byteOffset(MemoryLayout.PathElement.groupElement("password"));
+        List<MemorySegment> secrets = new ArrayList<>();
+        try (Arena arena = Arena.ofConfined()) {
+            try {
+                MemorySegment items = pairs.isEmpty() ? MemorySegment.NULL : arena.allocate(renameLayout, pairs.size());
+                for (int i = 0; i < pairs.size(); i++) {
+                    var item = items.asSlice(i * renameLayout.byteSize(), renameLayout.byteSize());
+                    item.set(ADDRESS, 0, strictCString(arena, pairs.get(i).from()));
+                    item.set(ADDRESS, ADDRESS.byteSize(), strictCString(arena, pairs.get(i).to()));
+                }
+                MemorySegment defaultPassword = password == null ? MemorySegment.NULL
+                        : passwordBytes(arena, bytesLayout, size, password, secrets);
+                MemorySegment entries = passwordEntries.isEmpty() ? MemorySegment.NULL
+                        : arena.allocate(entryLayout, passwordEntries.size());
+                int index = 0;
+                for (var entry : passwordEntries.entrySet()) {
+                    var item = entries.asSlice(index++ * entryLayout.byteSize(), entryLayout.byteSize());
+                    item.set(ADDRESS, 0, strictCString(arena, entry.getKey()));
+                    var value = passwordBytes(arena, bytesLayout, size, entry.getValue(), secrets);
+                    MemorySegment.copy(value, 0, item, passwordOffset, bytesLayout.byteSize());
+                }
+                MemorySegment source = strictCString(arena, archive.toString());
+                MemorySegment basePath = base == null ? MemorySegment.NULL : strictCString(arena, base.toString());
+                MemorySegment aeadName = aead == null ? MemorySegment.NULL : strictCString(arena, aead);
+                MemorySegment scopeName = encryptionScope == null ? MemorySegment.NULL
+                        : strictCString(arena, encryptionScope);
+                var errorSlot = arena.allocate(ADDRESS);
+                var call = downcall("czarlib_rename_archive_entries", FunctionDescriptor.of(
+                        ValueLayout.JAVA_INT, ADDRESS, ADDRESS, size, ADDRESS, ADDRESS,
+                        ADDRESS, size, ADDRESS, ADDRESS, ADDRESS));
+                int status = size.byteSize() == Long.BYTES
+                        ? (int) call.invokeExact(source, items, (long) pairs.size(), basePath,
+                                defaultPassword, entries, (long) passwordEntries.size(), aeadName, scopeName, errorSlot)
+                        : (int) call.invokeExact(source, items, pairs.size(), basePath,
+                                defaultPassword, entries, passwordEntries.size(), aeadName, scopeName, errorSlot);
+                MemorySegment error = errorSlot.get(ADDRESS, 0);
+                try {
+                    if (status != 0) {
+                        String message = error.equals(MemorySegment.NULL)
+                                ? "czarlib rename failed with status " + status
+                                : error.reinterpret(Long.MAX_VALUE).getString(0);
+                        throw new ZarException(message);
+                    }
+                } finally {
+                    if (!error.equals(MemorySegment.NULL)) FREE.invokeExact(error);
+                }
+            } finally {
+                for (var secret : secrets) secret.fill((byte) 0);
+            }
+        } catch (ZarException e) {
+            throw e;
+        } catch (Throwable e) {
+            throw new ZarException("FFM archive rename failed", e);
+        }
+    }
+
     public static String readCustomMetadata(String requestJson) throws ZarException {
         return executeJson("read_custom_metadata", requestJson);
     }

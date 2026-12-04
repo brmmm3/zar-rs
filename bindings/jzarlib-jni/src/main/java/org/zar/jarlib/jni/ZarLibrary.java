@@ -33,6 +33,9 @@ public final class ZarLibrary {
     private static native String[] executeNative(byte[] operation, byte[] requestJson);
     private static native String removeCommitsNative(byte[] archive, byte[][] commits, byte[] output,
             byte[] password, byte[][] passwordCommits, byte[][] passwords, int[] validated);
+    private static native String renameEntriesNative(byte[] archive, byte[][] from, byte[][] to,
+            byte[] base, byte[] password, byte[][] passwordCommits, byte[][] passwords,
+            byte[] aead, byte[] encryptionScope);
 
     private static native String createFromReadersNative(
             StreamBridge archive, byte[][] paths, StreamBridge[] inputs, byte[] options);
@@ -504,6 +507,46 @@ public final class ZarLibrary {
 
     public static String removeArchive(String requestJson) throws ZarException {
         return executeJson("remove_archive", requestJson);
+    }
+
+    /** A pair of canonical archive-relative paths. */
+    public record ArchiveRename(String from, String to) {
+        public ArchiveRename {
+            Objects.requireNonNull(from, "from");
+            Objects.requireNonNull(to, "to");
+        }
+    }
+
+    /**
+     * Moves entries in one commit, optionally against an overlay base.
+     * A non-null password unlocks history and encrypts the new commit;
+     * passwords overrides it for individual history commits. Passwords may
+     * contain arbitrary bytes; callers own and must clear their arrays.
+     */
+    public static void renameArchiveEntries(Path archive, List<ArchiveRename> renames, Path base,
+            byte[] password, Map<String, byte[]> passwords, String aead, String encryptionScope)
+            throws ZarException {
+        Objects.requireNonNull(archive, "archive");
+        var pairs = List.copyOf(renames);
+        var entries = Map.copyOf(passwords);
+        byte[][] from = new byte[pairs.size()][];
+        byte[][] to = new byte[pairs.size()][];
+        for (int i = 0; i < pairs.size(); i++) {
+            from[i] = cString(pairs.get(i).from(), "from");
+            to[i] = cString(pairs.get(i).to(), "to");
+        }
+        byte[][] commits = new byte[entries.size()][];
+        byte[][] values = new byte[entries.size()][];
+        int index = 0;
+        for (var entry : entries.entrySet()) {
+            commits[index] = cString(entry.getKey(), "password commit");
+            values[index++] = entry.getValue();
+        }
+        String error = renameEntriesNative(cString(archive.toString(), "archive"), from, to,
+                base == null ? null : cString(base.toString(), "base"), password, commits, values,
+                aead == null ? null : cString(aead, "aead"),
+                encryptionScope == null ? null : cString(encryptionScope, "encryption scope"));
+        if (error != null) throw new ZarException(error);
     }
 
     public static String readCustomMetadata(String requestJson) throws ZarException {

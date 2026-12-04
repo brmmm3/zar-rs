@@ -75,6 +75,10 @@ interface operations {
         commit: string,
         password: list<u8>,
     }
+    record archive-rename {
+        source: string,
+        destination: string,
+    }
     record stream-block-id {
         stream-id: list<u8>,
         block-index: u32,
@@ -102,6 +106,10 @@ interface operations {
     /// Remove selected commits. Returns whether all retained headers were replayed.
     /// Without output, the source is replaced. Passwords may contain arbitrary bytes.
     remove-archive-commits: func(archive: string, commits: list<string>, output: option<string>, password: option<list<u8>>, passwords: list<commit-password-bytes>) -> result<bool, string>;
+
+    /// Moves entries in one commit; base selects overlay mode. The optional
+    /// password unlocks history and encrypts the new commit.
+    rename-archive-entries: func(archive: string, renames: list<archive-rename>, base: option<string>, password: option<list<u8>>, passwords: list<commit-password-bytes>, algorithm: option<aead>, scope: option<encryption-scope>) -> result<_, string>;
 
     /// Resume IDs contain exactly 16 stream-id bytes and cannot be used with legacy.
     open-compressed-stream: func(handle: u32, readable: bool, writable: bool, legacy: bool, next-write: option<stream-block-id>, next-read: option<stream-block-id>) -> result<compressed-stream, string>;

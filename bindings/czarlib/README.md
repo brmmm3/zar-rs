@@ -113,6 +113,17 @@ the overlay. `password` unlocks existing history and encrypts the new commit;
 UTF-8 strings. The typed `czarlib_rename_archive_entries` ABI also accepts
 arbitrary password bytes; see the header for its ownership and error contract.
 
+`create_overlay_archive` takes `base` and `overlay` paths and creates an empty
+overlay without replacing an existing file. `save_overlay_archive` takes
+`base`, `overlay`, and `destination`, compacts the overlay into one commit,
+and returns `{"commit_id":"..."}`. It atomically replaces an existing
+destination. Optional `password` unlocks history and encrypts the saved
+commit; `passwords` supplies per-commit history passwords. Encrypted overlay
+commits require output encryption with at least the same scope. JSON passwords
+are UTF-8 strings. The output encryption password must not be empty. Preserved
+references also require matching data-encryption modes and, for encrypted
+sources, the same password as the saved commit.
+
 Call `czarlib_execute_json(operation, request_json, &response, &error)`. On
 success it returns `0` and sets `response` to an allocated JSON string. On
 request or archive failure it returns `1` and sets `error`. Both output values
@@ -199,6 +210,8 @@ The output shapes follow the corresponding Python API:
 | `add_archive` | `archive`, `paths` | `commit_name`, `commit_description`, same encoding, scan, and filter fields as create; `password`, `passwords`, `aead`, `encryption_scope` |
 | `remove_archive` | `archive`, `paths` | — |
 | `rename_archive_entries` | `archive`, `renames` | `base`, `password`, `passwords`, `aead`, `encryption_scope` |
+| `create_overlay_archive` | `base`, `overlay` | — |
+| `save_overlay_archive` | `base`, `overlay`, `destination` | `block_size`, `compression_level`, `password`, `passwords`, `aead`, `encryption_scope` |
 | `join_archive` | `archive`, `from_id`, `to_id` | `block_size`, `compression_level` |
 | `undo_archive` | `archive`, `commits` | — |
 | `encrypt_archive_commits` | `archive`, `from_id`, `to_id`, `new_password` | `output`, `aead`, `encryption_scope`, `password`, `passwords`, `strict` |
@@ -216,9 +229,11 @@ The output shapes follow the corresponding Python API:
 These three operations accept an inclusive commit range using `from` and/or
 `to`, or `commit_names`, an array of fnmatch patterns (not combined with the
 range). Only selected commits' changes are applied; unnamed commits do not
-match name patterns. Earlier commits may supply referenced data. Matching
-names requires passwords for encrypted headers. Extraction does not validate
-unselected, unreferenced data. These JSON fields are shared by the C++, Go,
+match name patterns. Earlier commits may supply referenced data. New and
+rewritten names are public but cannot be authenticated while locked; legacy
+encrypted names require passwords until rewritten. Extraction still requires
+passwords for encrypted content and does not validate unselected, unreferenced data.
+These JSON fields are shared by the C++, Go,
 C#, Java, Lua, and WASI JSON interfaces.
 
 `diff_archive` compares complete commit snapshots. It returns an object with
@@ -231,8 +246,9 @@ the selected commit with its predecessor, or an empty snapshot for the first.
 Create and add accept `commit_name` and `commit_description`. Use
 `update_commit_details` to edit the selected commit: omit `name` or
 `description` to keep it, use a string to set it, or `null` to remove it.
-At least one field must be provided. `info_archive` reports both fields, or
-`null` when absent or the header is locked. The update rewrites the archive
+At least one field must be provided. `info_archive` reports names publicly for
+new and rewritten commits; descriptions and legacy encrypted names require
+unlocking. It returns `null` for absent or unavailable fields. The update rewrites the archive
 without changing commit IDs and requires the selected commit's password if
 encrypted. Names contain 1-64 ASCII letters, digits, underscores or periods;
 descriptions contain at most 8 lines of up to 128 Unicode characters each.

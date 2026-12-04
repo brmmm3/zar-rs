@@ -47,6 +47,12 @@ replay-validated. The optional output path leaves the input unchanged.
 Passwords may be strings (UTF-8) or `Uint8Array` values containing arbitrary
 bytes. The `"default"` key in `passwords` is an alternative to `password`.
 
+`renameArchiveEntries(archive, renames, { base, password, passwords, aead,
+encryptionScope })` moves an array of `{ from, to }` archive paths in one
+commit. `base` selects an overlay base. Passwords accept the same string and
+byte-array forms as above; a supplied default also encrypts the new commit.
+Callers own their password buffers.
+
 ## Searching archive files
 
 For an existing `/srv/zar-data/backup.zar`, search `.txt` files with one line
