@@ -243,7 +243,11 @@ fn read_archive_info(
                     _ => None,
                 })
         };
-        let name = detail(super::commit_details::COMMIT_NAME_KEY);
+        let name =
+            crate::commit_name::name(&validated.extensions, validated.logical_header.as_ref())
+                .map_err(|error| -> Box<dyn std::error::Error + Send + Sync> { Box::new(error) })?
+                .flatten()
+                .map(str::to_owned);
         let description = detail(super::commit_details::COMMIT_DESCRIPTION_KEY);
         let data_encrypted = validated.encryption.is_data_encrypted();
         let content_algorithm = encryption_algorithm(&validated.encryption);

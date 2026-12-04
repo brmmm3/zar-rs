@@ -4000,6 +4000,93 @@ fn non_strict_encryption_preserves_skipped_commit_passwords_and_undo_restores_th
 }
 
 #[test]
+fn successive_commit_encryption_uses_each_remembered_password() {
+    let directory = tempfile::tempdir().unwrap();
+    let archive = directory.path().join("history.zar");
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata/archive_with_history.zar");
+    std::fs::copy(fixture, &archive).unwrap();
+    let original = std::fs::read(&archive).unwrap();
+    let extracted = directory.path().join("Cargo.toml");
+    operations::extract_single_file_through(
+        archive.to_str().unwrap(),
+        "Cargo.toml",
+        &extracted,
+        &PasswordSet::default(),
+        None,
+    )
+    .unwrap();
+    let original_cargo = std::fs::read(&extracted).unwrap();
+    let mut app = ZargApp::default();
+    app.open_archive(archive.clone(), None);
+    wait_for_worker(&mut app);
+    assert!(app.report.is_none(), "{:?}", app.report);
+    let ids = app.commit_ids.clone();
+    assert!(ids.len() > 3);
+    for (id, password) in [
+        (&ids[0], "FirstPassword9!"),
+        (&ids[2], "ThirdPassword9!"),
+        (ids.last().unwrap(), "LastPassword9!"),
+    ] {
+        app.show_operation(OperationKind::ChangeCommits);
+        app.operation.from_id.clone_from(id);
+        app.operation.to_id.clone_from(id);
+        app.operation.password = password.to_owned();
+        app.operation.password_confirm = password.to_owned();
+        let form = std::mem::take(&mut app.operation);
+        app.start_operation(form);
+        wait_for_worker(&mut app);
+        assert!(app.report.is_none(), "{:?}", app.report);
+    }
+    assert_eq!(std::fs::read(&archive).unwrap(), original);
+    assert_eq!(app.archive_passwords.len(), 3);
+    let passwords = password_set(&app.archive_passwords, None);
+    app.save_archive();
+    wait_for_worker(&mut app);
+    assert!(app.report.is_none(), "{:?}", app.report);
+    let commits = operations::info_archive(archive.to_str().unwrap(), false).unwrap();
+    assert_eq!(commits.len(), ids.len());
+    for index in [0, 2, ids.len() - 1] {
+        assert!(commits[index].header_encrypted || commits[index].data_encrypted);
+    }
+    operations::extract_single_file_through(
+        archive.to_str().unwrap(),
+        "Cargo.toml",
+        &extracted,
+        &passwords,
+        None,
+    )
+    .unwrap();
+    assert_eq!(std::fs::read(extracted).unwrap(), original_cargo);
+}
+
+#[test]
+fn encryption_uses_entered_password_for_selected_commit() {
+    let (_directory, mut app, _archive) = rewrite_fixture();
+    run_encrypt(&mut app, None);
+    assert!(app.report.is_none(), "{:?}", app.report);
+    let before = std::fs::read(&app.read_archive).unwrap();
+    app.show_operation(OperationKind::ChangeCommits);
+    app.operation.from_id = app.commit_ids[0].clone();
+    app.operation.to_id = app.commit_ids[0].clone();
+    app.operation.existing_password = "WrongPassword9!".to_owned();
+    app.operation.password = "Replacement9!".to_owned();
+    app.operation.password_confirm = app.operation.password.clone();
+    let form = std::mem::take(&mut app.operation);
+    app.start_operation(form);
+    wait_for_worker(&mut app);
+    assert!(
+        app.report
+            .as_deref()
+            .unwrap_or_default()
+            .contains("authentication failed"),
+        "{:?}",
+        app.report
+    );
+    assert_eq!(std::fs::read(&app.read_archive).unwrap(), before);
+}
+
+#[test]
 fn staged_rewrites_undo_multiple_steps_and_restore_previous_changes() {
     let (_directory, mut app, archive) = rewrite_fixture();
     let original = std::fs::read(&archive).unwrap();

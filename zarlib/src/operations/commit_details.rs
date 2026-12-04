@@ -1,7 +1,7 @@
 use crate::MetadataType;
 use std::collections::HashMap;
 
-pub(crate) const COMMIT_NAME_KEY: &str = "zar.commit.name";
+pub(crate) use crate::commit_name::NAME_KEY as COMMIT_NAME_KEY;
 pub(crate) const COMMIT_DESCRIPTION_KEY: &str = "zar.commit.description";
 pub const COMMIT_DESCRIPTION_MAX_LINE_CHARS: usize = 128;
 pub const COMMIT_DESCRIPTION_MAX_LINES: usize = 8;

@@ -117,6 +117,7 @@ impl ValidatedHeader {
                 Some(uncompressed_size),
             )
         };
+        crate::commit_name::name(&extensions, logical_header.as_ref())?;
         Ok(Self {
             commit_header,
             encryption,
@@ -217,6 +218,8 @@ impl ValidatedCommit {
             let logical_header_bytes = header.uncompressed(limits.max_logical_header_size)?;
             Some(decode_logical_header(&logical_header_bytes, limits)?)
         };
+
+        crate::commit_name::name(&extensions, logical_header.as_ref())?;
 
         // Now validate data blocks.
         let mut seen_blocks = HashSet::new();

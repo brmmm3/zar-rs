@@ -2781,9 +2781,9 @@ pub fn list_commit_ids_from_reader_with_limits(
 
 /// Resolves an exact commit name to its unique ID within a bounded archive.
 ///
-/// Every commit header must be readable, including encrypted headers, so that
-/// missing or duplicate names cannot be mistaken for a unique match. The
-/// caller must keep the archive unchanged for the duration of this call.
+/// Legacy encrypted headers without a public name require a password so that
+/// missing or duplicate names cannot be mistaken for a unique match. The caller
+/// must keep the archive unchanged for the duration of this call.
 pub fn resolve_commit_name_from_reader_with_limits(
     reader: &mut (impl Read + Seek),
     name: &str,
@@ -2799,16 +2799,15 @@ pub fn resolve_commit_name_from_reader_with_limits(
     )?;
     let mut matched = None;
     for commit in headers.commits {
-        let header = commit
-            .validated
-            .logical_header
-            .ok_or("password required to resolve commit names")?;
-        if matches!(
-            header.metadata.get(super::commit_details::COMMIT_NAME_KEY),
-            Some(crate::MetadataType::String(value)) if value == name
-        ) && matched
-            .replace(commit.validated.commit_header.commit_id)
-            .is_some()
+        let stored_name = crate::commit_name::name(
+            &commit.validated.extensions,
+            commit.validated.logical_header.as_ref(),
+        )?
+        .ok_or("password required to resolve legacy commit names")?;
+        if stored_name == Some(name)
+            && matched
+                .replace(commit.validated.commit_header.commit_id)
+                .is_some()
         {
             return Err("commit name is ambiguous".into());
         }
@@ -3214,7 +3213,7 @@ fn load_selected_extraction_headers_with_limits(
         }
         if stopped_at_to {
             let (commit, _, next) = read_commit_at_offset_from_reader(file, offset, limits)?;
-            selector.observe(commit.commit_id, None)?;
+            selector.observe(commit.commit_id, None, &[])?;
             if requested_id == Some(commit.commit_id) {
                 return Err("--to commit ID is ambiguous".into());
             }
@@ -3251,7 +3250,11 @@ fn load_selected_extraction_headers_with_limits(
                 u32::from_le_bytes(commit.commit_id)
             ));
         }
-        let selected = selector.observe(commit.commit_id, validated.logical_header.as_ref())?;
+        let selected = selector.observe(
+            commit.commit_id,
+            validated.logical_header.as_ref(),
+            &validated.extensions,
+        )?;
         if let Some(header) = validated.logical_header.as_ref() {
             toc.apply_selected_archive_commit(commit.commit_id, &header.changes, selected)?;
         } else if !validated.encryption.is_header_encrypted() {

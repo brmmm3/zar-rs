@@ -520,6 +520,7 @@ pub fn create_archive_from_readers_with_entries(
         .with_entry_metadata(entry_metadata.to_vec());
     let mut metadata = group_size_metadata(&logical, &block_sizes)?;
     metadata.extend(commit_metadata(None)?);
+    let descriptor_bytes = crate::commit_name::descriptor_with_name(&descriptor_bytes, &metadata)?;
     let header_bytes = logical.with_metadata(metadata).encode()?;
     let build_header = |commit_header| {
         if matches!(

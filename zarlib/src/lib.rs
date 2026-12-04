@@ -11,6 +11,7 @@ mod archive_path;
 #[cfg(not(target_os = "wasi"))]
 pub mod auth;
 mod commit;
+mod commit_name;
 mod crypto;
 mod encryption;
 mod frames;

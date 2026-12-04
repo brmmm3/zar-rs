@@ -532,7 +532,6 @@ pub(super) fn append_header_to_bytes_with_passwords_and_limits(
         .checked_add(1)
         .ok_or("commit ID counter exhausted")?
         .to_le_bytes();
-    let logical = Zeroizing::new(logical.encode()?);
     let (descriptor, key) = if let Some((password, algorithm, scope)) = encryption {
         let key = Zeroizing::new(generate_dek()?);
         let descriptor = EncryptionDescriptor::Password {
@@ -546,6 +545,8 @@ pub(super) fn append_header_to_bytes_with_passwords_and_limits(
     } else {
         (crate::UNENCRYPTED_DESCRIPTOR.to_vec(), None)
     };
+    let descriptor = crate::commit_name::descriptor_with_name(&descriptor, &logical.metadata)?;
+    let logical = Zeroizing::new(logical.encode()?);
     let build_header = |commit_header| -> Result<HeaderFrame, Box<dyn std::error::Error>> {
         if encryption.is_some_and(|(_, _, scope)| {
             matches!(
@@ -743,6 +744,9 @@ fn append_header_only_commit_with_id_and_encryption(
     } else {
         (None, crate::UNENCRYPTED_DESCRIPTOR.to_vec())
     };
+    let logical = LogicalHeader::decode(header_bytes)?;
+    let descriptor_bytes =
+        crate::commit_name::descriptor_with_name(&descriptor_bytes, &logical.metadata)?;
     let temp_ch = CommitHeader::new(0, new_commit_id, data_section_size, 0)?;
     let staged_header = if encryption.is_some_and(|(_, _, scope)| {
         matches!(
