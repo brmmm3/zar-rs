@@ -11,6 +11,8 @@ Overlay JSON methods are `CreateOverlayArchive`, `SaveOverlayArchive`,
 `UpdateOverlayCustomMetadata`; they use the shared C request schemas.
 `ChangeEncryptionForCommits` re-encrypts only encrypted commits; `RemoveArchive`
 and `JoinArchive` accept the encryption fields in those same schemas.
+`ListArchive` and `ListArchiveWithOverlay` accept `details = true`; `InfoArchive`
+accepts `include_blocks = true` for the shared detailed inspection schema.
 Create and Add requests may include `.zip`, `.7z`, `.tar`, `.tar.gz`, or `.tgz`
 source paths; their contents are imported into the resulting ZAR using the
 source archive's internal paths.

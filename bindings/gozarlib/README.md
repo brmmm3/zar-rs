@@ -34,6 +34,8 @@ formats, encryption scope, per-commit password behavior, and limitations. Create
 and Add requests may include `.zip`, `.7z`, `.tar`, `.tar.gz`, or `.tgz` source
 paths; their contents are imported into the resulting ZAR using the source
 archive's internal paths.
+Use `details: true` with `ListArchive` or `ListArchiveWithOverlay`, and
+`include_blocks: true` with `InfoArchive`, for the shared inspection schema.
 
 `DiffArchive` returns a `json.RawMessage` containing the category maps in the
 [C diff schema](../czarlib/README.md), or an error.

@@ -114,6 +114,17 @@ void test_overlay_workflow() {
             "combined archive differs from overlay listing");
 }
 
+void test_detailed_inspection() {
+    write_file("inspection.txt", "inspection");
+    invoke("create_archive", R"({"archive":"inspection.zar","paths":["inspection.txt"],"save_modification_time":true})");
+    auto listing = invoke("list_archive", R"({"archive":"inspection.zar","details":true})");
+    require(listing.find("\"modified_unix_millis\":") != std::string::npos, "entry time missing");
+    require(listing.find("\"compressed_size\":") != std::string::npos, "entry compression missing");
+    auto info = invoke("info_archive", R"({"archive":"inspection.zar","include_blocks":true})");
+    require(info.find("\"blocks\":[{") != std::string::npos, "block information missing");
+    require(info.find("\"files_added_or_updated\":1") != std::string::npos, "header changes missing");
+}
+
 void test_create_list_check_info_extract() {
     auto created = invoke(
         "create_archive",
@@ -640,6 +651,13 @@ int main(int argc, char **argv) {
             std::cout << "cxxzarlib rename test passed\n";
             return 0;
         }
+        if (argc == 2 && std::string(argv[1]) == "--inspection-only") {
+            test_detailed_inspection();
+            fs::current_path(original);
+            fs::remove_all(temporary);
+            std::cout << "cxxzarlib inspection test passed\n";
+            return 0;
+        }
         if (argc == 2 && std::string(argv[1]) == "--encrypted-operations-only") {
             test_encrypted_operations();
             fs::current_path(original);
@@ -656,6 +674,7 @@ int main(int argc, char **argv) {
         }
         create_fixture();
         test_request_validation();
+        test_detailed_inspection();
         test_encrypted_operations();
         test_overlay_workflow();
         test_create_list_check_info_extract();

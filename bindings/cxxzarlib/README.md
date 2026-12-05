@@ -16,6 +16,8 @@ Overlay workflows are available through `execute_json`, including `add_overlay`,
 `combine_archives`; their request schemas are in the C binding guide.
 The dispatcher also supports encrypted removal and join and
 `change_encryption_for_commits` using those same schemas.
+For inspection, use `details: true` in list requests and `include_blocks: true`
+in info requests; see the [C schema](../czarlib/README.md).
 
 Call `execute_json("cross_commit_references", request)` to enumerate references;
 the request and result are described in the C binding guide.

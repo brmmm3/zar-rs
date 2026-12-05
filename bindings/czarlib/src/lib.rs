@@ -648,15 +648,28 @@ fn check(request: &Value) -> Result<Value, String> {
 
 fn info(request: &Value) -> Result<Value, String> {
     let passwords = passwords(request)?;
-    let commits = operations::info_archive_with_passwords(
-        required_string(request, "archive")?,
-        bool_option(request, "verbose", false)?,
-        &passwords,
-    )
+    let include_blocks = bool_option(request, "include_blocks", false)?;
+    let verbose = bool_option(request, "verbose", false)? || include_blocks;
+    let archive = required_string(request, "archive")?;
+    let commits = if include_blocks {
+        operations::info_archive_with_blocks_and_passwords(archive, verbose, &passwords)
+    } else {
+        operations::info_archive_with_passwords(archive, verbose, &passwords).map(|commits| {
+            commits
+                .into_iter()
+                .map(|commit| operations::CommitInfoWithBlocks {
+                    commit,
+                    blocks: Vec::new(),
+                })
+                .collect()
+        })
+    }
     .map_err(|error| error.to_string())?;
     let result = commits
         .into_iter()
-        .map(|commit| {
+        .map(|info| {
+            let commit = info.commit;
+            let header_readable = commit.header_changes.is_some();
             let details = commit.details.map(|details| {
                 let groups = details
                     .groups
@@ -680,6 +693,7 @@ fn info(request: &Value) -> Result<Value, String> {
                     "symlinks": details.symlinks,
                     "named_pipes": details.named_pipes,
                     "devices": details.devices,
+                    "header_changes": header_changes_json(&details.header_changes),
                     "entry_metadata": {
                         "owner": details.entry_metadata.owner,
                         "group": details.entry_metadata.group,
@@ -698,14 +712,22 @@ fn info(request: &Value) -> Result<Value, String> {
                 })
             });
             let id = format!("{:08x}", u32::from_le_bytes(commit.id));
-            json!({
+            let mut item = json!({
                 "id": id,
                 "size": commit.size,
                 "header_size": commit.header_size,
                 "data_size": commit.data_size,
                 "name": commit.name,
                 "description": commit.description,
+                "created_unix_millis": commit.created_unix_millis,
+                "user": commit.user,
+                "header_changes": commit.header_changes.as_ref().map(header_changes_json),
                 "cross_commit_reference_count": commit.cross_commit_references.as_ref().map(Vec::len),
+                "cross_commit_references": commit.cross_commit_references.as_ref().map(|refs| refs.iter().map(|reference| json!({
+                    "referencing_commit": format!("{:08x}", u32::from_le_bytes(reference.referencing_commit)),
+                    "source_commit": format!("{:08x}", u32::from_le_bytes(reference.source_commit)),
+                    "path": reference.path.as_str(),
+                })).collect::<Vec<_>>()),
                 "uncompressed_size": commit.uncompressed_size,
                 "ratio_percent": commit.ratio_percent,
                 "header_encrypted": commit.header_encrypted,
@@ -716,10 +738,32 @@ fn info(request: &Value) -> Result<Value, String> {
                 }),
                 "header_compression": header_compression,
                 "details": details,
-            })
+            });
+            if include_blocks {
+                item["blocks"] = json!(info.blocks.into_iter().map(|block| json!({
+                    "index": block.index,
+                    "compressed_size": block.compressed_size,
+                    "ratio_percent": block.ratio_percent,
+                    "file_count": header_readable.then_some(block.file_count),
+                    "file_groups": header_readable.then_some(block.file_groups),
+                })).collect::<Vec<_>>());
+            }
+            item
         })
         .collect::<Vec<_>>();
     Ok(json!(result))
+}
+
+fn header_changes_json(changes: &operations::HeaderChangeStats) -> Value {
+    json!({
+        "files_added_or_updated": changes.files_added_or_updated,
+        "directories_added_or_updated": changes.directories_added_or_updated,
+        "symlinks_added_or_updated": changes.symlinks_added_or_updated,
+        "named_pipes_added_or_updated": changes.named_pipes_added_or_updated,
+        "devices_added_or_updated": changes.devices_added_or_updated,
+        "files_removed": changes.files_removed,
+        "directories_removed": changes.directories_removed,
+    })
 }
 
 fn references(request: &Value) -> Result<Value, String> {
@@ -744,61 +788,96 @@ fn list(request: &Value) -> Result<Value, String> {
         to: optional_string(request, "to")?,
         names: &names,
     };
-    let toc = operations::list_archive_with_selection(
-        required_string(request, "archive")?,
-        selection,
-        &passwords,
-    )
-    .map_err(|error| error.to_string())?;
-    Ok(toc_json(&toc))
+    let archive = required_string(request, "archive")?;
+    if bool_option(request, "details", false)? {
+        let toc = operations::list_archive_with_selection(archive, selection, &passwords)
+            .map_err(|error| error.to_string())?;
+        let (_, details) =
+            operations::list_archive_with_details_and_selection(archive, selection, &passwords)
+                .map_err(|error| error.to_string())?;
+        Ok(toc_json(&toc, Some(&details)))
+    } else {
+        let toc = operations::list_archive_with_selection(archive, selection, &passwords)
+            .map_err(|error| error.to_string())?;
+        Ok(toc_json(&toc, None))
+    }
 }
 
 fn list_overlay(request: &Value) -> Result<Value, String> {
     let passwords = passwords(request)?;
-    let (toc, _) = operations::list_archive_with_overlay_through_and_passwords(
+    let include_details = bool_option(request, "details", false)?;
+    let (toc, details) = operations::list_archive_with_overlay_through_and_passwords(
         required_string(request, "base")?,
         required_string(request, "overlay")?,
         optional_string(request, "to")?,
         &passwords,
     )
     .map_err(|error| error.to_string())?;
-    Ok(toc_json(&toc))
+    Ok(toc_json(&toc, include_details.then_some(&details)))
 }
 
-fn toc_json(toc: &zarlib::Toc) -> Value {
+fn toc_json(
+    toc: &zarlib::Toc,
+    details: Option<&std::collections::BTreeMap<ArchivePath, operations::ArchiveEntryDetails>>,
+) -> Value {
     let entries = toc
         .iter()
-        .map(|(path, entry)| match entry {
-            zarlib::TocEntry::File(file) => json!({
-                "path": path.as_str(),
-                "type": "file",
-                "size": file.size,
-                "block_indices": file.block_indices,
-                "checksum": file.checksum,
-            }),
-            zarlib::TocEntry::Directory => json!({
-                "path": path.as_str(),
-                "type": "directory",
-            }),
-            zarlib::TocEntry::Symlink { target } => json!({
-                "path": path.as_str(),
-                "type": "symlink",
-                "target": target,
-            }),
-            zarlib::TocEntry::NamedPipe => json!({
-                "path": path.as_str(),
-                "type": "named_pipe",
-            }),
-            zarlib::TocEntry::Device { kind, major, minor } => json!({
-                "path": path.as_str(),
-                "type": "device",
-                "device_kind": match kind {
-                    zarlib::DeviceKind::Character => "character",
-                    zarlib::DeviceKind::Block => "block",
-                },
-                "major": major,
-                "minor": minor,
-            }),
+        .map(|(path, entry)| {
+            let mut item = match entry {
+                zarlib::TocEntry::File(file) => json!({
+                    "path": path.as_str(),
+                    "type": "file",
+                    "size": file.size,
+                    "block_indices": file.block_indices,
+                    "checksum": file.checksum,
+                }),
+                zarlib::TocEntry::Directory => json!({
+                    "path": path.as_str(),
+                    "type": "directory",
+                }),
+                zarlib::TocEntry::Symlink { target } => json!({
+                    "path": path.as_str(),
+                    "type": "symlink",
+                    "target": target,
+                }),
+                zarlib::TocEntry::NamedPipe => json!({
+                    "path": path.as_str(),
+                    "type": "named_pipe",
+                }),
+                zarlib::TocEntry::Device { kind, major, minor } => json!({
+                    "path": path.as_str(),
+                    "type": "device",
+                    "device_kind": match kind {
+                        zarlib::DeviceKind::Character => "character",
+                        zarlib::DeviceKind::Block => "block",
+                    },
+                    "major": major,
+                    "minor": minor,
+                }),
+            };
+            if let Some(details) = details {
+                item["details"] = details.get(path).map_or(Value::Null, |detail| {
+                    json!({
+                        "compressed_size": detail.compressed_size,
+                        "compression_ratio": detail.compression_ratio,
+                        "owner": detail.owner,
+                        "group": detail.group,
+                        "permissions": detail.permissions,
+                        "metadata_platform": detail.metadata_platform,
+                        "modified_unix_millis": detail.modified_unix_millis,
+                        "created_unix_millis": detail.created_unix_millis,
+                        "accessed_unix_millis": detail.accessed_unix_millis,
+                    })
+                });
+                if let zarlib::TocEntry::File(file) = entry {
+                    item["offset_in_block"] = json!(file.offset_in_block);
+                    item["source_commit"] = json!(
+                        file.source_commit
+                            .map(|id| format!("{:08x}", u32::from_le_bytes(id)))
+                    );
+                }
+            }
+            item
         })
         .collect::<Vec<_>>();
     json!(entries)
@@ -1392,6 +1471,167 @@ mod tests {
     use super::execute_json;
     use serde_json::{Value, json};
     use std::io::Write;
+
+    #[test]
+    fn detailed_inspection_json_matches_core() {
+        let directory = tempfile::tempdir().unwrap();
+        let first = directory.path().join("first");
+        let duplicate = directory.path().join("duplicate");
+        let archive = directory.path().join("archive.zar");
+        let overlay = directory.path().join("overlay.zar");
+        std::fs::write(&first, b"matching content").unwrap();
+        std::fs::write(&duplicate, b"matching content").unwrap();
+        let run = |operation: &str, request: Value| {
+            execute_json(operation, &request.to_string()).unwrap()
+        };
+        run(
+            "create_archive",
+            json!({"archive": archive, "paths": [first], "save_modification_time": true}),
+        );
+        run(
+            "add_archive",
+            json!({"archive": archive, "paths": [duplicate]}),
+        );
+        let archive_str = archive.to_str().unwrap();
+        let (toc, details) = zarlib::operations::list_archive_with_details_and_passwords(
+            archive_str,
+            None,
+            &zarlib::operations::PasswordSet::default(),
+        )
+        .unwrap();
+        let listed: Value = serde_json::from_str(&run(
+            "list_archive",
+            json!({"archive": archive, "details": true}),
+        ))
+        .unwrap();
+        let original = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["path"] == "first")
+            .unwrap();
+        let original_path = zarlib::ArchivePath::new("first").unwrap();
+        let core = &details[&original_path];
+        assert_eq!(
+            original["details"]["modified_unix_millis"],
+            json!(core.modified_unix_millis)
+        );
+        assert_eq!(
+            original["details"]["compressed_size"],
+            json!(core.compressed_size)
+        );
+        assert_eq!(
+            original["details"]["compression_ratio"],
+            json!(core.compression_ratio)
+        );
+        assert!(original["details"]["modified_unix_millis"].is_number());
+        assert_eq!(toc.iter().count(), listed.as_array().unwrap().len());
+        let copied = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["path"] == "duplicate")
+            .unwrap();
+        assert_eq!(copied["source_commit"], "00000001");
+        assert!(copied["details"]["compressed_size"].is_null());
+        let selected: Value = serde_json::from_str(&run(
+            "list_archive",
+            json!({"archive": archive, "from": "00000002", "to": "00000002", "details": true}),
+        ))
+        .unwrap();
+        assert_eq!(selected.as_array().unwrap().len(), 1);
+        assert_eq!(selected[0]["path"], "duplicate");
+        let plain: Value =
+            serde_json::from_str(&run("list_archive", json!({"archive": archive}))).unwrap();
+        assert!(plain[0].get("details").is_none());
+        let info: Value = serde_json::from_str(&run(
+            "info_archive",
+            json!({"archive": archive, "include_blocks": true}),
+        ))
+        .unwrap();
+        let core_info = zarlib::operations::info_archive_with_blocks(archive_str, true).unwrap();
+        assert_eq!(
+            info[0]["created_unix_millis"],
+            json!(core_info[0].commit.created_unix_millis)
+        );
+        assert_eq!(info[0]["user"], json!(core_info[0].commit.user));
+        assert_eq!(info[0]["header_changes"]["files_added_or_updated"], 1);
+        assert_eq!(
+            info[0]["details"]["entry_metadata"]["modification_times"],
+            1
+        );
+        assert_eq!(
+            info[0]["blocks"].as_array().unwrap().len(),
+            core_info[0].blocks.len()
+        );
+        let block = &core_info[0].blocks[0];
+        assert_eq!(
+            info[0]["blocks"][0]["compressed_size"],
+            block.compressed_size
+        );
+        assert_eq!(info[0]["blocks"][0]["file_count"], block.file_count);
+        assert_eq!(
+            info[0]["blocks"][0]["ratio_percent"],
+            json!(block.ratio_percent)
+        );
+        assert_eq!(
+            info[1]["cross_commit_references"][0]["source_commit"],
+            "00000001"
+        );
+        run(
+            "create_overlay_archive",
+            json!({"base": archive, "overlay": overlay}),
+        );
+        let over: Value = serde_json::from_str(&run(
+            "list_archive_with_overlay",
+            json!({"base": archive, "overlay": overlay, "details": true}),
+        ))
+        .unwrap();
+        assert_eq!(over, listed);
+    }
+
+    #[test]
+    fn detailed_inspection_locked_header_json() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("secret");
+        let archive = directory.path().join("archive.zar");
+        std::fs::write(&file, b"secret").unwrap();
+        execute_json(
+            "create_archive",
+            &json!({"archive": archive, "paths": [file], "password": "pw"}).to_string(),
+        )
+        .unwrap();
+        let locked: Value = serde_json::from_str(
+            &execute_json(
+                "info_archive",
+                &json!({"archive": archive, "include_blocks": true}).to_string(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(locked[0]["created_unix_millis"].is_null());
+        assert!(locked[0]["header_changes"].is_null());
+        assert!(locked[0]["cross_commit_references"].is_null());
+        assert!(locked[0]["blocks"][0]["file_count"].is_null());
+        assert!(locked[0]["blocks"][0]["file_groups"].is_null());
+        assert!(
+            execute_json(
+                "list_archive",
+                &json!({"archive": archive, "details": true}).to_string()
+            )
+            .is_err()
+        );
+        let unlocked: Value = serde_json::from_str(
+            &execute_json(
+                "list_archive",
+                &json!({"archive": archive, "details": true, "password": "pw"}).to_string(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(unlocked[0]["path"], "secret");
+        assert!(unlocked[0]["details"]["compressed_size"].is_number());
+    }
 
     #[test]
     fn encrypted_remove_and_join_json() {

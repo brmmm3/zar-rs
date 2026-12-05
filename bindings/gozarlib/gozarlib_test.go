@@ -110,6 +110,25 @@ func TestOverlayWorkflow(t *testing.T) {
 	requireContains(t, call(t, "list_archive", map[string]any{"archive": combined}), `"path":"second"`)
 }
 
+func TestDetailedInspection(t *testing.T) {
+	dir := t.TempDir()
+	input, archive := filepath.Join(dir, "first"), filepath.Join(dir, "source.zar")
+	writeFixture(t, input, []byte("first"))
+	call(t, "create_archive", map[string]any{"archive": archive, "paths": []string{input}, "save_modification_time": true})
+	listing, err := ListArchive(map[string]any{"archive": archive, "details": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, string(listing), `"modified_unix_millis":`)
+	requireContains(t, string(listing), `"compression_ratio":`)
+	info, err := InfoArchive(map[string]any{"archive": archive, "include_blocks": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, string(info), `"blocks":[{`)
+	requireContains(t, string(info), `"files_added_or_updated":1`)
+}
+
 func TestChangeEncryptionForCommits(t *testing.T) {
 	dir := t.TempDir()
 	input, archive := filepath.Join(dir, "first"), filepath.Join(dir, "source.zar")

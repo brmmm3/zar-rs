@@ -8,6 +8,52 @@ import pytest
 import pyzarlib
 
 
+def test_detailed_inspection(tmp_path: Path) -> None:
+    first, duplicate = tmp_path / "first", tmp_path / "duplicate"
+    archive, overlay = tmp_path / "archive.zar", tmp_path / "overlay.zar"
+    first.write_bytes(b"same contents")
+    duplicate.write_bytes(b"same contents")
+    pyzarlib.create_archive(archive, [first], save_modification_time=True)
+    pyzarlib.add_archive(archive, [duplicate])
+    assert "details" not in pyzarlib.list_archive(archive)[0]
+    entries = {item["path"]: item for item in pyzarlib.list_archive(archive, details=True)}
+    details = entries["first"]["details"]
+    assert isinstance(details["modified_unix_millis"], int)
+    assert details["compressed_size"] >= 0
+    assert details["compression_ratio"] > 0
+    assert entries["duplicate"]["source_commit"] == "00000001"
+    assert entries["duplicate"]["details"]["compressed_size"] is None
+    assert [entry["path"] for entry in pyzarlib.list_archive(
+        archive, from_commit="00000002", to="00000002", details=True
+    )] == ["duplicate"]
+    commits = pyzarlib.info_archive(archive, include_blocks=True)
+    assert isinstance(commits[0]["created_unix_millis"], int)
+    assert "user" in commits[0]
+    assert commits[0]["header_changes"]["files_added_or_updated"] == 1
+    assert commits[0]["details"]["entry_metadata"]["modification_times"] == 1
+    assert commits[0]["details"]["header_changes"] == commits[0]["header_changes"]
+    assert commits[0]["blocks"][0]["file_count"] == 1
+    assert commits[1]["cross_commit_references"][0]["source_commit"] == "00000001"
+    assert "blocks" not in pyzarlib.info_archive(archive)[0]
+    pyzarlib.create_overlay_archive(archive, overlay)
+    assert pyzarlib.list_archive_with_overlay(archive, overlay, details=True) == list(entries.values())
+
+
+def test_detailed_inspection_locked_header(tmp_path: Path) -> None:
+    source, archive = tmp_path / "secret", tmp_path / "secret.zar"
+    source.write_bytes(b"secret")
+    pyzarlib.create_archive(archive, [source], password=b"\xffsecret")
+    info = pyzarlib.info_archive(archive, include_blocks=True)[0]
+    assert info["header_changes"] is None
+    assert info["created_unix_millis"] is None
+    assert info["cross_commit_references"] is None
+    assert info["blocks"][0]["file_count"] is None
+    assert info["blocks"][0]["file_groups"] is None
+    with pytest.raises(RuntimeError):
+        pyzarlib.list_archive(archive, details=True)
+    assert pyzarlib.list_archive(archive, details=True, password=b"\xffsecret")[0]["details"]["compressed_size"] is not None
+
+
 def test_encrypted_remove_and_join_with_binary_passwords(tmp_path: Path) -> None:
     first, second = tmp_path / "first", tmp_path / "second"
     archive = tmp_path / "archive.zar"

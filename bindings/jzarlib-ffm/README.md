@@ -6,6 +6,8 @@ Overlay methods `createOverlayArchive`, `saveOverlayArchive`, `combineArchives`,
 requests using the [C schemas](../czarlib/README.md).
 `changeEncryptionForCommits` uses the same JSON fields as
 `encryptArchiveCommits`, but changes only already-encrypted commits.
+List requests accept `"details":true` and info requests accept
+`"include_blocks":true`; see the [C inspection schema](../czarlib/README.md).
 
 `ZarLibrary.removeArchiveCommits(archive, commits, output, password, passwords)`
 removes selected commit IDs and returns whether retained history was replayed.

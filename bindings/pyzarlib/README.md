@@ -20,6 +20,15 @@ referencing and source commit IDs and paths. `info_archive` returns a
 `cross_commit_reference_count` per commit and accepts the same password
 arguments; a locked header has a count of `None`.
 
+`list_archive(..., details=True)` and `list_archive_with_overlay(...,
+details=True)` include per-entry metadata and estimated compression details,
+plus file block offsets and source commit IDs. `info_archive(...,
+include_blocks=True)` enables verbose inspection with per-block information.
+Commit results include creation time, user, header-change statistics and
+cross-commit references; verbose details also include entry-metadata counts.
+Missing or locked values are `None`. See the [C inspection schema](../czarlib/README.md)
+for field names, units and limitations.
+
 `remove_archive_commits(archive, commits, *, output=None, password=None,
 passwords=None)` removes selected commit IDs and returns whether all retained
 headers were replay-validated. It replaces the input unless `output` is given.
@@ -51,7 +60,7 @@ aead="aes-256-gcm", encryption_scope="header-and-data")` removes canonical
 archive-relative paths. For both, `password` unlocks history and encrypts the
 new commit; `passwords` supplies per-commit history passwords as bytes.
 `list_archive_with_overlay(base, overlay, *, to=None, password=None,
-passwords=None)` lists the combined state, optionally through a commit.
+passwords=None, details=False)` lists the combined state, optionally through a commit.
 `read_custom_metadata_with_overlay(base, overlay)` reads combined metadata;
 `update_overlay_custom_metadata(base, overlay, *, set=None, remove=None)`
 updates it on the overlay and requires unencrypted archives.
@@ -679,9 +688,11 @@ staging-time filesystem timestamps, and extraction does not restore them.
   password=None, passwords=None, strict=False)` decrypts an inclusive range.
 - `check_archive(archive, *, recover=False, password=None)` validates the
   archive and returns commit/block/recovery counts.
-- `info_archive(archive, *, verbose=False)` returns commit size, compression,
+- `info_archive(archive, *, verbose=False, password=None, passwords=None,
+  include_blocks=False)` returns commit size, compression,
   and optional detailed statistics.
-- `list_archive(archive, *, from_commit=None, to=None, commit_names=None, password=None)` returns the
+- `list_archive(archive, *, from_commit=None, to=None, commit_names=None,
+  password=None, passwords=None, details=False)` returns the
   effective TOC as dictionaries.
 - `grep_archive(archive, file_filter, pattern, *, before=0, after=0,
   to=None, password=None, passwords=None)` searches selected files and returns
