@@ -259,6 +259,38 @@ export async function createWasizarlib({ preopens = {} } = {}) {
       if (handles) throw new Error("component operations cannot be reentered");
       return operations.execute(operation, requestJson);
     },
+    createOverlayArchive(request) {
+      if (handles) throw new Error("component operations cannot be reentered");
+      return JSON.parse(operations.execute("create_overlay_archive", JSON.stringify(request)));
+    },
+    saveOverlayArchive(request) {
+      if (handles) throw new Error("component operations cannot be reentered");
+      return JSON.parse(operations.execute("save_overlay_archive", JSON.stringify(request)));
+    },
+    combineArchives(request) {
+      if (handles) throw new Error("component operations cannot be reentered");
+      return JSON.parse(operations.execute("combine_archives", JSON.stringify(request)));
+    },
+    addOverlay(request) {
+      if (handles) throw new Error("component operations cannot be reentered");
+      return JSON.parse(operations.execute("add_overlay", JSON.stringify(request)));
+    },
+    removeOverlayEntries(request) {
+      if (handles) throw new Error("component operations cannot be reentered");
+      return JSON.parse(operations.execute("remove_overlay_entries", JSON.stringify(request)));
+    },
+    listArchiveWithOverlay(request) {
+      if (handles) throw new Error("component operations cannot be reentered");
+      return JSON.parse(operations.execute("list_archive_with_overlay", JSON.stringify(request)));
+    },
+    readCustomMetadataWithOverlay(request) {
+      if (handles) throw new Error("component operations cannot be reentered");
+      return JSON.parse(operations.execute("read_custom_metadata_with_overlay", JSON.stringify(request)));
+    },
+    updateOverlayCustomMetadata(request) {
+      if (handles) throw new Error("component operations cannot be reentered");
+      return JSON.parse(operations.execute("update_overlay_custom_metadata", JSON.stringify(request)));
+    },
     diffArchive(request) {
       if (handles) throw new Error("component operations cannot be reentered");
       return JSON.parse(operations.execute("diff_archive", JSON.stringify(request)));

@@ -115,6 +115,39 @@ func AddArchive(request any) (json.RawMessage, error) {
 	return execute("add_archive", request)
 }
 
+// AddOverlay adds files to an overlay, validating against its base.
+func AddOverlay(request any) (json.RawMessage, error) {
+	return execute("add_overlay", request)
+}
+
+func CreateOverlayArchive(request any) (json.RawMessage, error) {
+	return execute("create_overlay_archive", request)
+}
+
+func SaveOverlayArchive(request any) (json.RawMessage, error) {
+	return execute("save_overlay_archive", request)
+}
+
+func CombineArchives(request any) (json.RawMessage, error) {
+	return execute("combine_archives", request)
+}
+
+func RemoveOverlayEntries(request any) (json.RawMessage, error) {
+	return execute("remove_overlay_entries", request)
+}
+
+func ListArchiveWithOverlay(request any) (json.RawMessage, error) {
+	return execute("list_archive_with_overlay", request)
+}
+
+func ReadCustomMetadataWithOverlay(request any) (json.RawMessage, error) {
+	return execute("read_custom_metadata_with_overlay", request)
+}
+
+func UpdateOverlayCustomMetadata(request any) (json.RawMessage, error) {
+	return execute("update_overlay_custom_metadata", request)
+}
+
 // RemoveArchive appends tombstones for archive-relative paths.
 func RemoveArchive(request any) (json.RawMessage, error) {
 	return execute("remove_archive", request)

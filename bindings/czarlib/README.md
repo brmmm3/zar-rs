@@ -124,6 +124,27 @@ are UTF-8 strings. The output encryption password must not be empty. Preserved
 references also require matching data-encryption modes and, for encrypted
 sources, the same password as the saved commit.
 
+Overlay operations use JSON objects with `base` and `overlay` paths:
+
+- `add_overlay` takes the same fields as `add_archive` except that `overlay`
+  replaces `archive`; optional `folder` is a canonical archive-relative target.
+  It returns the same warnings object as `add_archive`.
+- `remove_overlay_entries` takes `paths`, an array of canonical
+  archive-relative paths. `password` unlocks history and encrypts the new
+  commit; `passwords` maps commit IDs to history passwords. `aead` and
+  `encryption_scope` select the new commit encryption.
+- `list_archive_with_overlay` accepts optional `to`, `password`, and
+  `passwords`, and returns entries in the same format as `list_archive`.
+- `read_custom_metadata_with_overlay` returns effective base-plus-overlay
+  metadata. `update_overlay_custom_metadata` accepts `set` and `remove` as
+  `update_custom_metadata` does; updates require unencrypted archives.
+- `combine_archives` takes `base`, `overlay`, and `destination` and copies
+  both histories without compaction. The destination must not exist and commit
+  IDs must be unique.
+
+All paths in these JSON requests and passwords are UTF-8 strings. The
+underlying operations' platform and encrypted-history limitations apply.
+
 Call `czarlib_execute_json(operation, request_json, &response, &error)`. On
 success it returns `0` and sets `response` to an allocated JSON string. On
 request or archive failure it returns `1` and sets `error`. Both output values
@@ -212,6 +233,12 @@ The output shapes follow the corresponding Python API:
 | `rename_archive_entries` | `archive`, `renames` | `base`, `password`, `passwords`, `aead`, `encryption_scope` |
 | `create_overlay_archive` | `base`, `overlay` | — |
 | `save_overlay_archive` | `base`, `overlay`, `destination` | `block_size`, `compression_level`, `password`, `passwords`, `aead`, `encryption_scope` |
+| `add_overlay` | `base`, `overlay`, `paths` | `folder`, same options as `add_archive` |
+| `remove_overlay_entries` | `base`, `overlay`, `paths` | `password`, `passwords`, `aead`, `encryption_scope` |
+| `list_archive_with_overlay` | `base`, `overlay` | `to`, `password`, `passwords` |
+| `read_custom_metadata_with_overlay` | `base`, `overlay` | — |
+| `update_overlay_custom_metadata` | `base`, `overlay` | `set`, `remove` |
+| `combine_archives` | `base`, `overlay`, `destination` | — |
 | `join_archive` | `archive`, `from_id`, `to_id` | `block_size`, `compression_level` |
 | `undo_archive` | `archive`, `commits` | — |
 | `encrypt_archive_commits` | `archive`, `from_id`, `to_id`, `new_password` | `output`, `aead`, `encryption_scope`, `password`, `passwords`, `strict` |

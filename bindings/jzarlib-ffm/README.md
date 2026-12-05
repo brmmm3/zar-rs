@@ -1,5 +1,10 @@
 # jzarlib-ffm
 
+Overlay methods `createOverlayArchive`, `saveOverlayArchive`, `combineArchives`,
+`addOverlay`, `removeOverlayEntries`, `listArchiveWithOverlay`,
+`readCustomMetadataWithOverlay`, and `updateOverlayCustomMetadata` take JSON
+requests using the [C schemas](../czarlib/README.md).
+
 `ZarLibrary.removeArchiveCommits(archive, commits, output, password, passwords)`
 removes selected commit IDs and returns whether retained history was replayed.
 `output` and the default password may be null; passwords are byte arrays and

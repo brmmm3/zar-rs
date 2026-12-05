@@ -4,6 +4,12 @@ Node.js adapter for the ZAR WASI Preview 2 component. Requires Node.js 22.20
 or later. The adapter uses Jco-generated JavaScript and the
 `@bytecodealliance/preview2-shim` runtime.
 
+The instance provides `createOverlayArchive`, `saveOverlayArchive`,
+`combineArchives`, `addOverlay`, `removeOverlayEntries`,
+`listArchiveWithOverlay`, `readCustomMetadataWithOverlay`, and
+`updateOverlayCustomMetadata`. Each takes a request object and returns parsed
+JSON using the [C request schemas](../../czarlib/README.md).
+
 Build from this directory in a `zar-rs` checkout:
 
 ```sh

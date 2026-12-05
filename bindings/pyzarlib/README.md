@@ -44,6 +44,23 @@ Preserved references also require matching data-encryption modes and, for
 encrypted sources, the same password as the saved commit.
 The output encryption password must not be empty.
 
+`add_overlay(base, overlay, paths, **options)` supports the `add_archive`
+options and optional `folder` (a canonical archive-relative path).
+`remove_overlay_entries(base, overlay, paths, *, password=None, passwords=None,
+aead="aes-256-gcm", encryption_scope="header-and-data")` removes canonical
+archive-relative paths. For both, `password` unlocks history and encrypts the
+new commit; `passwords` supplies per-commit history passwords as bytes.
+`list_archive_with_overlay(base, overlay, *, to=None, password=None,
+passwords=None)` lists the combined state, optionally through a commit.
+`read_custom_metadata_with_overlay(base, overlay)` reads combined metadata;
+`update_overlay_custom_metadata(base, overlay, *, set=None, remove=None)`
+updates it on the overlay and requires unencrypted archives.
+`combine_archives(base, overlay, destination)` copies both histories without
+compacting; the destination must not exist and commit IDs must be unique.
+The same base-aware add and metadata functions are available via the optional
+`base` keyword on `add_archive`, `read_custom_metadata`, and
+`update_custom_metadata`.
+
 ## Compressed transports
 
 `CompressedStream(stream, *, legacy=False, next_write=None, next_read=None)`

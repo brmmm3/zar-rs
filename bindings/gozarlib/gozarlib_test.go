@@ -78,6 +78,38 @@ func assertMemoryFile(t *testing.T, response, path string, contents []byte) {
 	}
 }
 
+func TestOverlayWorkflow(t *testing.T) {
+	dir := t.TempDir()
+	first, second := filepath.Join(dir, "first"), filepath.Join(dir, "second")
+	base, overlay, combined := filepath.Join(dir, "base.zar"), filepath.Join(dir, "overlay.zar"), filepath.Join(dir, "combined.zar")
+	writeFixture(t, first, []byte("first"))
+	writeFixture(t, second, []byte("second"))
+	call(t, "create_archive", map[string]any{"archive": base, "paths": []string{first}})
+	must := func(_ json.RawMessage, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(CreateOverlayArchive(map[string]any{"base": base, "overlay": overlay}))
+	must(AddOverlay(map[string]any{"base": base, "overlay": overlay, "paths": []string{second}}))
+	must(RemoveOverlayEntries(map[string]any{"base": base, "overlay": overlay, "paths": []string{"first"}}))
+	must(UpdateOverlayCustomMetadata(map[string]any{"base": base, "overlay": overlay, "set": map[string]string{"project": "test"}}))
+	metadata, err := ReadCustomMetadataWithOverlay(map[string]any{"base": base, "overlay": overlay})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, string(metadata), `"project":"test"`)
+	list, err := ListArchiveWithOverlay(map[string]any{"base": base, "overlay": overlay})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, string(list), `"path":"second"`)
+	requireNotContains(t, string(list), `"path":"first"`)
+	must(CombineArchives(map[string]any{"base": base, "overlay": overlay, "destination": combined}))
+	requireContains(t, call(t, "list_archive", map[string]any{"archive": combined}), `"path":"second"`)
+}
+
 func TestDiffArchive(t *testing.T) {
 	dir := t.TempDir()
 	input := filepath.Join(dir, "input.txt")

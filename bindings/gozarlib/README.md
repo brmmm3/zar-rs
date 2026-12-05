@@ -6,6 +6,9 @@ and Go functions for every C-wrapper operation:
 
 - `CreateArchive`
 - `AddArchive`
+- `CreateOverlayArchive`, `SaveOverlayArchive`, `CombineArchives`
+- `AddOverlay`, `RemoveOverlayEntries`, `ListArchiveWithOverlay`
+- `ReadCustomMetadataWithOverlay`, `UpdateOverlayCustomMetadata`
 - `RemoveArchive`
 - `RenameArchiveEntries`
 - `JoinArchive`

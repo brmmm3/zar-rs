@@ -83,6 +83,24 @@ void create_fixture() {
     write_file("input/empty.txt", "");
 }
 
+void test_overlay_workflow() {
+    write_file("overlay-first.txt", "first");
+    write_file("overlay-second.txt", "second");
+    invoke("create_archive", R"({"archive":"overlay-base.zar","paths":["overlay-first.txt"]})");
+    invoke("create_overlay_archive", R"({"base":"overlay-base.zar","overlay":"overlay.zar"})");
+    invoke("add_overlay", R"({"base":"overlay-base.zar","overlay":"overlay.zar","paths":["overlay-second.txt"]})");
+    invoke("remove_overlay_entries", R"({"base":"overlay-base.zar","overlay":"overlay.zar","paths":["overlay-first.txt"]})");
+    invoke("update_overlay_custom_metadata", R"({"base":"overlay-base.zar","overlay":"overlay.zar","set":{"project":"cpp"}})");
+    auto metadata = invoke("read_custom_metadata_with_overlay", R"({"base":"overlay-base.zar","overlay":"overlay.zar"})");
+    require(metadata.find("\"project\":\"cpp\"") != std::string::npos, "overlay metadata missing");
+    auto listing = invoke("list_archive_with_overlay", R"({"base":"overlay-base.zar","overlay":"overlay.zar"})");
+    require(listing.find("overlay-second.txt") != std::string::npos, "overlay file missing");
+    require(listing.find("overlay-first.txt") == std::string::npos, "removed base file remains");
+    invoke("combine_archives", R"({"base":"overlay-base.zar","overlay":"overlay.zar","destination":"overlay-combined.zar"})");
+    require(invoke("list_archive", R"({"archive":"overlay-combined.zar"})") == listing,
+            "combined archive differs from overlay listing");
+}
+
 void test_create_list_check_info_extract() {
     auto created = invoke(
         "create_archive",
@@ -609,8 +627,16 @@ int main(int argc, char **argv) {
             std::cout << "cxxzarlib rename test passed\n";
             return 0;
         }
+        if (argc == 2 && std::string(argv[1]) == "--overlay-only") {
+            test_overlay_workflow();
+            fs::current_path(original);
+            fs::remove_all(temporary);
+            std::cout << "cxxzarlib overlay test passed\n";
+            return 0;
+        }
         create_fixture();
         test_request_validation();
+        test_overlay_workflow();
         test_create_list_check_info_extract();
         test_custom_metadata();
         test_options_filters_and_atomic_failures();

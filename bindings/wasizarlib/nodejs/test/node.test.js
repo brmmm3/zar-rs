@@ -77,6 +77,34 @@ test("Node.js executes archive operations through the WASI component", async () 
   }
 });
 
+test("Node.js overlay workflow uses base state", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "wasizarlib-overlay-"));
+  try {
+    await writeFile(path.join(directory, "first"), "first");
+    await writeFile(path.join(directory, "second"), "second");
+    const zar = await createWasizarlib({ preopens: { "/data": directory } });
+    const base = "/data/base.zar", overlay = "/data/overlay.zar";
+    zar.execute("create_archive", JSON.stringify({ archive: base, paths: ["/data/first"] }));
+    zar.createOverlayArchive({ base, overlay });
+    zar.addOverlay({ base, overlay, paths: ["/data/second"] });
+    zar.removeOverlayEntries({ base, overlay, paths: ["data/first"] });
+    zar.updateOverlayCustomMetadata({ base, overlay, set: { project: "test" } });
+    assert.deepEqual(zar.readCustomMetadataWithOverlay({ base, overlay }), { project: "test" });
+    const entries = zar.listArchiveWithOverlay({ base, overlay });
+    assert.ok(entries.some((entry) => entry.path === "data/second"));
+    assert.ok(!entries.some((entry) => entry.path === "data/first"));
+    zar.combineArchives({ base, overlay, destination: "/data/combined.zar" });
+    assert.deepEqual(JSON.parse(zar.execute("list_archive", JSON.stringify({ archive: "/data/combined.zar" }))), entries);
+    zar.saveOverlayArchive({ base, overlay, destination: "/data/saved.zar" });
+    const saved = JSON.parse(zar.execute("list_archive", JSON.stringify({ archive: "/data/saved.zar" })));
+    assert.deepEqual(saved.map(({ path, size }) => ({ path, size })), entries.map(({ path, size }) => ({ path, size })));
+    const contents = JSON.parse(zar.execute("extract_archive_to_memory", JSON.stringify({ archive: "/data/saved.zar" })));
+    assert.equal(Buffer.from(contents["data/second"]).toString(), "second");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("Node.js returns directional diff maps", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "wasizarlib-diff-"));
   try {

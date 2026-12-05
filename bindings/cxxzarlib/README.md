@@ -11,6 +11,10 @@ requests may include `.zip`, `.7z`, `.tar`, `.tar.gz`, or `.tgz` source paths;
 their contents are imported into the resulting ZAR using the source archive's
 internal paths.
 
+Overlay workflows are available through `execute_json`, including `add_overlay`,
+`remove_overlay_entries`, `list_archive_with_overlay`, overlay metadata and
+`combine_archives`; their request schemas are in the C binding guide.
+
 Call `execute_json("cross_commit_references", request)` to enumerate references;
 the request and result are described in the C binding guide.
 Call `execute_json("grep_archive", request)` to search files; its JSON schema

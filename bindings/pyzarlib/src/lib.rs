@@ -286,7 +286,9 @@ fn create_archive<'py>(
     encryption_scope = "header-and-data",
     passwords = None,
     commit_name = None,
-    commit_description = None
+    commit_description = None,
+    base = None,
+    folder = None
 ))]
 #[allow(clippy::too_many_arguments)]
 fn add_archive<'py>(
@@ -312,8 +314,18 @@ fn add_archive<'py>(
     passwords: Option<HashMap<String, Vec<u8>>>,
     commit_name: Option<String>,
     commit_description: Option<String>,
+    base: Option<PathBuf>,
+    folder: Option<String>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let archive = archive_string(archive)?;
+    let base = base.map(archive_string).transpose()?;
+    let folder = folder
+        .map(ArchivePath::new)
+        .transpose()
+        .map_err(value_error)?;
+    if base.is_none() && folder.is_some() {
+        return Err(value_error("folder requires an overlay base"));
+    }
     let options = encoding_options(block_size, compression_level)?;
     let filters = filters(
         include_files,
@@ -327,29 +339,47 @@ fn add_archive<'py>(
     let encryption = password.as_deref().map(|password| (password, aead, scope));
     let warnings = WarningCollector::new();
     py.detach(|| {
-        operations::add_archive_with_commit_details(
-            &archive,
-            &paths,
-            options,
-            Some(&warnings),
-            AddInputOptions {
-                save_metadata,
-                save_modification_time,
-                save_creation_time,
-                save_access_time,
-                save_user: false,
-                include_special_files,
-                strict,
-                verbose,
-            },
-            &filters,
-            encryption,
-            &passwords,
-            operations::CommitDetails {
-                name: commit_name.as_deref(),
-                description: commit_description.as_deref(),
-            },
-        )
+        let input_options = AddInputOptions {
+            save_metadata,
+            save_modification_time,
+            save_creation_time,
+            save_access_time,
+            save_user: false,
+            include_special_files,
+            strict,
+            verbose,
+        };
+        let details = operations::CommitDetails {
+            name: commit_name.as_deref(),
+            description: commit_description.as_deref(),
+        };
+        if let Some(base) = &base {
+            operations::add_overlay_with_commit_details(
+                base,
+                &archive,
+                &paths,
+                folder.as_ref(),
+                options,
+                Some(&warnings),
+                input_options,
+                &filters,
+                encryption,
+                &passwords,
+                details,
+            )
+        } else {
+            operations::add_archive_with_commit_details(
+                &archive,
+                &paths,
+                options,
+                Some(&warnings),
+                input_options,
+                &filters,
+                encryption,
+                &passwords,
+                details,
+            )
+        }
         .map_err(|error| error.to_string())
     })
     .map_err(runtime_error)?;
@@ -466,6 +496,57 @@ fn rename_archive_entries(
 fn create_overlay_archive(py: Python<'_>, base: PathBuf, overlay: PathBuf) -> PyResult<()> {
     py.detach(|| {
         operations::create_overlay_archive(&base, &overlay).map_err(|error| error.to_string())
+    })
+    .map_err(runtime_error)
+}
+
+#[pyfunction]
+fn combine_archives(
+    py: Python<'_>,
+    base: PathBuf,
+    overlay: PathBuf,
+    destination: PathBuf,
+) -> PyResult<()> {
+    py.detach(|| {
+        operations::combine_archives(&base, &overlay, &destination)
+            .map_err(|error| error.to_string())
+    })
+    .map_err(runtime_error)
+}
+
+#[pyfunction]
+#[pyo3(signature = (base, overlay, paths, *, password = None, passwords = None, aead = "aes-256-gcm", encryption_scope = "header-and-data"))]
+#[allow(clippy::too_many_arguments)]
+fn remove_overlay_entries(
+    py: Python<'_>,
+    base: PathBuf,
+    overlay: PathBuf,
+    paths: Vec<String>,
+    password: Option<Vec<u8>>,
+    passwords: Option<HashMap<String, Vec<u8>>>,
+    aead: &str,
+    encryption_scope: &str,
+) -> PyResult<()> {
+    let base = archive_string(base)?;
+    let overlay = archive_string(overlay)?;
+    let paths = paths
+        .into_iter()
+        .map(ArchivePath::new)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(value_error)?;
+    let aead = content_aead(aead)?;
+    let scope = parse_encryption_scope(encryption_scope)?;
+    let passwords = password_set(password.clone(), passwords)?;
+    py.detach(|| {
+        operations::remove_overlay_entries_with_progress_and_encryption(
+            &base,
+            &overlay,
+            &paths,
+            None,
+            password.as_deref().map(|value| (value, aead, scope)),
+            &passwords,
+        )
+        .map_err(|error| error.to_string())
     })
     .map_err(runtime_error)
 }
@@ -779,6 +860,33 @@ fn list_archive(
 }
 
 #[pyfunction]
+#[pyo3(signature = (base, overlay, *, to = None, password = None, passwords = None))]
+fn list_archive_with_overlay(
+    py: Python<'_>,
+    base: PathBuf,
+    overlay: PathBuf,
+    to: Option<String>,
+    password: Option<Vec<u8>>,
+    passwords: Option<HashMap<String, Vec<u8>>>,
+) -> PyResult<Bound<'_, PyList>> {
+    let base = archive_string(base)?;
+    let overlay = archive_string(overlay)?;
+    let passwords = password_set(password, passwords)?;
+    let (toc, _) = py
+        .detach(|| {
+            operations::list_archive_with_overlay_through_and_passwords(
+                &base,
+                &overlay,
+                to.as_deref(),
+                &passwords,
+            )
+            .map_err(|error| error.to_string())
+        })
+        .map_err(runtime_error)?;
+    toc_dicts(py, toc)
+}
+
+#[pyfunction]
 #[pyo3(signature = (archive, start, end, *, password = None, passwords = None))]
 fn diff_archive<'py>(
     py: Python<'py>,
@@ -1064,10 +1172,22 @@ fn extract_archive_to_memory(
 }
 
 #[pyfunction]
-fn read_custom_metadata(py: Python<'_>, archive: PathBuf) -> PyResult<Bound<'_, PyDict>> {
+#[pyo3(signature = (archive, *, base = None))]
+fn read_custom_metadata(
+    py: Python<'_>,
+    archive: PathBuf,
+    base: Option<PathBuf>,
+) -> PyResult<Bound<'_, PyDict>> {
     let archive = archive_string(archive)?;
+    let base = base.map(archive_string).transpose()?;
     let metadata = py
-        .detach(|| operations::read_custom_metadata(&archive).map_err(|error| error.to_string()))
+        .detach(|| {
+            match base.as_deref() {
+                Some(base) => operations::read_custom_metadata_with_overlay(base, &archive),
+                None => operations::read_custom_metadata(&archive),
+            }
+            .map_err(|error| error.to_string())
+        })
         .map_err(runtime_error)?;
     let result = PyDict::new(py);
     for (key, value) in metadata {
@@ -1103,14 +1223,16 @@ fn custom_metadata_value(value: &Bound<'_, PyAny>) -> PyResult<MetadataType> {
 }
 
 #[pyfunction]
-#[pyo3(signature = (archive, *, set = None, remove = None))]
+#[pyo3(signature = (archive, *, set = None, remove = None, base = None))]
 fn update_custom_metadata<'py>(
     py: Python<'py>,
     archive: PathBuf,
     set: Option<Bound<'py, PyDict>>,
     remove: Option<Vec<String>>,
+    base: Option<PathBuf>,
 ) -> PyResult<()> {
     let archive = archive_string(archive)?;
+    let base = base.map(archive_string).transpose()?;
     let mut values = Vec::new();
     if let Some(set) = set {
         for (key, value) in set.iter() {
@@ -1120,8 +1242,13 @@ fn update_custom_metadata<'py>(
     }
     let remove = remove.unwrap_or_default();
     py.detach(move || {
-        operations::update_custom_metadata(&archive, &values, &remove)
-            .map_err(|error| error.to_string())
+        match base.as_deref() {
+            Some(base) => {
+                operations::update_overlay_custom_metadata(base, &archive, &values, &remove)
+            }
+            None => operations::update_custom_metadata(&archive, &values, &remove),
+        }
+        .map_err(|error| error.to_string())
     })
     .map_err(runtime_error)
 }
@@ -1256,6 +1383,8 @@ fn _pyzarlib(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(remove_archive, module)?)?;
     module.add_function(wrap_pyfunction!(rename_archive_entries, module)?)?;
     module.add_function(wrap_pyfunction!(create_overlay_archive, module)?)?;
+    module.add_function(wrap_pyfunction!(combine_archives, module)?)?;
+    module.add_function(wrap_pyfunction!(remove_overlay_entries, module)?)?;
     module.add_function(wrap_pyfunction!(save_overlay_archive, module)?)?;
     module.add_function(wrap_pyfunction!(undo_archive, module)?)?;
     module.add_function(wrap_pyfunction!(remove_archive_commits, module)?)?;
@@ -1266,6 +1395,7 @@ fn _pyzarlib(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(info_archive, module)?)?;
     module.add_function(wrap_pyfunction!(cross_commit_references, module)?)?;
     module.add_function(wrap_pyfunction!(list_archive, module)?)?;
+    module.add_function(wrap_pyfunction!(list_archive_with_overlay, module)?)?;
     module.add_function(wrap_pyfunction!(grep_archive, module)?)?;
     module.add_function(wrap_pyfunction!(diff_archive, module)?)?;
     module.add_function(wrap_pyfunction!(extract_archive, module)?)?;

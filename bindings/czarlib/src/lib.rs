@@ -263,11 +263,11 @@ fn create(request: &Value) -> Result<Value, String> {
     }))
 }
 
-fn add(request: &Value) -> Result<Value, String> {
+fn add(request: &Value, overlay: bool) -> Result<Value, String> {
     if request.get("save_dates").is_some() {
         return Err("'save_dates' was renamed to 'save_modification_time'".to_owned());
     }
-    let archive = required_string(request, "archive")?;
+    let archive = required_string(request, if overlay { "overlay" } else { "archive" })?;
     let input_paths = paths(request)?;
     let options = encoding_options(request)?;
     let filters = filters(request)?;
@@ -276,29 +276,53 @@ fn add(request: &Value) -> Result<Value, String> {
     let aead = content_aead(request)?;
     let scope = encryption_scope(request)?;
     let passwords = passwords(request)?;
-    operations::add_archive_with_commit_details(
-        archive,
-        &input_paths,
-        options,
-        Some(&warnings),
-        AddInputOptions {
-            save_metadata: bool_option(request, "save_metadata", false)?,
-            save_modification_time: bool_option(request, "save_modification_time", false)?,
-            save_creation_time: bool_option(request, "save_creation_time", false)?,
-            save_access_time: bool_option(request, "save_access_time", false)?,
-            save_user: bool_option(request, "save_user", false)?,
-            include_special_files: bool_option(request, "include_special_files", false)?,
-            strict: bool_option(request, "strict", false)?,
-            verbose: bool_option(request, "verbose", false)?,
-        },
-        &filters,
-        password.as_deref().map(|password| (password, aead, scope)),
-        &passwords,
-        operations::CommitDetails {
-            name: optional_string(request, "commit_name")?,
-            description: optional_string(request, "commit_description")?,
-        },
-    )
+    let input_options = AddInputOptions {
+        save_metadata: bool_option(request, "save_metadata", false)?,
+        save_modification_time: bool_option(request, "save_modification_time", false)?,
+        save_creation_time: bool_option(request, "save_creation_time", false)?,
+        save_access_time: bool_option(request, "save_access_time", false)?,
+        save_user: bool_option(request, "save_user", false)?,
+        include_special_files: bool_option(request, "include_special_files", false)?,
+        strict: bool_option(request, "strict", false)?,
+        verbose: bool_option(request, "verbose", false)?,
+    };
+    let details = operations::CommitDetails {
+        name: optional_string(request, "commit_name")?,
+        description: optional_string(request, "commit_description")?,
+    };
+    let encryption = password.as_deref().map(|password| (password, aead, scope));
+    if overlay {
+        let base = required_string(request, "base")?;
+        let folder = optional_string(request, "folder")?
+            .map(ArchivePath::new)
+            .transpose()
+            .map_err(|error| error.to_string())?;
+        operations::add_overlay_with_commit_details(
+            base,
+            archive,
+            &input_paths,
+            folder.as_ref(),
+            options,
+            Some(&warnings),
+            input_options,
+            &filters,
+            encryption,
+            &passwords,
+            details,
+        )
+    } else {
+        operations::add_archive_with_commit_details(
+            archive,
+            &input_paths,
+            options,
+            Some(&warnings),
+            input_options,
+            &filters,
+            encryption,
+            &passwords,
+            details,
+        )
+    }
     .map_err(|error| error.to_string())?;
     Ok(json!({ "warnings": warnings.take() }))
 }
@@ -376,6 +400,45 @@ fn create_overlay_archive(request: &Value) -> Result<Value, String> {
     Ok(Value::Null)
 }
 
+fn combine_archives(request: &Value) -> Result<Value, String> {
+    operations::combine_archives(
+        Path::new(required_string(request, "base")?),
+        Path::new(required_string(request, "overlay")?),
+        Path::new(required_string(request, "destination")?),
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(Value::Null)
+}
+
+fn remove_overlay_entries(request: &Value) -> Result<Value, String> {
+    let entries = request
+        .get("paths")
+        .and_then(Value::as_array)
+        .ok_or("'paths' must be an array of strings")?
+        .iter()
+        .map(|value| {
+            let path = value
+                .as_str()
+                .ok_or("'paths' must contain only strings".to_owned())?;
+            ArchivePath::new(path).map_err(|error| error.to_string())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let password = password(request)?;
+    let aead = content_aead(request)?;
+    let scope = encryption_scope(request)?;
+    let passwords = passwords(request)?;
+    operations::remove_overlay_entries_with_progress_and_encryption(
+        required_string(request, "base")?,
+        required_string(request, "overlay")?,
+        &entries,
+        None,
+        password.as_deref().map(|password| (password, aead, scope)),
+        &passwords,
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(Value::Null)
+}
+
 fn save_overlay_archive(request: &Value) -> Result<Value, String> {
     let base = Path::new(required_string(request, "base")?);
     let overlay = Path::new(required_string(request, "overlay")?);
@@ -420,9 +483,16 @@ fn custom_metadata_value(value: &Value) -> Result<MetadataType, String> {
     }
 }
 
-fn read_custom_metadata(request: &Value) -> Result<Value, String> {
-    let metadata = operations::read_custom_metadata(required_string(request, "archive")?)
-        .map_err(|error| error.to_string())?;
+fn read_custom_metadata(request: &Value, overlay: bool) -> Result<Value, String> {
+    let metadata = if overlay {
+        operations::read_custom_metadata_with_overlay(
+            required_string(request, "base")?,
+            required_string(request, "overlay")?,
+        )
+    } else {
+        operations::read_custom_metadata(required_string(request, "archive")?)
+    }
+    .map_err(|error| error.to_string())?;
     let values = metadata
         .into_iter()
         .map(|(key, value)| {
@@ -437,7 +507,7 @@ fn read_custom_metadata(request: &Value) -> Result<Value, String> {
     Ok(Value::Object(values))
 }
 
-fn update_custom_metadata(request: &Value) -> Result<Value, String> {
+fn update_custom_metadata(request: &Value, overlay: bool) -> Result<Value, String> {
     let set = match request.get("set") {
         None => Vec::new(),
         Some(Value::Object(values)) => values
@@ -446,11 +516,17 @@ fn update_custom_metadata(request: &Value) -> Result<Value, String> {
             .collect::<Result<Vec<_>, String>>()?,
         Some(_) => return Err("'set' must be an object of metadata values".to_owned()),
     };
-    operations::update_custom_metadata(
-        required_string(request, "archive")?,
-        &set,
-        &string_list(request, "remove")?,
-    )
+    let remove = string_list(request, "remove")?;
+    if overlay {
+        operations::update_overlay_custom_metadata(
+            required_string(request, "base")?,
+            required_string(request, "overlay")?,
+            &set,
+            &remove,
+        )
+    } else {
+        operations::update_custom_metadata(required_string(request, "archive")?, &set, &remove)
+    }
     .map_err(|error| error.to_string())?;
     Ok(Value::Null)
 }
@@ -655,6 +731,22 @@ fn list(request: &Value) -> Result<Value, String> {
         &passwords,
     )
     .map_err(|error| error.to_string())?;
+    Ok(toc_json(&toc))
+}
+
+fn list_overlay(request: &Value) -> Result<Value, String> {
+    let passwords = passwords(request)?;
+    let (toc, _) = operations::list_archive_with_overlay_through_and_passwords(
+        required_string(request, "base")?,
+        required_string(request, "overlay")?,
+        optional_string(request, "to")?,
+        &passwords,
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(toc_json(&toc))
+}
+
+fn toc_json(toc: &zarlib::Toc) -> Value {
     let entries = toc
         .iter()
         .map(|(path, entry)| match entry {
@@ -690,7 +782,7 @@ fn list(request: &Value) -> Result<Value, String> {
             }),
         })
         .collect::<Vec<_>>();
-    Ok(json!(entries))
+    json!(entries)
 }
 
 fn diff(request: &Value) -> Result<Value, String> {
@@ -900,13 +992,19 @@ fn extract_to_memory(request: &Value) -> Result<Value, String> {
 fn execute(operation: &str, request: &Value) -> Result<Value, String> {
     match operation {
         "create_archive" => create(request),
-        "add_archive" => add(request),
+        "add_archive" => add(request, false),
+        "add_overlay" => add(request, true),
         "remove_archive" => remove(request),
         "rename_archive_entries" => rename_archive_entries(request),
         "create_overlay_archive" => create_overlay_archive(request),
         "save_overlay_archive" => save_overlay_archive(request),
-        "read_custom_metadata" => read_custom_metadata(request),
-        "update_custom_metadata" => update_custom_metadata(request),
+        "combine_archives" => combine_archives(request),
+        "remove_overlay_entries" => remove_overlay_entries(request),
+        "list_archive_with_overlay" => list_overlay(request),
+        "read_custom_metadata" => read_custom_metadata(request, false),
+        "read_custom_metadata_with_overlay" => read_custom_metadata(request, true),
+        "update_custom_metadata" => update_custom_metadata(request, false),
+        "update_overlay_custom_metadata" => update_custom_metadata(request, true),
         "update_commit_details" => update_commit_details(request),
         "join_archive" => join(request),
         "undo_archive" => undo(request),
@@ -1274,6 +1372,152 @@ mod tests {
     use super::execute_json;
     use serde_json::{Value, json};
     use std::io::Write;
+
+    #[test]
+    fn overlay_operations_preserve_base_and_combine_history() {
+        let directory = tempfile::tempdir().unwrap();
+        let original = directory.path().join("original");
+        let added = directory.path().join("added");
+        let base = directory.path().join("base.zar");
+        let overlay = directory.path().join("overlay.zar");
+        let combined = directory.path().join("combined.zar");
+        std::fs::write(&original, b"base").unwrap();
+        std::fs::write(&added, b"overlay").unwrap();
+        let run = |operation: &str, request: Value| {
+            execute_json(operation, &request.to_string()).unwrap()
+        };
+        run(
+            "create_archive",
+            json!({"archive": base, "paths": [original]}),
+        );
+        run(
+            "update_custom_metadata",
+            json!({"archive": base, "set": {"project": "base", "old": 1}}),
+        );
+        let base_bytes = std::fs::read(&base).unwrap();
+        run(
+            "create_overlay_archive",
+            json!({"base": base, "overlay": overlay}),
+        );
+        run(
+            "add_overlay",
+            json!({"base": base, "overlay": overlay, "paths": [added], "folder": "sub", "commit_name": "addition"}),
+        );
+        let listed: Value = serde_json::from_str(&run(
+            "list_archive_with_overlay",
+            json!({"base": base, "overlay": overlay}),
+        ))
+        .unwrap();
+        assert!(
+            listed
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["path"] == "sub/added")
+        );
+        run(
+            "remove_overlay_entries",
+            json!({"base": base, "overlay": overlay, "paths": ["original"]}),
+        );
+        run(
+            "update_overlay_custom_metadata",
+            json!({"base": base, "overlay": overlay, "set": {"project": "overlay"}, "remove": ["old"]}),
+        );
+        let metadata: Value = serde_json::from_str(&run(
+            "read_custom_metadata_with_overlay",
+            json!({"base": base, "overlay": overlay}),
+        ))
+        .unwrap();
+        assert_eq!(metadata, json!({"project": "overlay"}));
+        let listed: Value = serde_json::from_str(&run(
+            "list_archive_with_overlay",
+            json!({"base": base, "overlay": overlay}),
+        ))
+        .unwrap();
+        assert!(
+            !listed
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["path"] == "original")
+        );
+        let prior: Value = serde_json::from_str(&run(
+            "list_archive_with_overlay",
+            json!({"base": base, "overlay": overlay, "to": "00000001"}),
+        ))
+        .unwrap();
+        assert!(
+            prior
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["path"] == "original")
+        );
+        assert!(
+            execute_json(
+                "remove_overlay_entries",
+                &json!({"base": base, "overlay": overlay, "paths": ["../invalid"]}).to_string()
+            )
+            .is_err()
+        );
+        run(
+            "combine_archives",
+            json!({"base": base, "overlay": overlay, "destination": combined}),
+        );
+        let combined_list: Value =
+            serde_json::from_str(&run("list_archive", json!({"archive": combined}))).unwrap();
+        assert_eq!(listed, combined_list);
+        assert_eq!(std::fs::read(&base).unwrap(), base_bytes);
+        assert!(
+            execute_json(
+                "combine_archives",
+                &json!({"base": base, "overlay": overlay, "destination": combined}).to_string()
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn encrypted_overlay_add_remove_and_list_use_history_passwords() {
+        let directory = tempfile::tempdir().unwrap();
+        let first = directory.path().join("first");
+        let second = directory.path().join("second");
+        let base = directory.path().join("base.zar");
+        let overlay = directory.path().join("overlay.zar");
+        std::fs::write(&first, b"one").unwrap();
+        std::fs::write(&second, b"two").unwrap();
+        let run = |operation: &str, request: Value| {
+            execute_json(operation, &request.to_string()).unwrap()
+        };
+        run(
+            "create_archive",
+            json!({"archive": base, "paths": [first], "password": "base-secret"}),
+        );
+        run(
+            "create_overlay_archive",
+            json!({"base": base, "overlay": overlay}),
+        );
+        run(
+            "add_overlay",
+            json!({"base": base, "overlay": overlay, "paths": [second],
+            "password": "overlay-secret", "passwords": {"00000001": "base-secret"}}),
+        );
+        run(
+            "remove_overlay_entries",
+            json!({"base": base, "overlay": overlay, "paths": ["first"],
+            "password": "overlay-secret", "passwords": {"00000001": "base-secret"}}),
+        );
+        let request = json!({"base": base, "overlay": overlay, "passwords": {
+            "00000001": "base-secret", "00000002": "overlay-secret", "00000003": "overlay-secret"
+        }});
+        let listed: Value =
+            serde_json::from_str(&run("list_archive_with_overlay", request.clone())).unwrap();
+        assert_eq!(listed.as_array().unwrap().len(), 1);
+        assert_eq!(listed[0]["path"], "second");
+        let mut wrong = request;
+        wrong["passwords"]["00000001"] = json!("wrong");
+        assert!(execute_json("list_archive_with_overlay", &wrong.to_string()).is_err());
+    }
 
     #[test]
     fn overlay_lifecycle_json_compacts_renames_and_preserves_base() {
