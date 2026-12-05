@@ -8,6 +8,8 @@ Overlay functions `create_overlay_archive`, `save_overlay_archive`,
 `combine_archives`, `add_overlay`, `remove_overlay_entries`,
 `list_archive_with_overlay`, `read_custom_metadata_with_overlay`, and
 `update_overlay_custom_metadata` use the [C request schemas](../czarlib/README.md).
+List requests accept `details = true` and info requests accept
+`include_blocks = true` for the shared detailed inspection results.
 
 ## Requirements and build
 

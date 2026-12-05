@@ -235,7 +235,7 @@ The output shapes follow the corresponding Python API:
 | `save_overlay_archive` | `base`, `overlay`, `destination` | `block_size`, `compression_level`, `password`, `passwords`, `aead`, `encryption_scope` |
 | `add_overlay` | `base`, `overlay`, `paths` | `folder`, same options as `add_archive` |
 | `remove_overlay_entries` | `base`, `overlay`, `paths` | `password`, `passwords`, `aead`, `encryption_scope` |
-| `list_archive_with_overlay` | `base`, `overlay` | `to`, `password`, `passwords` |
+| `list_archive_with_overlay` | `base`, `overlay` | `to`, `password`, `passwords`, `details` |
 | `read_custom_metadata_with_overlay` | `base`, `overlay` | — |
 | `update_overlay_custom_metadata` | `base`, `overlay` | `set`, `remove` |
 | `combine_archives` | `base`, `overlay`, `destination` | — |
@@ -245,9 +245,9 @@ The output shapes follow the corresponding Python API:
 | `change_encryption_for_commits` | `archive`, `from_id`, `to_id`, `new_password` | `output`, `aead`, `encryption_scope`, `password`, `passwords`, `strict` |
 | `decrypt_archive_commits` | `archive`, `from_id`, `to_id` | `output`, `password`, `passwords`, `strict` |
 | `check_archive` | `archive` | `recover`, `password`, `passwords` |
-| `info_archive` | `archive` | `verbose`, `password`, `passwords` |
+| `info_archive` | `archive` | `verbose`, `password`, `passwords`, `include_blocks` |
 | `cross_commit_references` | `archive` | `password`, `passwords` |
-| `list_archive` | `archive` | `from`, `to`, `commit_names`, `password`, `passwords` |
+| `list_archive` | `archive` | `from`, `to`, `commit_names`, `password`, `passwords`, `details` |
 | `diff_archive` | `archive`, `start`, `end` | `password`, `passwords` |
 | `update_commit_details` | `archive`, `commit` | `name`, `description`, `password`, `passwords` |
 | `grep_archive` | `archive`, `file_filter`, `pattern` | `before`, `after`, `to`, `password`, `passwords` |
@@ -387,6 +387,27 @@ shape.
 so the result is complete. `info_archive` includes a
 `cross_commit_reference_count` for each commit; it is `null` when that header
 is locked. The C++, Go, C#, Java, and WASI bindings share these JSON shapes.
+
+For detailed inspection, set `details: true` on `list_archive` or
+`list_archive_with_overlay`. Each entry gains a `details` object containing
+`compressed_size`, `compression_ratio`, `owner`, `group`, `permissions`,
+`metadata_platform`, and `modified_unix_millis`, `created_unix_millis`, and
+`accessed_unix_millis`. Missing values are null. File entries also gain
+`offset_in_block` and `source_commit`. Compressed sizes are estimates based on
+the mean block compression ratio; `compression_ratio` is a fraction, not a
+percentage. Referenced files may have unknown compression values. Requesting
+details can read and decompress block data. Overlay listing preserves the
+existing behavior of skipping locked headers, so provide passwords for all
+relevant commits when a complete listing is required.
+
+`info_archive` includes `created_unix_millis`, `user`, `header_changes`, and
+`cross_commit_references`, in addition to the reference count. These are null
+when the header is locked or the value was not recorded. Set
+`include_blocks: true` to enable verbose inspection and add `blocks` to each
+commit: each block has `index`, `compressed_size`, `ratio_percent`,
+`file_count`, and `file_groups`. For locked headers, block file counts and
+groups are null; compression ratios may also be null. Verbose `details` includes
+`header_changes` and `entry_metadata` counts.
 
 `encrypt_archive_commits`, `change_encryption_for_commits`, and
 `decrypt_archive_commits` transform the inclusive

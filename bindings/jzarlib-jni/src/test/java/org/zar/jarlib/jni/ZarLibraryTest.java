@@ -52,6 +52,8 @@ final class ZarLibraryTest {
             Files.writeString(second, "second");
             String pair = "\"base\":" + quote(base.toString()) + ",\"overlay\":" + quote(overlay.toString());
             ZarLibrary.createArchive("{\"archive\":" + quote(base.toString()) + ",\"paths\":[" + quote(first.toString()) + "]}");
+            assertTrue(ZarLibrary.listArchive("{\"archive\":" + quote(base.toString()) + ",\"details\":true}").contains("\"compression_ratio\":"));
+            assertTrue(ZarLibrary.infoArchive("{\"archive\":" + quote(base.toString()) + ",\"include_blocks\":true}").contains("\"blocks\":[{"));
             ZarLibrary.createOverlayArchive("{" + pair + "}");
             ZarLibrary.addOverlay("{" + pair + ",\"paths\":[" + quote(second.toString()) + "]}");
             ZarLibrary.removeOverlayEntries("{" + pair + ",\"paths\":[\"first\"]}");

@@ -65,6 +65,11 @@ test("Node.js executes archive operations through the WASI component", async () 
     );
 
     assert.ok(JSON.parse(response).block_size > 0);
+    const listing = JSON.parse(execute("list_archive", JSON.stringify({ archive: "/data/example.zar", details: true })));
+    assert.ok(listing.some((entry) => typeof entry.details.compression_ratio === "number"));
+    const info = JSON.parse(execute("info_archive", JSON.stringify({ archive: "/data/example.zar", include_blocks: true })));
+    assert.ok(info[0].blocks.length > 0);
+    assert.equal(info[0].header_changes.files_added_or_updated, 1);
     assert.ok((await readFile(path.join(directory, "example.zar"))).length > 0);
     const matches = JSON.parse(execute("grep_archive", JSON.stringify({
       archive: "/data/example.zar", file_filter: "*.txt", pattern: "WASI",

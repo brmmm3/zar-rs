@@ -73,6 +73,18 @@ public sealed partial class ZarLibTests : IDisposable
     }
 
     [Fact]
+    public void DetailedInspection()
+    {
+        Write("first", "first");
+        ZarLibrary.CreateArchive(new { archive = "details.zar", paths = new[] { "first" }, save_modification_time = true });
+        using var list = JsonDocument.Parse(ZarLibrary.ListArchive(new { archive = "details.zar", details = true }));
+        Assert.Equal(JsonValueKind.Number, list.RootElement[0].GetProperty("details").GetProperty("modified_unix_millis").ValueKind);
+        using var info = JsonDocument.Parse(ZarLibrary.InfoArchive(new { archive = "details.zar", include_blocks = true }));
+        Assert.Equal(1, info.RootElement[0].GetProperty("header_changes").GetProperty("files_added_or_updated").GetInt32());
+        Assert.NotEmpty(info.RootElement[0].GetProperty("blocks").EnumerateArray());
+    }
+
+    [Fact]
     public void OverlayWorkflowUsesBaseState()
     {
         Write("first", "first");

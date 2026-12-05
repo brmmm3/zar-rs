@@ -1,7 +1,7 @@
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyList, PyModule};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use zarlib::operations::{
@@ -889,25 +889,55 @@ fn check_archive(
 }
 
 #[pyfunction]
-#[pyo3(signature = (archive, *, verbose = false, password = None, passwords = None))]
+#[pyo3(signature = (archive, *, verbose = false, password = None, passwords = None, include_blocks = false))]
 fn info_archive(
     py: Python<'_>,
     archive: PathBuf,
     verbose: bool,
     password: Option<Vec<u8>>,
     passwords: Option<HashMap<String, Vec<u8>>>,
+    include_blocks: bool,
 ) -> PyResult<Bound<'_, PyList>> {
     let archive = archive_string(archive)?;
     let passwords = password_set(password, passwords)?;
     let commits = py
         .detach(|| {
-            operations::info_archive_with_passwords(&archive, verbose, &passwords)
-                .map_err(|error| error.to_string())
+            if include_blocks {
+                operations::info_archive_with_blocks_and_passwords(&archive, true, &passwords)
+            } else {
+                operations::info_archive_with_passwords(&archive, verbose, &passwords).map(
+                    |commits| {
+                        commits
+                            .into_iter()
+                            .map(|commit| operations::CommitInfoWithBlocks {
+                                commit,
+                                blocks: Vec::new(),
+                            })
+                            .collect()
+                    },
+                )
+            }
+            .map_err(|error| error.to_string())
         })
         .map_err(runtime_error)?;
     let output = PyList::empty(py);
-    for commit in commits {
-        output.append(commit_info_dict(py, commit)?)?;
+    for info in commits {
+        let header_readable = info.commit.header_changes.is_some();
+        let item = commit_info_dict(py, info.commit)?;
+        if include_blocks {
+            let blocks = PyList::empty(py);
+            for block in info.blocks {
+                let entry = PyDict::new(py);
+                entry.set_item("index", block.index)?;
+                entry.set_item("compressed_size", block.compressed_size)?;
+                entry.set_item("ratio_percent", block.ratio_percent)?;
+                entry.set_item("file_count", header_readable.then_some(block.file_count))?;
+                entry.set_item("file_groups", header_readable.then_some(block.file_groups))?;
+                blocks.append(entry)?;
+            }
+            item.set_item("blocks", blocks)?;
+        }
+        output.append(item)?;
     }
     Ok(output)
 }
@@ -946,7 +976,8 @@ fn cross_commit_references(
 }
 
 #[pyfunction]
-#[pyo3(signature = (archive, *, from_commit = None, to = None, commit_names = None, password = None, passwords = None))]
+#[pyo3(signature = (archive, *, from_commit = None, to = None, commit_names = None, password = None, passwords = None, details = false))]
+#[allow(clippy::too_many_arguments)]
 fn list_archive(
     py: Python<'_>,
     archive: PathBuf,
@@ -955,29 +986,39 @@ fn list_archive(
     commit_names: Option<Vec<String>>,
     password: Option<Vec<u8>>,
     passwords: Option<HashMap<String, Vec<u8>>>,
+    details: bool,
 ) -> PyResult<Bound<'_, PyList>> {
     let archive = archive_string(archive)?;
     let passwords = password_set(password, passwords)?;
     let names = commit_names.unwrap_or_default();
-    let toc = py
+    let (toc, details) = py
         .detach(|| {
-            operations::list_archive_with_selection(
-                &archive,
-                operations::CommitSelection {
-                    from: from_commit.as_deref(),
-                    to: to.as_deref(),
-                    names: &names,
-                },
-                &passwords,
-            )
+            let selection = operations::CommitSelection {
+                from: from_commit.as_deref(),
+                to: to.as_deref(),
+                names: &names,
+            };
+            if details {
+                operations::list_archive_with_selection(&archive, selection, &passwords).and_then(
+                    |toc| {
+                        operations::list_archive_with_details_and_selection(
+                            &archive, selection, &passwords,
+                        )
+                        .map(|(_, details)| (toc, Some(details)))
+                    },
+                )
+            } else {
+                operations::list_archive_with_selection(&archive, selection, &passwords)
+                    .map(|toc| (toc, None))
+            }
             .map_err(|error| error.to_string())
         })
         .map_err(runtime_error)?;
-    toc_dicts(py, toc)
+    toc_dicts(py, toc, details.as_ref())
 }
 
 #[pyfunction]
-#[pyo3(signature = (base, overlay, *, to = None, password = None, passwords = None))]
+#[pyo3(signature = (base, overlay, *, to = None, password = None, passwords = None, details = false))]
 fn list_archive_with_overlay(
     py: Python<'_>,
     base: PathBuf,
@@ -985,11 +1026,12 @@ fn list_archive_with_overlay(
     to: Option<String>,
     password: Option<Vec<u8>>,
     passwords: Option<HashMap<String, Vec<u8>>>,
+    details: bool,
 ) -> PyResult<Bound<'_, PyList>> {
     let base = archive_string(base)?;
     let overlay = archive_string(overlay)?;
     let passwords = password_set(password, passwords)?;
-    let (toc, _) = py
+    let (toc, entry_details) = py
         .detach(|| {
             operations::list_archive_with_overlay_through_and_passwords(
                 &base,
@@ -1000,7 +1042,7 @@ fn list_archive_with_overlay(
             .map_err(|error| error.to_string())
         })
         .map_err(runtime_error)?;
-    toc_dicts(py, toc)
+    toc_dicts(py, toc, details.then_some(&entry_details))
 }
 
 #[pyfunction]
@@ -1393,10 +1435,33 @@ fn commit_info_dict(py: Python<'_>, commit: CommitInfo) -> PyResult<Bound<'_, Py
     result.set_item("data_size", commit.data_size)?;
     result.set_item("name", &commit.name)?;
     result.set_item("description", &commit.description)?;
+    result.set_item("created_unix_millis", commit.created_unix_millis)?;
+    result.set_item("user", &commit.user)?;
+    if let Some(changes) = &commit.header_changes {
+        result.set_item("header_changes", header_changes_dict(py, changes)?)?;
+    } else {
+        result.set_item("header_changes", py.None())?;
+    }
     result.set_item(
         "cross_commit_reference_count",
         commit.cross_commit_references.as_ref().map(Vec::len),
     )?;
+    if let Some(references) = &commit.cross_commit_references {
+        let values = PyList::empty(py);
+        for reference in references {
+            let item = PyDict::new(py);
+            item.set_item(
+                "referencing_commit",
+                commit_id(&reference.referencing_commit),
+            )?;
+            item.set_item("source_commit", commit_id(&reference.source_commit))?;
+            item.set_item("path", reference.path.as_str())?;
+            values.append(item)?;
+        }
+        result.set_item("cross_commit_references", values)?;
+    } else {
+        result.set_item("cross_commit_references", py.None())?;
+    }
     result.set_item("uncompressed_size", commit.uncompressed_size)?;
     result.set_item("ratio_percent", commit.ratio_percent)?;
     result.set_item("header_encrypted", commit.header_encrypted)?;
@@ -1439,6 +1504,21 @@ fn commit_info_dict(py: Python<'_>, commit: CommitInfo) -> PyResult<Bound<'_, Py
         details_dict.set_item("symlinks", details.symlinks)?;
         details_dict.set_item("named_pipes", details.named_pipes)?;
         details_dict.set_item("devices", details.devices)?;
+        details_dict.set_item(
+            "header_changes",
+            header_changes_dict(py, &details.header_changes)?,
+        )?;
+        let metadata = PyDict::new(py);
+        metadata.set_item("owner", details.entry_metadata.owner)?;
+        metadata.set_item("group", details.entry_metadata.group)?;
+        metadata.set_item("permissions", details.entry_metadata.permissions)?;
+        metadata.set_item(
+            "modification_times",
+            details.entry_metadata.modification_times,
+        )?;
+        metadata.set_item("creation_times", details.entry_metadata.creation_times)?;
+        metadata.set_item("access_times", details.entry_metadata.access_times)?;
+        details_dict.set_item("entry_metadata", metadata)?;
         result.set_item("details", details_dict)?;
     } else {
         result.set_item("details", py.None())?;
@@ -1446,7 +1526,35 @@ fn commit_info_dict(py: Python<'_>, commit: CommitInfo) -> PyResult<Bound<'_, Py
     Ok(result)
 }
 
-fn toc_dicts(py: Python<'_>, toc: Toc) -> PyResult<Bound<'_, PyList>> {
+fn header_changes_dict<'py>(
+    py: Python<'py>,
+    changes: &operations::HeaderChangeStats,
+) -> PyResult<Bound<'py, PyDict>> {
+    let result = PyDict::new(py);
+    result.set_item("files_added_or_updated", changes.files_added_or_updated)?;
+    result.set_item(
+        "directories_added_or_updated",
+        changes.directories_added_or_updated,
+    )?;
+    result.set_item(
+        "symlinks_added_or_updated",
+        changes.symlinks_added_or_updated,
+    )?;
+    result.set_item(
+        "named_pipes_added_or_updated",
+        changes.named_pipes_added_or_updated,
+    )?;
+    result.set_item("devices_added_or_updated", changes.devices_added_or_updated)?;
+    result.set_item("files_removed", changes.files_removed)?;
+    result.set_item("directories_removed", changes.directories_removed)?;
+    Ok(result)
+}
+
+fn toc_dicts<'py>(
+    py: Python<'py>,
+    toc: Toc,
+    details: Option<&BTreeMap<ArchivePath, operations::ArchiveEntryDetails>>,
+) -> PyResult<Bound<'py, PyList>> {
     let output = PyList::empty(py);
     for (path, entry) in toc.iter() {
         let record = PyDict::new(py);
@@ -1457,6 +1565,10 @@ fn toc_dicts(py: Python<'_>, toc: Toc) -> PyResult<Bound<'_, PyList>> {
                 record.set_item("size", file.size)?;
                 record.set_item("block_indices", file.block_indices.clone())?;
                 record.set_item("checksum", file.checksum)?;
+                if details.is_some() {
+                    record.set_item("offset_in_block", file.offset_in_block)?;
+                    record.set_item("source_commit", file.source_commit.as_ref().map(commit_id))?;
+                }
             }
             TocEntry::Directory => record.set_item("type", "directory")?,
             TocEntry::Symlink { target } => {
@@ -1475,6 +1587,23 @@ fn toc_dicts(py: Python<'_>, toc: Toc) -> PyResult<Bound<'_, PyList>> {
                 )?;
                 record.set_item("major", major)?;
                 record.set_item("minor", minor)?;
+            }
+        }
+        if let Some(details) = details {
+            if let Some(detail) = details.get(path) {
+                let entry = PyDict::new(py);
+                entry.set_item("compressed_size", detail.compressed_size)?;
+                entry.set_item("compression_ratio", detail.compression_ratio)?;
+                entry.set_item("owner", detail.owner)?;
+                entry.set_item("group", detail.group)?;
+                entry.set_item("permissions", detail.permissions)?;
+                entry.set_item("metadata_platform", &detail.metadata_platform)?;
+                entry.set_item("modified_unix_millis", detail.modified_unix_millis)?;
+                entry.set_item("created_unix_millis", detail.created_unix_millis)?;
+                entry.set_item("accessed_unix_millis", detail.accessed_unix_millis)?;
+                record.set_item("details", entry)?;
+            } else {
+                record.set_item("details", py.None())?;
             }
         }
         output.append(record)?;

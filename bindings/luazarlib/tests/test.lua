@@ -33,6 +33,10 @@ local function run()
     assert(result.block_size == 65536)
     local listing = assert(zar.list_archive { archive = archive })
     assert(#listing == 1 and listing[1].path == name)
+    local detailed = assert(zar.list_archive { archive = archive, details = true })
+    assert(type(detailed[1].details.compression_ratio) == "number")
+    local info = assert(zar.info_archive { archive = archive, include_blocks = true })
+    assert(#info[1].blocks > 0 and info[1].header_changes.files_added_or_updated == 1)
     local matches = assert(zar.grep_archive {
         archive = archive, file_filter = "*.txt", pattern = "hello",
     })
