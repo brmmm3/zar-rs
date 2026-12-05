@@ -13,7 +13,8 @@ for the operation list.
 
 The optional `controls` feature adds the `archive-controls` host interface and
 the `controlled-operations` export in a separate world, preserving the existing
-worlds. Build with `--features controls` or `--features recovery,controls`.
+worlds. Build with `--features controls` for recovery and controls, or
+`--no-default-features --features controls` for streaming and controls without recovery.
 Host callbacks are synchronous and scoped to the operation; failures are
 returned and cancellation is cooperative. See the [WIT definition](./wit/world.wit)
 and [C callback contract](../czarlib/include/czarlib.h) for event kinds,
@@ -72,24 +73,29 @@ cargo build --release --locked -p wasizarlib --target wasm32-wasip2
 ```
 
 The component is written to
-`target/wasm32-wasip2/release/wasizarlib.wasm`. This default build keeps the
-original JSON-only WIT interface. To build the streaming component instead:
+`target/wasm32-wasip2/release/wasizarlib.wasm`. The default component exports
+JSON operations, streaming, and recoverable transfer. Hosts must supply both
+`streams` and `recovery-streams` imports, even if they only use JSON operations.
+The `controls` feature remains optional.
+
+Existing JSON-only hosts can use the separate legacy component. To build it:
 
 ```sh
-cargo build --release --locked -p wasizarlib --features streaming --target wasm32-wasip2
+cargo build --release --locked -p wasizarlib --no-default-features --target wasm32-wasip2
 ```
 
-The latter command overwrites the same output path. The release archive
-contains both `wasizarlib.wasm` (JSON-only) and
-`wasizarlib-streaming.wasm`. The separate recovery world is built with:
+For streaming without recovery imports:
 
 ```sh
-cargo build --release --locked -p wasizarlib --features recovery --target wasm32-wasip2
+cargo build --release --locked -p wasizarlib --no-default-features --features streaming --target wasm32-wasip2
 ```
 
-It also overwrites that output path and is distributed as
-`wasizarlib-recovery.wasm`. The existing streaming world does not require the
-recovery imports.
+Each build overwrites the same output path. Release archives contain the default
+component as `wasizarlib.wasm` and `wasizarlib-recovery.wasm`, the JSON-only
+component as `wasizarlib-legacy.wasm`, the streaming-only component as
+`wasizarlib-streaming.wasm`, and the default plus controls as
+`wasizarlib-recovery-controls.wasm`. The default filename previously referred to
+the JSON-only component; existing hosts should switch to the legacy filename.
 
 The streaming component additionally exports typed `remove-archive-commits`,
 accepting arbitrary password bytes and returning whether retained history was
@@ -172,7 +178,7 @@ describes glob and regex syntax, commits, encryption, integrity, and memory.
 
 ## Streaming
 
-With the `streaming` feature enabled, the WIT world imports
+The default component imports
 `zar:wasizarlib/streams` and exports
 `create-from-streams`, `create-from-streams-with-entries`, and
 `extract-to-stream`. The host assigns operation-local
@@ -184,9 +190,9 @@ returned as operation errors. A zero-byte write cannot make progress and fails.
 Hosts must honor the requested bounds, keep handles valid during the call, and
 provide an independently positioned stream for each handle. They must not
 reenter the same component instance from a callback.
-Hosts must provide this import when instantiating the streaming component,
-even if they only use `execute`; the default JSON-only build does not require
-it. The Node adapter supplies the import.
+Hosts must provide this import when instantiating the default or streaming
+component, even if they only use `execute`; the JSON-only legacy build does not
+require it. The Node adapter supplies the import.
 
 Creation requires an initially empty, seekable, writable archive (not append
 mode); its input readers need not seek. It creates one new commit (`00000001`)
@@ -238,7 +244,7 @@ authenticate or encrypt data. See the [recovery contract](../../doc/streaming.md
 
 ### Recoverable transfer
 
-The `recovery` feature selects the `wasizarlib-recovery` world, which includes
+The default `recovery` feature selects the `wasizarlib-recovery` world, which includes
 the streaming world and additionally imports `recovery-streams` and exports
 `recoverable.send` and `recoverable.receive`. It uses `ZARREC01`, not the
 compressed-stream resource. Source and destination are ordinary stream
