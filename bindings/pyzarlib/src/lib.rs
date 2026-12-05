@@ -438,10 +438,35 @@ fn update_commit_details(
 }
 
 #[pyfunction]
-fn remove_archive(py: Python<'_>, archive: PathBuf, paths: Vec<PathBuf>) -> PyResult<()> {
+#[pyo3(signature = (archive, paths, *, password = None, passwords = None, aead = "aes-256-gcm", encryption_scope = "header-and-data"))]
+#[allow(clippy::too_many_arguments)]
+fn remove_archive(
+    py: Python<'_>,
+    archive: PathBuf,
+    paths: Vec<PathBuf>,
+    password: Option<Vec<u8>>,
+    passwords: Option<HashMap<String, Vec<u8>>>,
+    aead: &str,
+    encryption_scope: &str,
+) -> PyResult<()> {
     let archive = archive_string(archive)?;
-    py.detach(|| operations::remove_archive(&archive, &paths).map_err(|e| e.to_string()))
-        .map_err(runtime_error)
+    let aead = content_aead(aead)?;
+    let scope = parse_encryption_scope(encryption_scope)?;
+    let password = password.map(Zeroizing::new);
+    let passwords = password_set(password.as_ref().map(|value| value.to_vec()), passwords)?;
+    py.detach(|| {
+        operations::remove_archive_with_progress_and_encryption(
+            &archive,
+            &paths,
+            None,
+            password
+                .as_ref()
+                .map(|value| (value.as_slice(), aead, scope)),
+            &passwords,
+        )
+        .map_err(|error| error.to_string())
+    })
+    .map_err(runtime_error)
 }
 
 #[pyfunction]
@@ -629,26 +654,45 @@ fn remove_archive_commits(
     to_id,
     *,
     block_size = 8388608,
-    compression_level = 3
+    compression_level = 3,
+    password = None,
+    passwords = None,
+    new_password = None,
+    aead = "aes-256-gcm",
+    encryption_scope = "header-and-data"
 ))]
-fn join_archive(
-    py: Python<'_>,
+#[allow(clippy::too_many_arguments)]
+fn join_archive<'py>(
+    py: Python<'py>,
     archive: PathBuf,
     from_id: String,
     to_id: String,
     block_size: usize,
     compression_level: i32,
-) -> PyResult<Bound<'_, PyDict>> {
+    password: Option<Vec<u8>>,
+    passwords: Option<HashMap<String, Vec<u8>>>,
+    new_password: Option<Vec<u8>>,
+    aead: &str,
+    encryption_scope: &str,
+) -> PyResult<Bound<'py, PyDict>> {
     let archive = archive_string(archive)?;
     let options = encoding_options(block_size, compression_level)?;
+    let passwords = password_set(password, passwords)?;
+    let new_password = new_password.map(Zeroizing::new);
+    let aead = content_aead(aead)?;
+    let scope = parse_encryption_scope(encryption_scope)?;
     let warnings = WarningCollector::new();
     py.detach(|| {
-        operations::join_archive_with_encoding_progress(
+        operations::join_archive_with_encryption(
             &archive,
             &from_id,
             &to_id,
             options,
             Some(&warnings),
+            &passwords,
+            new_password
+                .as_ref()
+                .map(|value| (value.as_slice(), aead, scope)),
         )
         .map_err(|error| error.to_string())
     })
@@ -686,13 +730,86 @@ fn encrypt_archive_commits(
     passwords: Option<HashMap<String, Vec<u8>>>,
     strict: bool,
 ) -> PyResult<()> {
+    transform_encrypt_commits(
+        py,
+        archive,
+        from_id,
+        to_id,
+        new_password,
+        output,
+        aead,
+        encryption_scope,
+        password,
+        passwords,
+        strict,
+        false,
+    )
+}
+
+#[pyfunction]
+#[pyo3(signature = (
+    archive, from_id, to_id, new_password, *,
+    output = None, aead = "aes-256-gcm", encryption_scope = "header-and-data",
+    password = None, passwords = None, strict = false
+))]
+#[allow(clippy::too_many_arguments)]
+fn change_encryption_for_commits(
+    py: Python<'_>,
+    archive: PathBuf,
+    from_id: String,
+    to_id: String,
+    new_password: Vec<u8>,
+    output: Option<PathBuf>,
+    aead: &str,
+    encryption_scope: &str,
+    password: Option<Vec<u8>>,
+    passwords: Option<HashMap<String, Vec<u8>>>,
+    strict: bool,
+) -> PyResult<()> {
+    transform_encrypt_commits(
+        py,
+        archive,
+        from_id,
+        to_id,
+        new_password,
+        output,
+        aead,
+        encryption_scope,
+        password,
+        passwords,
+        strict,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn transform_encrypt_commits(
+    py: Python<'_>,
+    archive: PathBuf,
+    from_id: String,
+    to_id: String,
+    new_password: Vec<u8>,
+    output: Option<PathBuf>,
+    aead: &str,
+    encryption_scope: &str,
+    password: Option<Vec<u8>>,
+    passwords: Option<HashMap<String, Vec<u8>>>,
+    strict: bool,
+    reencrypt: bool,
+) -> PyResult<()> {
     let archive = archive_string(archive)?;
     let output = output.map(archive_string).transpose()?;
     let aead = content_aead(aead)?;
     let scope = parse_encryption_scope(encryption_scope)?;
     let passwords = password_set(password, passwords)?;
+    let new_password = Zeroizing::new(new_password);
     py.detach(move || {
-        operations::encrypt_archive_commits(
+        let operation = if reencrypt {
+            operations::change_encryption_for_commits
+        } else {
+            operations::encrypt_archive_commits
+        };
+        operation(
             &archive,
             operations::CommitRangeOptions {
                 from_id: &from_id,
@@ -1389,6 +1506,7 @@ fn _pyzarlib(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(undo_archive, module)?)?;
     module.add_function(wrap_pyfunction!(remove_archive_commits, module)?)?;
     module.add_function(wrap_pyfunction!(join_archive, module)?)?;
+    module.add_function(wrap_pyfunction!(change_encryption_for_commits, module)?)?;
     module.add_function(wrap_pyfunction!(encrypt_archive_commits, module)?)?;
     module.add_function(wrap_pyfunction!(decrypt_archive_commits, module)?)?;
     module.add_function(wrap_pyfunction!(check_archive, module)?)?;

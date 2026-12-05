@@ -81,7 +81,7 @@ local operations = {
     "remove_overlay_entries", "list_archive_with_overlay",
     "read_custom_metadata_with_overlay", "update_overlay_custom_metadata",
     "update_custom_metadata", "update_commit_details", "join_archive", "undo_archive",
-    "encrypt_archive_commits", "decrypt_archive_commits", "check_archive",
+    "encrypt_archive_commits", "change_encryption_for_commits", "decrypt_archive_commits", "check_archive",
     "info_archive", "cross_commit_references", "list_archive", "diff_archive", "grep_archive",
     "extract_archive", "extract_archive_to_memory",
 }

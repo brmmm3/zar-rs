@@ -292,13 +292,36 @@ pub fn remove_archive_with_progress(
     paths: &[PathBuf],
     progress: Option<&dyn Progress>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    remove_archive_with_progress_and_encryption(
+        archive,
+        paths,
+        progress,
+        None,
+        &PasswordSet::default(),
+    )
+}
+
+/// Removes filesystem-style input paths with passwords and optional output encryption.
+pub fn remove_archive_with_progress_and_encryption(
+    archive: &str,
+    paths: &[PathBuf],
+    progress: Option<&dyn Progress>,
+    encryption: Option<(&[u8], ContentAead, EncryptionScope)>,
+    passwords: &PasswordSet,
+) -> Result<(), Box<dyn std::error::Error>> {
     let cwd = std::env::current_dir()?;
     let mut archive_paths = Vec::with_capacity(paths.len());
     for input in paths {
         let archive_name = archive_prefix(input, &cwd)?;
         archive_paths.push(ArchivePath::new(archive_name)?);
     }
-    remove_archive_entries_with_progress(archive, &archive_paths, progress)
+    remove_archive_entries_with_progress_and_encryption(
+        archive,
+        &archive_paths,
+        progress,
+        encryption,
+        passwords,
+    )
 }
 
 pub fn remove_archive_entries_with_progress(

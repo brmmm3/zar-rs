@@ -348,8 +348,20 @@ fn update_commit_details(request: &Value) -> Result<Value, String> {
 }
 
 fn remove(request: &Value) -> Result<Value, String> {
-    operations::remove_archive(required_string(request, "archive")?, &paths(request)?)
-        .map_err(|error| error.to_string())?;
+    optional_string(request, "aead")?;
+    optional_string(request, "encryption_scope")?;
+    let aead = content_aead(request)?;
+    let scope = encryption_scope(request)?;
+    let password = optional_string(request, "password")?;
+    let passwords = passwords(request)?;
+    operations::remove_archive_with_progress_and_encryption(
+        required_string(request, "archive")?,
+        &paths(request)?,
+        None,
+        password.map(|value| (value.as_bytes(), aead, scope)),
+        &passwords,
+    )
+    .map_err(|error| error.to_string())?;
     Ok(Value::Null)
 }
 
@@ -533,12 +545,20 @@ fn update_custom_metadata(request: &Value, overlay: bool) -> Result<Value, Strin
 
 fn join(request: &Value) -> Result<Value, String> {
     let warnings = WarningCollector::new();
-    operations::join_archive_with_encoding_progress(
+    optional_string(request, "aead")?;
+    optional_string(request, "encryption_scope")?;
+    let algorithm = content_aead(request)?;
+    let scope = encryption_scope(request)?;
+    let new_password = optional_string(request, "new_password")?;
+    let passwords = passwords(request)?;
+    operations::join_archive_with_encryption(
         required_string(request, "archive")?,
         required_string(request, "from_id")?,
         required_string(request, "to_id")?,
         encoding_options(request)?,
         Some(&warnings),
+        &passwords,
+        new_password.map(|value| (value.as_bytes(), algorithm, scope)),
     )
     .map_err(|error| error.to_string())?;
     Ok(json!({ "warnings": warnings.take() }))
@@ -566,7 +586,7 @@ fn remove_archive_commits(request: &Value) -> Result<Value, String> {
     Ok(json!({ "replay_validated": result.replay_validated }))
 }
 
-fn encrypt_commits(request: &Value) -> Result<Value, String> {
+fn encrypt_commits(request: &Value, reencrypt: bool) -> Result<Value, String> {
     let archive = required_string(request, "archive")?;
     let from_id = required_string(request, "from_id")?;
     let to_id = required_string(request, "to_id")?;
@@ -575,20 +595,19 @@ fn encrypt_commits(request: &Value) -> Result<Value, String> {
     let algorithm = content_aead(request)?;
     let scope = encryption_scope(request)?;
     let passwords = passwords(request)?;
-    operations::encrypt_archive_commits(
-        archive,
-        operations::CommitRangeOptions {
-            from_id,
-            to_id,
-            output,
-            passwords: &passwords,
-            strict: bool_option(request, "strict", false)?,
-        },
-        new_password,
-        algorithm,
-        scope,
-    )
-    .map_err(|error| error.to_string())?;
+    let range = operations::CommitRangeOptions {
+        from_id,
+        to_id,
+        output,
+        passwords: &passwords,
+        strict: bool_option(request, "strict", false)?,
+    };
+    let operation = if reencrypt {
+        operations::change_encryption_for_commits
+    } else {
+        operations::encrypt_archive_commits
+    };
+    operation(archive, range, new_password, algorithm, scope).map_err(|error| error.to_string())?;
     Ok(Value::Null)
 }
 
@@ -1009,7 +1028,8 @@ fn execute(operation: &str, request: &Value) -> Result<Value, String> {
         "join_archive" => join(request),
         "undo_archive" => undo(request),
         "remove_archive_commits" => remove_archive_commits(request),
-        "encrypt_archive_commits" => encrypt_commits(request),
+        "encrypt_archive_commits" => encrypt_commits(request, false),
+        "change_encryption_for_commits" => encrypt_commits(request, true),
         "decrypt_archive_commits" => decrypt_commits(request),
         "check_archive" => check(request),
         "info_archive" => info(request),
@@ -1372,6 +1392,146 @@ mod tests {
     use super::execute_json;
     use serde_json::{Value, json};
     use std::io::Write;
+
+    #[test]
+    fn encrypted_remove_and_join_json() {
+        let directory = tempfile::tempdir().unwrap();
+        let first = directory.path().join("first");
+        let second = directory.path().join("second");
+        let archive = directory.path().join("archive.zar");
+        let history_only = directory.path().join("history-only.zar");
+        std::fs::write(&first, b"first").unwrap();
+        std::fs::write(&second, b"second").unwrap();
+        let run = |operation: &str, request: Value| {
+            execute_json(operation, &request.to_string()).unwrap()
+        };
+        run(
+            "create_archive",
+            json!({"archive": archive, "paths": [first], "password": "old"}),
+        );
+        run(
+            "add_archive",
+            json!({"archive": archive, "paths": [second], "password": "old"}),
+        );
+        let before = std::fs::read(&archive).unwrap();
+        assert!(
+            execute_json(
+                "remove_archive",
+                &json!({"archive": archive, "paths": ["first"], "password": "wrong"}).to_string()
+            )
+            .is_err()
+        );
+        assert_eq!(std::fs::read(&archive).unwrap(), before);
+        assert!(execute_json(
+            "join_archive",
+            &json!({"archive": archive, "from_id": "00000001", "to_id": "00000002", "new_password": "joined", "passwords": {"00000001": "old"}}).to_string()
+        ).is_err());
+        assert_eq!(std::fs::read(&archive).unwrap(), before);
+        std::fs::copy(&archive, &history_only).unwrap();
+        run(
+            "remove_archive",
+            json!({"archive": history_only, "paths": ["first"], "passwords": {"00000001": "old", "00000002": "old"}}),
+        );
+        let info: Value =
+            serde_json::from_str(&run("info_archive", json!({"archive": history_only}))).unwrap();
+        assert_eq!(info[2]["header_encrypted"], false);
+        run(
+            "join_archive",
+            json!({"archive": history_only, "from_id": "00000001", "to_id": "00000003", "password": "old"}),
+        );
+        let plaintext: Value = serde_json::from_str(&run(
+            "extract_archive_to_memory",
+            json!({"archive": history_only}),
+        ))
+        .unwrap();
+        assert_eq!(plaintext["second"], json!([115, 101, 99, 111, 110, 100]));
+        run(
+            "remove_archive",
+            json!({"archive": archive, "paths": ["first"], "password": "new", "passwords": {"00000001": "old", "00000002": "old"}, "aead": "chacha20-poly1305"}),
+        );
+        let listed: Value = serde_json::from_str(&run("list_archive", json!({"archive": archive, "passwords": {"00000001": "old", "00000002": "old", "00000003": "new"}}))).unwrap();
+        assert_eq!(listed[0]["path"], "second");
+        assert_eq!(listed.as_array().unwrap().len(), 1);
+        run(
+            "join_archive",
+            json!({"archive": archive, "from_id": "00000001", "to_id": "00000003", "passwords": {"00000001": "old", "00000002": "old", "00000003": "new"}, "new_password": "joined", "encryption_scope": "header-and-data"}),
+        );
+        let extracted: Value = serde_json::from_str(&run(
+            "extract_archive_to_memory",
+            json!({"archive": archive, "password": "joined"}),
+        ))
+        .unwrap();
+        assert_eq!(extracted["second"], json!([115, 101, 99, 111, 110, 100]));
+        assert!(
+            execute_json(
+                "list_archive",
+                &json!({"archive": archive, "password": "old"}).to_string()
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn change_encryption_json_only_changes_encrypted_commits() {
+        let directory = tempfile::tempdir().unwrap();
+        let first = directory.path().join("first");
+        let second = directory.path().join("second");
+        let archive = directory.path().join("archive.zar");
+        let output = directory.path().join("output.zar");
+        std::fs::write(&first, b"first").unwrap();
+        std::fs::write(&second, b"second").unwrap();
+        let run = |operation: &str, request: Value| {
+            execute_json(operation, &request.to_string()).unwrap()
+        };
+        run(
+            "create_archive",
+            json!({"archive": archive, "paths": [first]}),
+        );
+        run(
+            "add_archive",
+            json!({"archive": archive, "paths": [second], "password": "old"}),
+        );
+        let original = std::fs::read(&archive).unwrap();
+        assert!(execute_json("change_encryption_for_commits", &json!({"archive": archive, "from_id": "00000001", "to_id": "00000002", "new_password": "new", "strict": true}).to_string()).is_err());
+        assert_eq!(std::fs::read(&archive).unwrap(), original);
+        let skipped = directory.path().join("skipped.zar");
+        run(
+            "change_encryption_for_commits",
+            json!({"archive": archive, "from_id": "00000001", "to_id": "00000002", "new_password": "new", "output": skipped}),
+        );
+        let data: Value = serde_json::from_str(&run(
+            "extract_archive_to_memory",
+            json!({"archive": skipped, "password": "old"}),
+        ))
+        .unwrap();
+        assert_eq!(data["second"], json!([115, 101, 99, 111, 110, 100]));
+        run(
+            "change_encryption_for_commits",
+            json!({"archive": archive, "from_id": "00000001", "to_id": "00000002", "new_password": "new", "password": "old", "output": output, "strict": true}),
+        );
+        assert_eq!(std::fs::read(&archive).unwrap(), original);
+        let info: Value = serde_json::from_str(&run(
+            "info_archive",
+            json!({"archive": output, "password": "new"}),
+        ))
+        .unwrap();
+        assert_eq!(info[0]["header_encrypted"], false);
+        assert_eq!(info[1]["header_encrypted"], true);
+        let data: Value = serde_json::from_str(&run(
+            "extract_archive_to_memory",
+            json!({"archive": output, "password": "new"}),
+        ))
+        .unwrap();
+        assert_eq!(data["first"], json!([102, 105, 114, 115, 116]));
+        assert_eq!(data["second"], json!([115, 101, 99, 111, 110, 100]));
+        assert!(
+            execute_json(
+                "list_archive",
+                &json!({"archive": output, "password": "old"}).to_string()
+            )
+            .is_err()
+        );
+    }
 
     #[test]
     fn overlay_operations_preserve_base_and_combine_history() {

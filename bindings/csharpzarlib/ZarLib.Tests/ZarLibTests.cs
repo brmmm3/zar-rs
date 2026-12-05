@@ -61,6 +61,18 @@ public sealed partial class ZarLibTests : IDisposable
     }
 
     [Fact]
+    public void ChangesEncryptionOfEncryptedCommits()
+    {
+        Write("first", "first");
+        ZarLibrary.CreateArchive(new { archive = "source.zar", paths = new[] { "first" }, password = "old" });
+        ZarLibrary.ChangeEncryptionForCommits(new {
+            archive = "source.zar", from_id = "00000001", to_id = "00000001",
+            password = "old", new_password = "new", strict = true
+        });
+        AssertFile(ZarLibrary.ExtractArchiveToMemory(new { archive = "source.zar", password = "new" }), "first", "first");
+    }
+
+    [Fact]
     public void OverlayWorkflowUsesBaseState()
     {
         Write("first", "first");

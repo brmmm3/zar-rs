@@ -26,6 +26,22 @@ final class ZarLibraryTest {
     }
 
     @Test
+    void changeEncryptionForCommits() throws Exception {
+        Path directory = Files.createTempDirectory("ffm-encryption-");
+        try {
+            Path file = directory.resolve("first"), archive = directory.resolve("archive.zar");
+            Files.writeString(file, "first");
+            String location = "\"archive\":" + quote(archive.toString());
+            ZarLibrary.createArchive("{" + location + ",\"paths\":[" + quote(file.toString()) + "],\"password\":\"old\"}");
+            ZarLibrary.changeEncryptionForCommits("{" + location + ",\"from_id\":\"00000001\",\"to_id\":\"00000001\",\"password\":\"old\",\"new_password\":\"new\",\"strict\":true}");
+            assertTrue(ZarLibrary.listArchive("{" + location + ",\"password\":\"new\"}").contains("\"path\":\"first\""));
+            assertThrows(ZarException.class, () -> ZarLibrary.listArchive("{" + location + ",\"password\":\"old\"}"));
+        } finally {
+            deleteTree(directory);
+        }
+    }
+
+    @Test
     void overlayWorkflow() throws Exception {
         Path directory = Files.createTempDirectory("ffm-overlay-");
         try {

@@ -6,7 +6,8 @@ Model component targeting WASI Preview 2. Its WIT interface exports an
 a JSON response or an error. The operation names and request/response schemas
 match [`czarlib`](../czarlib/README.md), so all archive operations are available
 without introducing a second API implementation, including the
-`encrypt_archive_commits` and `decrypt_archive_commits` range operations. As
+`encrypt_archive_commits`, `change_encryption_for_commits`, and
+`decrypt_archive_commits` range operations. As
 with the other bindings, `create_archive` and `add_archive` requests may include
 `.zip`, `.7z`, `.tar`, `.tar.gz`, or `.tgz` paths; source entry paths are
 imported into the resulting ZAR. Encrypted ZIP/7z sources and ZIP/7z links are

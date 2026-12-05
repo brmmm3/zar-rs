@@ -229,7 +229,7 @@ The output shapes follow the corresponding Python API:
 |---|---|---|
 | `create_archive` | `archive`, `paths` | `commit_name`, `commit_description`, `block_size`, `compression_level`, `strict`, `overwrite`, `save_metadata`, `save_modification_time`, `save_creation_time`, `save_access_time`, `include_special_files`, `verbose`, `password`, `aead`, `encryption_scope`, `include_files`, `exclude_files`, `include_folders`, `exclude_folders` |
 | `add_archive` | `archive`, `paths` | `commit_name`, `commit_description`, same encoding, scan, and filter fields as create; `password`, `passwords`, `aead`, `encryption_scope` |
-| `remove_archive` | `archive`, `paths` | — |
+| `remove_archive` | `archive`, `paths` | `password`, `passwords`, `aead`, `encryption_scope` |
 | `rename_archive_entries` | `archive`, `renames` | `base`, `password`, `passwords`, `aead`, `encryption_scope` |
 | `create_overlay_archive` | `base`, `overlay` | — |
 | `save_overlay_archive` | `base`, `overlay`, `destination` | `block_size`, `compression_level`, `password`, `passwords`, `aead`, `encryption_scope` |
@@ -239,9 +239,10 @@ The output shapes follow the corresponding Python API:
 | `read_custom_metadata_with_overlay` | `base`, `overlay` | — |
 | `update_overlay_custom_metadata` | `base`, `overlay` | `set`, `remove` |
 | `combine_archives` | `base`, `overlay`, `destination` | — |
-| `join_archive` | `archive`, `from_id`, `to_id` | `block_size`, `compression_level` |
+| `join_archive` | `archive`, `from_id`, `to_id` | `block_size`, `compression_level`, `password`, `passwords`, `new_password`, `aead`, `encryption_scope` |
 | `undo_archive` | `archive`, `commits` | — |
 | `encrypt_archive_commits` | `archive`, `from_id`, `to_id`, `new_password` | `output`, `aead`, `encryption_scope`, `password`, `passwords`, `strict` |
+| `change_encryption_for_commits` | `archive`, `from_id`, `to_id`, `new_password` | `output`, `aead`, `encryption_scope`, `password`, `passwords`, `strict` |
 | `decrypt_archive_commits` | `archive`, `from_id`, `to_id` | `output`, `password`, `passwords`, `strict` |
 | `check_archive` | `archive` | `recover`, `password`, `passwords` |
 | `info_archive` | `archive` | `verbose`, `password`, `passwords` |
@@ -387,7 +388,8 @@ so the result is complete. `info_archive` includes a
 `cross_commit_reference_count` for each commit; it is `null` when that header
 is locked. The C++, Go, C#, Java, and WASI bindings share these JSON shapes.
 
-`encrypt_archive_commits` and `decrypt_archive_commits` transform the inclusive
+`encrypt_archive_commits`, `change_encryption_for_commits`, and
+`decrypt_archive_commits` transform the inclusive
 `from_id`–`to_id` range in physical commit order. Encryption uses
 `new_password` for the transformed commits; `password` and `passwords` supply
 the current passwords for commits that are already encrypted. Decryption uses
@@ -395,7 +397,9 @@ those same current-password fields. Both operations work in place by default.
 Set `output` to write the result to another path; it must not identify the
 input archive. If an encrypted commit in the selected range has no current
 password, `strict: true` fails the operation, while the default `false` leaves
-that commit unchanged. Wrong passwords fail in either mode. Rewriting is
+that commit unchanged. Wrong passwords fail in either mode.
+`change_encryption_for_commits` leaves unencrypted commits unchanged, unlike
+`encrypt_archive_commits`. Rewriting is
 staged and validated before the destination is replaced.
 
 ```json
@@ -450,8 +454,16 @@ hardcode it in the request, and avoid logging the JSON request because it
 contains the plaintext password. Fresh key and nonce material is generated
 internally and the password-derived wrapping key uses Argon2id. `add_archive`
 can append a new encrypted commit when supplied credentials for any encrypted
-history it validates. `remove_archive` and `join_archive` still reject
-encrypted archives because encrypted stateful TOCs are not rewritten.
+history it validates. `remove_archive` accepts `password` as both the default
+history password and the new removal commit's encryption password; `passwords`
+supplies per-commit history passwords. `aead` and `encryption_scope` select
+its encryption. `join_archive` uses `password` and `passwords` for history;
+`new_password` optionally encrypts the joined output with `aead` and
+`encryption_scope`. Locked commits without a supplied password are retained
+unchanged by join; inspect its warnings. Without an output password, removal
+appends an unencrypted header and joining produces an unencrypted commit, even
+when the history was encrypted. Supplying `new_password` to join requires all
+selected commits to be readable.
 
 `extract_archive_to_memory` returns a JSON object mapping archive paths to
 arrays of byte values, since JSON has no byte-string type. Its optional

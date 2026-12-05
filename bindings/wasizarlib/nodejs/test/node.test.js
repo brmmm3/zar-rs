@@ -230,7 +230,7 @@ test("WASI exposes commit encryption and decryption operations", async () => {
     const output = "/data/transformed.zar";
     await writeFile(first, "first");
     await writeFile(second, "second");
-    const { execute } = await createWasizarlib({
+    const { execute, changeEncryptionForCommits } = await createWasizarlib({
       preopens: { "/data": directory },
     });
 
@@ -252,19 +252,53 @@ test("WASI exposes commit encryption and decryption operations", async () => {
     assert.equal(encryptedInfo[1].header_encrypted, true);
     assert.equal(encryptedInfo[1].data_encrypted, true);
 
+    changeEncryptionForCommits({
+      archive: output, from_id: "00000001", to_id: "00000002",
+      password: "current password", new_password: "new password", strict: true,
+    });
+    const changedInfo = JSON.parse(execute("info_archive", JSON.stringify({ archive: output })));
+    assert.equal(changedInfo[0].header_encrypted, false);
+    assert.equal(changedInfo[1].header_encrypted, true);
+
     execute(
       "decrypt_archive_commits",
       JSON.stringify({
         archive: output,
         from_id: "00000002",
         to_id: "00000002",
-        password: "current password",
+        password: "new password",
         strict: true,
       }),
     );
     const decryptedInfo = JSON.parse(execute("info_archive", JSON.stringify({ archive: output })));
     assert.equal(decryptedInfo[1].header_encrypted, false);
     assert.equal(decryptedInfo[1].data_encrypted, false);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("WASI removes and joins encrypted entries", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "wasizarlib-encrypted-mutation-"));
+  try {
+    await writeFile(path.join(directory, "first"), "first");
+    await writeFile(path.join(directory, "second"), "second");
+    const { execute } = await createWasizarlib({ preopens: { "/data": directory } });
+    const archive = "/data/source.zar";
+    execute("create_archive", JSON.stringify({ archive, paths: ["/data/first"], password: "old" }));
+    execute("add_archive", JSON.stringify({ archive, paths: ["/data/second"], password: "old" }));
+    execute("remove_archive", JSON.stringify({
+      archive, paths: ["data/first"], password: "new",
+      passwords: { "00000001": "old", "00000002": "old" },
+    }));
+    execute("join_archive", JSON.stringify({
+      archive, from_id: "00000001", to_id: "00000003",
+      passwords: { "00000001": "old", "00000002": "old", "00000003": "new" },
+      new_password: "joined",
+    }));
+    const files = JSON.parse(execute("extract_archive_to_memory", JSON.stringify({ archive, password: "joined" })));
+    assert.equal(Buffer.from(files["data/second"]).toString(), "second");
+    assert.equal(files["data/first"], undefined);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

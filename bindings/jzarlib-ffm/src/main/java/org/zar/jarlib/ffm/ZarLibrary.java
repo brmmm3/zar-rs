@@ -518,6 +518,10 @@ public final class ZarLibrary {
         return executeJson("encrypt_archive_commits", requestJson);
     }
 
+    public static String changeEncryptionForCommits(String requestJson) throws ZarException {
+        return executeJson("change_encryption_for_commits", requestJson);
+    }
+
     public static String decryptArchiveCommits(String requestJson) throws ZarException {
         return executeJson("decrypt_archive_commits", requestJson);
     }

@@ -459,8 +459,15 @@ implementation creates fresh key/nonce material and uses Argon2id for
 password-based key wrapping. Don't attempt to reuse nonces or store the
 password in the archive. `add_archive` can append a new encrypted commit;
 provide credentials for encrypted earlier commits when those commits need
-validation. `remove_archive` and `join_archive` still reject encrypted archives
-because encrypted stateful rewriting is not implemented.
+validation. `remove_archive` accepts `password` to unlock history and encrypt
+the new removal commit, `passwords` for per-commit credentials, and `aead` /
+`encryption_scope` for its encryption. `join_archive` accepts `password` and
+`passwords` for history and an optional `new_password`, `aead`, and
+`encryption_scope` for the joined output. Join retains locked commits whose
+passwords are unavailable; inspect the returned warnings. Without an output
+password, removal appends an unencrypted header and joining produces an
+unencrypted commit even when the history was encrypted. An encrypted join
+requires every selected commit to be readable.
 
 Existing commits can be transformed over an inclusive commit-ID range. The
 encryption function uses `new_password` for the resulting commits and accepts
@@ -468,7 +475,8 @@ encryption function uses `new_password` for the resulting commits and accepts
 commits. Decryption uses the current-password fields. Both support an optional
 `output` path (otherwise the input is replaced atomically), AEAD/scope options
 for encryption, and `strict`; when false, commits that lack a current password
-are left unchanged.
+are left unchanged. `change_encryption_for_commits` has the same arguments as
+`encrypt_archive_commits` but leaves unencrypted commits untouched.
 
 ```python
 pyzarlib.encrypt_archive_commits(
@@ -649,20 +657,24 @@ staging-time filesystem timestamps, and extraction does not restore them.
   `block_size=8388608, compression_level=3, include_files=None,`
   `exclude_files=None, include_folders=None, exclude_folders=None)`
   appends a commit and returns warnings.
-- `remove_archive(archive, paths)` appends tombstones.
+- `remove_archive(archive, paths, *, password=None, passwords=None,
+  aead="aes-256-gcm", encryption_scope="header-and-data")` appends tombstones.
 - `rename_archive_entries(archive, renames, *, base=None, password=None,
   passwords=None, aead="aes-256-gcm", encryption_scope="header-and-data")`
   renames or moves entries in one commit.
 - `create_overlay_archive(base, overlay)` creates an empty overlay.
 - `save_overlay_archive(base, overlay, destination, ...)` saves and compacts an overlay.
 - `join_archive(archive, from_id, to_id, *, block_size=8388608,
-  compression_level=3)` compacts a contiguous commit range and returns
+  compression_level=3, password=None, passwords=None, new_password=None,
+  aead="aes-256-gcm", encryption_scope="header-and-data")` compacts a contiguous commit range and returns
   warnings.
 - `encrypt_archive_commits(archive, from_id, to_id, new_password, *,
   output=None, aead="aes-256-gcm", encryption_scope="header-and-data",
   password=None, passwords=None, strict=False)` encrypts or re-encrypts an
   inclusive range. `password` and `passwords` unlock selected commits before
   re-encryption.
+- `change_encryption_for_commits(...)` re-encrypts only already-encrypted
+  commits, using the same parameters as `encrypt_archive_commits`.
 - `decrypt_archive_commits(archive, from_id, to_id, *, output=None,
   password=None, passwords=None, strict=False)` decrypts an inclusive range.
 - `check_archive(archive, *, recover=False, password=None)` validates the

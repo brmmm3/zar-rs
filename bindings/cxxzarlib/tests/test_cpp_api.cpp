@@ -83,6 +83,19 @@ void create_fixture() {
     write_file("input/empty.txt", "");
 }
 
+void test_encrypted_operations() {
+    write_file("encrypted-first", "first");
+    write_file("encrypted-second", "second");
+    invoke("create_archive", R"({"archive":"encrypted-ops.zar","paths":["encrypted-first"],"password":"old"})");
+    invoke("add_archive", R"({"archive":"encrypted-ops.zar","paths":["encrypted-second"],"password":"old"})");
+    invoke("remove_archive", R"({"archive":"encrypted-ops.zar","paths":["encrypted-first"],"password":"old"})");
+    invoke("join_archive", R"({"archive":"encrypted-ops.zar","from_id":"00000001","to_id":"00000003","password":"old","new_password":"joined"})");
+    invoke("change_encryption_for_commits", R"({"archive":"encrypted-ops.zar","from_id":"00000004","to_id":"00000004","password":"joined","new_password":"new","strict":true})");
+    auto listing = invoke("list_archive", R"({"archive":"encrypted-ops.zar","password":"new"})");
+    require(listing.find("encrypted-second") != std::string::npos, "encrypted file missing");
+    require(listing.find("encrypted-first") == std::string::npos, "removed file remains");
+}
+
 void test_overlay_workflow() {
     write_file("overlay-first.txt", "first");
     write_file("overlay-second.txt", "second");
@@ -627,6 +640,13 @@ int main(int argc, char **argv) {
             std::cout << "cxxzarlib rename test passed\n";
             return 0;
         }
+        if (argc == 2 && std::string(argv[1]) == "--encrypted-operations-only") {
+            test_encrypted_operations();
+            fs::current_path(original);
+            fs::remove_all(temporary);
+            std::cout << "cxxzarlib encrypted operations test passed\n";
+            return 0;
+        }
         if (argc == 2 && std::string(argv[1]) == "--overlay-only") {
             test_overlay_workflow();
             fs::current_path(original);
@@ -636,6 +656,7 @@ int main(int argc, char **argv) {
         }
         create_fixture();
         test_request_validation();
+        test_encrypted_operations();
         test_overlay_workflow();
         test_create_list_check_info_extract();
         test_custom_metadata();

@@ -15,6 +15,7 @@ and Go functions for every C-wrapper operation:
 - `UndoArchive`
 - `RemoveArchiveCommits`
 - `EncryptArchiveCommits`
+- `ChangeEncryptionForCommits`
 - `DecryptArchiveCommits`
 - `CheckArchive`
 - `InfoArchive`

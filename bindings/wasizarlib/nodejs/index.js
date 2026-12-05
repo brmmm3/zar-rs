@@ -299,6 +299,10 @@ export async function createWasizarlib({ preopens = {} } = {}) {
       if (handles) throw new Error("component operations cannot be reentered");
       return JSON.parse(operations.execute("update_commit_details", JSON.stringify(request)));
     },
+    changeEncryptionForCommits(request) {
+      if (handles) throw new Error("component operations cannot be reentered");
+      return JSON.parse(operations.execute("change_encryption_for_commits", JSON.stringify(request)));
+    },
     removeArchiveCommits(archive, commits, { output, password, passwords } = {}) {
       if (handles) throw new Error("component operations cannot be reentered");
       const [defaultPassword, entries] = passwordOptions(password, passwords);
