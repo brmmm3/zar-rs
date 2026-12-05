@@ -29,6 +29,7 @@ FIXED_FILES = (
     "bindings/csharpzarlib/ZarLib/ZarLib.csproj",
     "bindings/wasizarlib/nodejs/package.json",
     "bindings/wasizarlib/nodejs/package-lock.json",
+    "bindings/wasizarlib/README.md",
     "packaging/windows/zar-rs.iss",
     "README.md",
     "packaging/README.md",
@@ -215,6 +216,13 @@ def plan_updates(root: Path, version: str) -> dict[Path, str]:
             data["packages"][""]["version"] = version
         updated[path] = json_text(original[path], data)
 
+    path = root / "bindings/wasizarlib/README.md"
+    updated[path] = replace_field(
+        original[path],
+        rf"(npm install \./zar-rs-wasizarlib-node-){VERSION_PATTERN}(\.tgz)",
+        version,
+    )
+
     for name, nuspec in (("zar-rs", "zarg.nuspec"), ("zar-rs-v3", "zarc.nuspec")):
         path = root / f"packaging/windows/scoop/{name}.json"
         data = json.loads(original[path])
@@ -285,6 +293,11 @@ def plan_updates(root: Path, version: str) -> dict[Path, str]:
         version,
         expected=4,
     )
+    updated[path] = replace_field(
+        updated[path],
+        rf"(winget\\Brmmm3\.ZarRs\\){VERSION_PATTERN}(\r?$)",
+        version,
+    )
     path = root / "deploy-nuget.sh"
     updated[path] = replace_field(
         original[path], rf"(-p:PackageVersion=){VERSION_PATTERN}([ \t\r\n])", version
@@ -329,7 +342,7 @@ def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
         if not updates and winget_target_directory == winget_directory:
             print(f"All package versions already match {args.version}.")
         print(
-            "Warning: download checksums are unchanged. Replace Scoop and Chocolatey "
+            "Warning: download checksums are unchanged. Replace Scoop, Chocolatey and winget "
             "checksums with hashes of the new release artifacts before publishing. "
             "Run scripts/update_checksums.py to refresh those checksums and the tagged "
             "Arch source revision before publishing or building.",
