@@ -125,9 +125,17 @@ class PackagingDispatchTests(unittest.TestCase):
             builder.write_text(
                 "#!/bin/sh\n"
                 "expected=--state-dir=$DIST_DIR/work/flatpak/state\n"
-                "for arg do [ \"$arg\" = \"$expected\" ] && exit 0; done\n"
-                "echo 'state directory is not in the build staging directory' >&2\n"
-                "exit 1\n",
+                "epoch=--override-source-date-epoch=$SOURCE_DATE_EPOCH\n"
+                "found_state=0\nfound_epoch=0\n"
+                "for arg do\n"
+                "  [ \"$arg\" = \"$expected\" ] && found_state=1\n"
+                "  [ \"$arg\" = \"$epoch\" ] && found_epoch=1\n"
+                "  case \"$arg\" in *flatpak-manifest*) grep -Fxq \"    SOURCE_DATE_EPOCH: $SOURCE_DATE_EPOCH\" \"$arg\" || exit 2 ;; esac\n"
+                "done\n"
+                "[ \"$found_state\" = 1 ] && [ \"$found_epoch\" = 1 ] || {\n"
+                "  echo 'Flatpak build is missing state directory or source epoch' >&2\n"
+                "  exit 1\n"
+                "}\n",
                 encoding="utf-8",
             )
             flatpak = tools / "flatpak"
@@ -137,6 +145,7 @@ class PackagingDispatchTests(unittest.TestCase):
             env = os.environ | {
                 "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
                 "DIST_DIR": str(root / "dist"),
+                "SOURCE_DATE_EPOCH": "1700000000",
             }
             subprocess.run(
                 ["bash", str(run_packaging.ROOT / "packaging/linux/build-packages.sh"), "flatpak"],
@@ -145,6 +154,10 @@ class PackagingDispatchTests(unittest.TestCase):
                 check=True,
                 capture_output=True,
                 text=True,
+            )
+            self.assertEqual(
+                list((run_packaging.ROOT / "packaging/linux").glob(".flatpak-manifest.*")),
+                [],
             )
 
     def test_compiler_environment_matches_baseline_and_v3(self):
@@ -157,6 +170,49 @@ class PackagingDispatchTests(unittest.TestCase):
                 self.assertEqual(env["RUSTFLAGS"], f"-C target-cpu={cpu}")
                 self.assertEqual(env["CFLAGS"], f"-march={cpu}")
                 self.assertEqual(env["CXXFLAGS"], f"-march={cpu}")
+
+    def test_packaging_environment_uses_commit_epoch_and_validates_override(self):
+        with mock.patch.object(
+            run_packaging.subprocess,
+            "run",
+            return_value=mock.Mock(stdout="1700000000\n"),
+        ) as git:
+            env = run_packaging.packaging_environment({"PATH": "/tools"})
+        self.assertEqual(env["SOURCE_DATE_EPOCH"], "1700000000")
+        git.assert_called_once_with(
+            ["git", "-C", str(run_packaging.ROOT), "log", "-1", "--format=%ct", "HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
+        with mock.patch.object(run_packaging.subprocess, "run") as git:
+            env = run_packaging.packaging_environment(
+                {"PATH": "/tools", "SOURCE_DATE_EPOCH": " 123456789 "}
+            )
+        self.assertEqual(env["SOURCE_DATE_EPOCH"], "123456789")
+        git.assert_not_called()
+        with self.assertRaisesRegex(
+            run_packaging.PackagingFailure, "SOURCE_DATE_EPOCH"
+        ):
+            run_packaging.packaging_environment(
+                {"PATH": "/tools", "SOURCE_DATE_EPOCH": "today"}
+            )
+
+    def test_packaging_workflows_set_epoch_from_checked_out_commit(self):
+        for workflow in ("packaging.yml", "packaging-v3.yml"):
+            with self.subTest(workflow=workflow):
+                text = (
+                    run_packaging.ROOT / ".github/workflows" / workflow
+                ).read_text(encoding="utf-8")
+                self.assertEqual(text.count("- name: Set source epoch"), 3)
+                self.assertEqual(text.count('git show -s --format=%ct "$GITHUB_SHA"'), 2)
+                self.assertEqual(text.count("git show -s --format=%ct $env:GITHUB_SHA"), 1)
+                self.assertEqual(
+                    text.count('echo "SOURCE_DATE_EPOCH=$epoch" >> "$GITHUB_ENV"')
+                    + text.count('"SOURCE_DATE_EPOCH=$epoch" >> $env:GITHUB_ENV'),
+                    3,
+                )
 
     def test_v3_flatpak_manifest_is_temporary_and_has_flags(self):
         original = run_packaging.ROOT / "packaging/linux/io.github.brmmm3.Zarg.yml"

@@ -13,6 +13,7 @@
 #   APPIMAGETOOL   path to appimagetool (default: appimagetool from PATH)
 #   DIST_DIR       package output and work directory (default: dist/)
 #   FLATPAK_MANIFEST  Flatpak manifest path (default: bundled manifest)
+#   SOURCE_DATE_EPOCH  package timestamp (default: checked-out commit time)
 #
 # Required tools per format: dpkg-deb (deb), rpmbuild (rpm), appimagetool
 # (appimage), flatpak-builder and flatpak (flatpak).
@@ -22,6 +23,14 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HERE="$ROOT/packaging/linux"
 DIST="${DIST_DIR:-$ROOT/dist}"
 BIN_DIR="${BIN_DIR:-$ROOT/target/release}"
+if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
+    SOURCE_DATE_EPOCH="$(git -C "$ROOT" log -1 --format=%ct HEAD)"
+fi
+[[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]] || {
+    echo "error: SOURCE_DATE_EPOCH must be a non-negative integer" >&2
+    exit 1
+}
+export SOURCE_DATE_EPOCH
 VERSION="$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p}' "$ROOT/Cargo.toml")"
 APP_ID="io.github.brmmm3.Zarg"
 
@@ -187,15 +196,39 @@ build_flatpak() {
     need flatpak-builder
     need flatpak
     local work="$DIST/work/flatpak"
+    local manifest="${FLATPAK_MANIFEST:-$HERE/$APP_ID.yml}"
+    local epoch_manifest
     local -a state_arg=()
+    if [ "$(grep -c '^    CARGO_HOME:' "$manifest")" -ne 1 ]; then
+        echo "error: cannot locate the Flatpak build environment in $manifest" >&2
+        exit 1
+    fi
+    epoch_manifest="$(mktemp "$(dirname "$manifest")/.flatpak-manifest.XXXXXX")"
+    trap 'rm -f "$epoch_manifest"' EXIT
+    awk -v epoch="$SOURCE_DATE_EPOCH" '
+        /^    SOURCE_DATE_EPOCH:/ {
+            if (!inserted++) print "    SOURCE_DATE_EPOCH: " epoch
+            next
+        }
+        /^    CARGO_HOME:/ {
+            print
+            if (!inserted++) print "    SOURCE_DATE_EPOCH: " epoch
+            next
+        }
+        { print }
+        END { if (!inserted) exit 1 }
+    ' "$manifest" > "$epoch_manifest"
     if [ -n "${DIST_DIR:-}" ]; then
         state_arg=(--state-dir="$work/state")
     fi
     rm -rf "$work"
     mkdir -p "$work" "$DIST"
     flatpak-builder --force-clean --user --install-deps-from=flathub \
-        "${state_arg[@]}" --repo="$work/repo" "$work/build" "${FLATPAK_MANIFEST:-$HERE/$APP_ID.yml}"
+        --override-source-date-epoch="$SOURCE_DATE_EPOCH" \
+        "${state_arg[@]}" --repo="$work/repo" "$work/build" "$epoch_manifest"
     flatpak build-bundle "$work/repo" "$DIST/zar-rs-${VERSION}-$(uname -m).flatpak" "$APP_ID"
+    rm -f "$epoch_manifest"
+    trap - EXIT
     echo "Created $DIST/zar-rs-${VERSION}-$(uname -m).flatpak"
 }
 
