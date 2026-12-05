@@ -33,6 +33,7 @@ struct App {
     dialog: Dialog,
     error: Option<String>,
     icon_theme: IconTheme,
+    settings_path: PathBuf,
 }
 
 fn settings_path() -> io::Result<PathBuf> {
@@ -72,17 +73,21 @@ fn parse_settings(
 }
 
 fn read_settings() -> io::Result<(ThemeMode, IconTheme)> {
-    let paths = [
-        settings_path()?,
-        dirs::config_dir()
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::NotFound,
-                    "configuration directory unavailable",
-                )
-            })?
-            .join("zarg/settings.conf"),
-    ];
+    let config_dir = dirs::config_dir().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "configuration directory unavailable",
+        )
+    })?;
+    read_settings_from([
+        config_dir.join("zarmount/settings.conf"),
+        config_dir.join("zarg/settings.conf"),
+    ])
+}
+
+fn read_settings_from(
+    paths: impl IntoIterator<Item = PathBuf>,
+) -> io::Result<(ThemeMode, IconTheme)> {
     let mut theme = None;
     let mut icon_theme = None;
     for path in paths {
@@ -98,8 +103,7 @@ fn read_settings() -> io::Result<(ThemeMode, IconTheme)> {
     Ok((theme.unwrap_or_default(), icon_theme.unwrap_or_default()))
 }
 
-fn save_settings(theme: ThemeMode, icon_theme: IconTheme) -> io::Result<()> {
-    let path = settings_path()?;
+fn save_settings_at(path: &Path, theme: ThemeMode, icon_theme: IconTheme) -> io::Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| io::Error::other("invalid settings path"))?;
@@ -119,6 +123,52 @@ fn output(value: &impl Serialize) -> Result<(), String> {
     let mut stdout = io::stdout().lock();
     serde_json::to_writer(&mut stdout, value).map_err(|error| error.to_string())?;
     stdout.flush().map_err(|error| error.to_string())
+}
+
+fn dialog_spec(
+    kind: &str,
+    argument: Option<&str>,
+    theme: ThemeMode,
+) -> Result<(Dialog, &'static str, [f32; 2]), Box<dyn std::error::Error>> {
+    let dialog = match kind {
+        "ask" => Dialog::Ask {
+            path: argument.ok_or("missing mount path")?.to_owned(),
+        },
+        "password" => {
+            let archive = argument.ok_or("missing archive")?;
+            let commits = zarlib::operations::info_archive(archive, false)?;
+            Dialog::Password {
+                rows: commits
+                    .into_iter()
+                    .filter(|commit| commit.header_encrypted || commit.data_encrypted)
+                    .map(|commit| CommitPassword {
+                        id: commit.id,
+                        password: String::new(),
+                    })
+                    .collect(),
+            }
+        }
+        "settings" => Dialog::Settings { theme },
+        "about" => Dialog::About,
+        "error" => Dialog::Error {
+            message: argument.ok_or("missing error message")?.to_owned(),
+        },
+        _ => return Err("unknown dialog".into()),
+    };
+    let title = match kind {
+        "ask" => "Mount options",
+        "password" => "Open encrypted archive",
+        "settings" => "Settings",
+        "error" => "Operation error",
+        _ => "About zarmount",
+    };
+    let size = match kind {
+        "about" => [440.0, 220.0],
+        "settings" => [440.0, 190.0],
+        "ask" => [480.0, 130.0],
+        _ => [520.0, 240.0],
+    };
+    Ok((dialog, title, size))
 }
 
 impl eframe::App for App {
@@ -255,9 +305,11 @@ impl eframe::App for App {
                                             .changed()
                                         {
                                             theme::apply_theme(&context, *selected);
-                                            if let Err(error) =
-                                                save_settings(*selected, self.icon_theme)
-                                            {
+                                            if let Err(error) = save_settings_at(
+                                                &self.settings_path,
+                                                *selected,
+                                                self.icon_theme,
+                                            ) {
                                                 self.error = Some(error.to_string());
                                             }
                                         }
@@ -279,9 +331,11 @@ impl eframe::App for App {
                                             .changed()
                                         {
                                             dialog_style::set_icon_theme(&context, self.icon_theme);
-                                            if let Err(error) =
-                                                save_settings(*selected, self.icon_theme)
-                                            {
+                                            if let Err(error) = save_settings_at(
+                                                &self.settings_path,
+                                                *selected,
+                                                self.icon_theme,
+                                            ) {
                                                 self.error = Some(error.to_string());
                                             }
                                         }
@@ -290,7 +344,8 @@ impl eframe::App for App {
                         });
                         ui.weak("System follows your operating system's light/dark preference.");
                         if action {
-                            match save_settings(*selected, self.icon_theme) {
+                            match save_settings_at(&self.settings_path, *selected, self.icon_theme)
+                            {
                                 Ok(()) => context.send_viewport_cmd(egui::ViewportCommand::Close),
                                 Err(error) => self.error = Some(error.to_string()),
                             }
@@ -320,44 +375,8 @@ impl eframe::App for App {
 pub(crate) fn run(kind: &str, argument: Option<&str>) -> ExitCode {
     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
         let (theme, icon_theme) = read_settings()?;
-        let dialog = match kind {
-            "ask" => Dialog::Ask {
-                path: argument.ok_or("missing mount path")?.to_owned(),
-            },
-            "password" => {
-                let archive = argument.ok_or("missing archive")?;
-                let commits = zarlib::operations::info_archive(archive, false)?;
-                Dialog::Password {
-                    rows: commits
-                        .into_iter()
-                        .filter(|commit| commit.header_encrypted || commit.data_encrypted)
-                        .map(|commit| CommitPassword {
-                            id: commit.id,
-                            password: String::new(),
-                        })
-                        .collect(),
-                }
-            }
-            "settings" => Dialog::Settings { theme },
-            "about" => Dialog::About,
-            "error" => Dialog::Error {
-                message: argument.ok_or("missing error message")?.to_owned(),
-            },
-            _ => return Err("unknown dialog".into()),
-        };
-        let title = match kind {
-            "ask" => "Mount options",
-            "password" => "Open encrypted archive",
-            "settings" => "Settings",
-            "error" => "Operation error",
-            _ => "About zarmount",
-        };
-        let size = match kind {
-            "about" => [440.0, 220.0],
-            "settings" => [440.0, 190.0],
-            "ask" => [480.0, 130.0],
-            _ => [520.0, 240.0],
-        };
+        let settings_path = settings_path()?;
+        let (dialog, title, size) = dialog_spec(kind, argument, theme)?;
         let options = eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
                 .with_title(title)
@@ -375,6 +394,7 @@ pub(crate) fn run(kind: &str, argument: Option<&str>) -> ExitCode {
                     dialog,
                     error: None,
                     icon_theme,
+                    settings_path,
                 }))
             }),
         )
@@ -441,22 +461,5 @@ fn spawn_dialog(kind: &str, argument: Option<&str>) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn icon_theme_settings_fall_back_per_field() {
-        let mut theme = None;
-        let mut icons = None;
-        parse_settings("theme=dark\n", &mut theme, &mut icons).unwrap();
-        parse_settings("theme=light\nicon_theme=flat\n", &mut theme, &mut icons).unwrap();
-        assert_eq!(theme, Some(ThemeMode::Dark));
-        assert_eq!(icons, Some(IconTheme::Flat));
-        let saved = render_settings(theme.unwrap(), icons.unwrap());
-        let mut saved_theme = None;
-        let mut saved_icons = None;
-        parse_settings(&saved, &mut saved_theme, &mut saved_icons).unwrap();
-        assert_eq!((saved_theme, saved_icons), (theme, icons));
-        assert!(parse_settings("icon_theme=invalid\n", &mut None, &mut None).is_err());
-    }
-}
+#[path = "linux_dialog_tests.rs"]
+mod tests;

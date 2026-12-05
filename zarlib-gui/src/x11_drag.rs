@@ -570,6 +570,95 @@ mod tests {
     }
 
     #[test]
+    fn drag_handle_validates_start_and_observes_worker_results() {
+        let context = eframe::egui::Context::default();
+        let mut drag = X11Drag::new(NONE);
+        assert!(!drag.active());
+        assert!(drag.poll().is_ok());
+        assert!(drag.start(&[], &context).is_err());
+        assert!(!drag.active());
+
+        let (sender, receiver) = mpsc::channel();
+        drag.result = Some(receiver);
+        assert!(
+            drag.start(&[PathBuf::from("/tmp/file")], &context)
+                .unwrap_err()
+                .contains("already in progress")
+        );
+        assert!(drag.poll().is_ok());
+        sender.send(Ok(())).unwrap();
+        assert!(drag.poll().is_ok());
+        assert!(!drag.active());
+
+        let (sender, receiver) = mpsc::channel();
+        drag.result = Some(receiver);
+        sender.send(Err("worker failure".to_owned())).unwrap();
+        assert_eq!(drag.poll().unwrap_err(), "worker failure");
+        assert!(!drag.active());
+
+        let (sender, receiver) = mpsc::channel();
+        drag.result = Some(receiver);
+        drop(sender);
+        assert_eq!(
+            drag.poll().unwrap_err(),
+            "The X11 drag worker stopped unexpectedly"
+        );
+        assert!(!drag.active());
+    }
+
+    #[test]
+    #[ignore = "requires an isolated X11 display in ZARG_X11_TEST_DISPLAY"]
+    fn drag_handle_starts_and_polls_worker_on_isolated_display() {
+        let context = eframe::egui::Context::default();
+        let mut drag = X11Drag::new(NONE);
+        drag.start(&[PathBuf::from("/tmp/file")], &context).unwrap();
+        assert!(drag.active());
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while drag.active() && Instant::now() < deadline {
+            assert!(drag.poll().is_ok());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        assert!(!drag.active());
+    }
+
+    #[test]
+    #[ignore = "requires an isolated X11 display in ZARG_X11_TEST_DISPLAY"]
+    fn showing_a_new_preview_cancels_the_previous_preview() {
+        let paths = [PathBuf::from("/tmp/file.txt")];
+        let mut drag = X11Drag::new(NONE);
+        drag.show_preview(
+            &paths,
+            crate::ui::UiIcon::Text,
+            crate::settings::IconTheme::Flat,
+            1.0,
+        );
+        let previous = Arc::clone(drag.preview_cancel.as_ref().unwrap());
+
+        drag.show_preview(
+            &paths,
+            crate::ui::UiIcon::Text,
+            crate::settings::IconTheme::Flat,
+            1.0,
+        );
+        assert!(previous.load(Ordering::Relaxed));
+
+        let current = Arc::clone(drag.preview_cancel.as_ref().unwrap());
+        drop(drag);
+        assert!(current.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn dropping_drag_handle_cancels_its_preview() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut drag = X11Drag::new(NONE);
+        drag.preview_cancel = Some(Arc::clone(&cancel));
+        drop(drag);
+        assert!(cancel.load(Ordering::Relaxed));
+    }
+
+    #[test]
     #[ignore = "requires an isolated X11 display in ZARG_X11_TEST_DISPLAY"]
     fn x11_drag_transfers_uri_list_to_drop_target() {
         transfer_uri_list(false);

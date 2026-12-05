@@ -47,6 +47,10 @@ fn retry(error: io::Error, options: StreamRecoveryOptions, attempts: &mut usize)
     Ok(())
 }
 
+fn recovery_block_index(index: u64) -> io::Result<u32> {
+    u32::try_from(index).map_err(|_| io::Error::other("transport block index exhausted"))
+}
+
 fn connection<S: Read + Write>(
     current: &mut Option<S>,
     connect: &mut impl FnMut() -> io::Result<S>,
@@ -117,8 +121,7 @@ pub fn send_recoverable_stream<R: Read, S: Read + Write>(
             expected.extend_from_slice(&index.to_le_bytes());
             (packet, expected)
         } else {
-            let block_index = u32::try_from(index)
-                .map_err(|_| io::Error::other("transport block index exhausted"))?;
+            let block_index = recovery_block_index(index)?;
             let encoded = encode_block(
                 StreamBlockId {
                     stream_id,
@@ -332,8 +335,101 @@ fn decode_block(encoded: &[u8]) -> io::Result<(StreamBlockId, Vec<u8>)> {
 mod tests {
     use super::*;
 
+    trait ReadWrite: Read + Write {}
+
+    impl<T: Read + Write> ReadWrite for T {}
+
     struct ScriptedStream {
         input: Cursor<Vec<u8>>,
+    }
+
+    struct AcknowledgingStream {
+        acknowledgements: Cursor<Vec<u8>>,
+    }
+
+    struct InterruptedOnce {
+        input: Cursor<Vec<u8>>,
+        interrupted: bool,
+    }
+
+    struct ResetAckStream;
+
+    struct FailingAckStream {
+        input: Cursor<Vec<u8>>,
+    }
+
+    impl Read for InterruptedOnce {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            if !self.interrupted {
+                self.interrupted = true;
+                return Err(io::Error::from(io::ErrorKind::Interrupted));
+            }
+            self.input.read(buffer)
+        }
+    }
+
+    impl Read for ResetAckStream {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::from(io::ErrorKind::ConnectionReset))
+        }
+    }
+
+    impl Write for ResetAckStream {
+        fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+            Ok(buffer.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Read for FailingAckStream {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            self.input.read(buffer)
+        }
+    }
+
+    impl Write for FailingAckStream {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::Error::from(io::ErrorKind::ConnectionReset))
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Read for AcknowledgingStream {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            self.acknowledgements.read(buffer)
+        }
+    }
+
+    impl Write for AcknowledgingStream {
+        fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+            if buffer == RECOVERY_MAGIC {
+                return Ok(buffer.len());
+            }
+            let length = u32::from_le_bytes(buffer[..4].try_into().unwrap()) as usize;
+            let acknowledgement = if length == 0 {
+                let mut ack = vec![2];
+                ack.extend_from_slice(&buffer[4..]);
+                ack
+            } else {
+                let (id, _) = decode_block(&buffer[4..])?;
+                let mut ack = vec![1];
+                ack.extend_from_slice(&id.stream_id);
+                ack.extend_from_slice(&id.block_index.to_le_bytes());
+                ack
+            };
+            self.acknowledgements = Cursor::new(acknowledgement);
+            Ok(buffer.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
     }
 
     impl Read for ScriptedStream {
@@ -380,6 +476,332 @@ mod tests {
         let mut wire = (encoded.len() as u32).to_le_bytes().to_vec();
         wire.extend(encoded);
         wire
+    }
+
+    fn wire_end(stream_id: [u8; 16], count: u64) -> Vec<u8> {
+        let mut wire = 0_u32.to_le_bytes().to_vec();
+        wire.extend_from_slice(&stream_id);
+        wire.extend_from_slice(&count.to_le_bytes());
+        wire
+    }
+
+    fn receive_wire(wire: Vec<u8>) -> io::Result<Vec<u8>> {
+        let mut input = RECOVERY_MAGIC.to_vec();
+        input.extend(wire);
+        let mut stream = Some(ScriptedStream {
+            input: Cursor::new(input),
+        });
+        let mut output = Vec::new();
+        receive_recoverable_stream(&mut output, StreamRecoveryOptions::default(), || {
+            Ok(stream.take().unwrap())
+        })?;
+        Ok(output)
+    }
+
+    #[test]
+    fn recovery_retry_policy_classifies_transient_errors_and_enforces_limit() {
+        for kind in [
+            io::ErrorKind::UnexpectedEof,
+            io::ErrorKind::BrokenPipe,
+            io::ErrorKind::ConnectionAborted,
+            io::ErrorKind::ConnectionReset,
+            io::ErrorKind::ConnectionRefused,
+            io::ErrorKind::NotConnected,
+            io::ErrorKind::TimedOut,
+            io::ErrorKind::WouldBlock,
+        ] {
+            assert!(retryable(&io::Error::from(kind)), "{kind:?}");
+        }
+        assert!(!retryable(&io::Error::other("permanent failure")));
+        let options = StreamRecoveryOptions {
+            max_reconnects: 1,
+            reconnect_delay: Duration::ZERO,
+        };
+        let mut attempts = 0;
+        retry(
+            io::Error::from(io::ErrorKind::ConnectionReset),
+            options,
+            &mut attempts,
+        )
+        .unwrap();
+        assert_eq!(attempts, 1);
+        assert_eq!(
+            retry(
+                io::Error::from(io::ErrorKind::ConnectionReset),
+                options,
+                &mut attempts,
+            )
+            .unwrap_err()
+            .kind(),
+            io::ErrorKind::ConnectionReset
+        );
+        assert_eq!(
+            retry(
+                io::Error::other("permanent"),
+                StreamRecoveryOptions::default(),
+                &mut attempts,
+            )
+            .unwrap_err()
+            .kind(),
+            io::ErrorKind::Other
+        );
+    }
+
+    #[test]
+    fn recovery_connection_retries_and_checks_receiver_handshake() {
+        let options = StreamRecoveryOptions {
+            max_reconnects: 1,
+            reconnect_delay: Duration::ZERO,
+        };
+        let mut attempts = 0;
+        let mut current = None;
+        let mut retries = 0;
+        connection(
+            &mut current,
+            &mut || {
+                attempts += 1;
+                if attempts == 1 {
+                    Err(io::Error::from(io::ErrorKind::ConnectionRefused))
+                } else {
+                    let mut input = RECOVERY_MAGIC.to_vec();
+                    input.extend(wire_end([9; 16], 0));
+                    Ok(ScriptedStream {
+                        input: Cursor::new(input),
+                    })
+                }
+            },
+            options,
+            &mut retries,
+            false,
+        )
+        .unwrap();
+        assert_eq!(attempts, 2);
+        assert!(current.is_some());
+
+        let mut invalid_current = None;
+        let mut invalid_attempts = 0;
+        let mut connections = 0;
+        let error = connection(
+            &mut invalid_current,
+            &mut || {
+                connections += 1;
+                Ok(ScriptedStream {
+                    input: Cursor::new(b"not-magic".to_vec()),
+                })
+            },
+            StreamRecoveryOptions::default(),
+            &mut invalid_attempts,
+            false,
+        )
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(connections, 1);
+    }
+
+    #[test]
+    fn recovery_sender_transmits_data_and_empty_end_packet() {
+        let options = StreamRecoveryOptions {
+            reconnect_delay: Duration::ZERO,
+            ..StreamRecoveryOptions::default()
+        };
+        send_recoverable_stream(
+            &mut InterruptedOnce {
+                input: Cursor::new(b"payload".to_vec()),
+                interrupted: false,
+            },
+            options,
+            || {
+                Ok(AcknowledgingStream {
+                    acknowledgements: Cursor::new(Vec::new()),
+                })
+            },
+        )
+        .unwrap();
+        send_recoverable_stream(&mut Cursor::new(b""), options, || {
+            Ok(AcknowledgingStream {
+                acknowledgements: Cursor::new(Vec::new()),
+            })
+        })
+        .unwrap();
+
+        let mut connections = 0;
+        send_recoverable_stream(&mut Cursor::new(b"retry"), options, || {
+            connections += 1;
+            if connections == 1 {
+                Ok(Box::new(ResetAckStream) as Box<dyn ReadWrite>)
+            } else {
+                Ok(Box::new(AcknowledgingStream {
+                    acknowledgements: Cursor::new(Vec::new()),
+                }) as Box<dyn ReadWrite>)
+            }
+        })
+        .unwrap();
+        assert_eq!(connections, 2);
+    }
+
+    #[test]
+    fn recovery_receiver_acknowledges_duplicate_blocks_without_writing_twice() {
+        let id = StreamBlockId {
+            stream_id: [8; 16],
+            block_index: 0,
+        };
+        let block = wire_block(id, b"once");
+        let mut wire = block.clone();
+        wire.extend(block);
+        wire.extend(wire_end(id.stream_id, 1));
+        assert_eq!(receive_wire(wire).unwrap(), b"once");
+    }
+
+    #[test]
+    fn recovery_receiver_reconnects_after_truncated_packet_and_lost_ack() {
+        let id = StreamBlockId {
+            stream_id: [6; 16],
+            block_index: 0,
+        };
+        let block = wire_block(id, b"exactly once");
+        let options = StreamRecoveryOptions {
+            reconnect_delay: Duration::ZERO,
+            ..StreamRecoveryOptions::default()
+        };
+        let mut connections = 0;
+        let mut output = Vec::new();
+        receive_recoverable_stream(&mut output, options, || {
+            connections += 1;
+            let mut input = RECOVERY_MAGIC.to_vec();
+            if connections > 1 {
+                input.extend(block.clone());
+                input.extend(block.clone());
+                input.extend(wire_end(id.stream_id, 1));
+                Ok(Box::new(ScriptedStream {
+                    input: Cursor::new(input),
+                }) as Box<dyn ReadWrite>)
+            } else {
+                input.extend(block.clone());
+                Ok(Box::new(FailingAckStream {
+                    input: Cursor::new(input),
+                }) as Box<dyn ReadWrite>)
+            }
+        })
+        .unwrap();
+        assert_eq!(connections, 2);
+        assert_eq!(output, b"exactly once");
+        FailingAckStream {
+            input: Cursor::new(Vec::new()),
+        }
+        .flush()
+        .unwrap();
+
+        let mut connections = 0;
+        let mut output = Vec::new();
+        receive_recoverable_stream(&mut output, options, || {
+            connections += 1;
+            let mut input = RECOVERY_MAGIC.to_vec();
+            if connections > 1 {
+                input.extend(wire_end([7; 16], 0));
+            }
+            Ok(ScriptedStream {
+                input: Cursor::new(input),
+            })
+        })
+        .unwrap();
+        assert_eq!(connections, 2);
+        assert!(output.is_empty());
+    }
+
+    #[test]
+    fn recovery_rejects_invalid_packets_stream_ids_and_completion() {
+        let oversized = (u32::try_from(MAX_RECOVERY_FRAME + 1).unwrap().to_le_bytes()).to_vec();
+        assert_eq!(
+            receive_wire(oversized).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+
+        let id = StreamBlockId {
+            stream_id: [1; 16],
+            block_index: 0,
+        };
+        let changed_id = StreamBlockId {
+            stream_id: [2; 16],
+            block_index: 1,
+        };
+        let mut changed = wire_block(id, b"first");
+        changed.extend(wire_block(changed_id, b"second"));
+        assert_eq!(
+            receive_wire(changed).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+
+        let mut unexpected = wire_block(
+            StreamBlockId {
+                stream_id: id.stream_id,
+                block_index: 2,
+            },
+            b"out of order",
+        );
+        unexpected.extend(wire_end(id.stream_id, 1));
+        assert_eq!(
+            receive_wire(unexpected).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+
+        assert_eq!(
+            receive_wire(wire_end([3; 16], 1)).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
+    fn recovery_rejects_truncated_and_trailing_block_frames() {
+        assert_eq!(
+            decode_block(&[1, 2, 3]).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        let id = StreamBlockId {
+            stream_id: [4; 16],
+            block_index: 0,
+        };
+        let mut encoded = encode_block(id, b"payload").unwrap();
+        encoded.push(0);
+        assert_eq!(
+            decode_block(&encoded).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(
+            decode_block(&vec![0; MAX_RECOVERY_FRAME + 1])
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        let empty = encode_block(
+            StreamBlockId {
+                stream_id: [4; 16],
+                block_index: 0,
+            },
+            b"",
+        )
+        .unwrap();
+        assert_eq!(
+            decode_block(&empty).unwrap_err().to_string(),
+            "empty recovery block"
+        );
+        let oversized = encode_block(
+            StreamBlockId {
+                stream_id: [4; 16],
+                block_index: 0,
+            },
+            &vec![0; COMPRESSED_STREAM_BLOCK_SIZE + 1],
+        )
+        .unwrap();
+        assert_eq!(
+            decode_block(&oversized).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(
+            recovery_block_index(u64::from(u32::MAX) + 1)
+                .unwrap_err()
+                .to_string(),
+            "transport block index exhausted"
+        );
     }
 
     #[test]
@@ -445,6 +867,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::WriteZero);
         assert_eq!(connections, 1);
+        FailingDestination.flush().unwrap();
     }
 
     #[test]

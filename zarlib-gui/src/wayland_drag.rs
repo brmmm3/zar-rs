@@ -708,6 +708,25 @@ mod tests {
     }
 
     #[test]
+    fn outgoing_uri_requests_report_a_closed_destination() {
+        let (reader, writer) = UnixStream::pair().unwrap();
+        drop(reader);
+        let (errors, error_receiver) = mpsc::channel();
+        send_uri_list(
+            writer.into(),
+            Arc::new(b"file:///tmp/ready\r\n".to_vec()),
+            errors,
+            egui::Context::default(),
+        );
+        assert!(
+            error_receiver
+                .recv_timeout(Duration::from_secs(1))
+                .unwrap()
+                .starts_with("Cannot send dragged files:")
+        );
+    }
+
+    #[test]
     fn uri_list_encodes_paths_and_separates_entries() {
         let paths = [
             PathBuf::from("/tmp/a b#%.txt"),
@@ -751,6 +770,18 @@ mod tests {
             &b"file:///tmp/%00\r\n"[..],
             &b"# no files\r\n"[..],
             &b"file:///tmp/file\r\nhttps://example.org/file\r\n"[..],
+        ] {
+            assert!(parse_uri_list(data).is_err(), "{data:?}");
+        }
+    }
+
+    #[test]
+    fn incoming_uri_list_rejects_invalid_utf8_and_non_file_components() {
+        for data in [
+            &b"\xff"[..],
+            &b"file:///tmp/file?query\r\n"[..],
+            &b"file:///tmp/file#fragment\r\n"[..],
+            &b"file:///tmp/%2"[..],
         ] {
             assert!(parse_uri_list(data).is_err(), "{data:?}");
         }
