@@ -60,6 +60,20 @@ local function run()
     local metadata = assert(zar.read_custom_metadata { archive = archive })
     assert(metadata.project == "lua" and metadata.revision == 3)
 
+    local overlay, combined = temporary(".zar"), temporary(".zar")
+    assert(zar.create_overlay_archive { base = archive, overlay = overlay } == zar.null)
+    assert(zar.add_overlay { base = archive, overlay = overlay, paths = { second } })
+    assert(zar.remove_overlay_entries { base = archive, overlay = overlay, paths = { name } } == zar.null)
+    assert(zar.update_overlay_custom_metadata {
+        base = archive, overlay = overlay, set = { project = "overlay" }, remove = { "revision" },
+    } == zar.null)
+    metadata = assert(zar.read_custom_metadata_with_overlay { base = archive, overlay = overlay })
+    assert(metadata.project == "overlay" and metadata.revision == nil)
+    listing = assert(zar.list_archive_with_overlay { base = archive, overlay = overlay })
+    assert(#listing == 1 and listing[1].path == second_name)
+    assert(zar.combine_archives { base = archive, overlay = overlay, destination = combined } == zar.null)
+    assert(#assert(zar.list_archive { archive = combined }) == 1)
+
 end
 
 local function errors_and_streaming()

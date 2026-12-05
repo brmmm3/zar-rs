@@ -14,6 +14,10 @@ not supported. TAR symbolic links are preserved where the host supports them,
 hard links are imported as regular files, and TAR special entries are not
 supported.
 
+The JSON dispatcher also exposes `add_overlay`, `remove_overlay_entries`,
+`list_archive_with_overlay`, overlay metadata, and `combine_archives` using
+the [C request schemas](../czarlib/README.md).
+
 Use `execute("cross_commit_references", requestJson)` to enumerate references.
 The request, result, and `info_archive` reference counts use the C JSON schema.
 `execute("grep_archive", requestJson)` searches files sequentially using the

@@ -26,6 +26,32 @@ final class ZarLibraryTest {
     }
 
     @Test
+    void overlayWorkflow() throws Exception {
+        Path directory = Files.createTempDirectory("jni-overlay-");
+        try {
+            Path first = directory.resolve("first"), second = directory.resolve("second");
+            Path base = directory.resolve("base.zar"), overlay = directory.resolve("overlay.zar");
+            Path combined = directory.resolve("combined.zar");
+            Files.writeString(first, "first");
+            Files.writeString(second, "second");
+            String pair = "\"base\":" + quote(base.toString()) + ",\"overlay\":" + quote(overlay.toString());
+            ZarLibrary.createArchive("{\"archive\":" + quote(base.toString()) + ",\"paths\":[" + quote(first.toString()) + "]}");
+            ZarLibrary.createOverlayArchive("{" + pair + "}");
+            ZarLibrary.addOverlay("{" + pair + ",\"paths\":[" + quote(second.toString()) + "]}");
+            ZarLibrary.removeOverlayEntries("{" + pair + ",\"paths\":[\"first\"]}");
+            ZarLibrary.updateOverlayCustomMetadata("{" + pair + ",\"set\":{\"project\":\"test\"}}");
+            assertTrue(ZarLibrary.readCustomMetadataWithOverlay("{" + pair + "}").contains("\"project\":\"test\""));
+            String listing = ZarLibrary.listArchiveWithOverlay("{" + pair + "}");
+            assertTrue(listing.contains("\"path\":\"second\""));
+            assertFalse(listing.contains("\"path\":\"first\""));
+            ZarLibrary.combineArchives("{" + pair + ",\"destination\":" + quote(combined.toString()) + "}");
+            assertEquals(listing, ZarLibrary.listArchive("{\"archive\":" + quote(combined.toString()) + "}"));
+        } finally {
+            deleteTree(directory);
+        }
+    }
+
+    @Test
     void removesSelectedCommitsWithPasswords() throws Exception {
         Path directory = testDirectory();
         try {

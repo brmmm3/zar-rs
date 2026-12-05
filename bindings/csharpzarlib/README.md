@@ -5,6 +5,10 @@ archive operations for create, add, remove, custom metadata, join, undo,
 encrypt/decrypt commit ranges, check, info, list, grep, extract and in-memory extract.
 Request and response fields are documented in
 [../czarlib/README.md](../czarlib/README.md).
+Overlay JSON methods are `CreateOverlayArchive`, `SaveOverlayArchive`,
+`CombineArchives`, `AddOverlay`, `RemoveOverlayEntries`,
+`ListArchiveWithOverlay`, `ReadCustomMetadataWithOverlay`, and
+`UpdateOverlayCustomMetadata`; they use the shared C request schemas.
 Create and Add requests may include `.zip`, `.7z`, `.tar`, `.tar.gz`, or `.tgz`
 source paths; their contents are imported into the resulting ZAR using the
 source archive's internal paths.

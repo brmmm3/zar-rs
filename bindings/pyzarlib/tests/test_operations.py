@@ -8,6 +8,55 @@ import pytest
 import pyzarlib
 
 
+def test_overlay_workflow(tmp_path: Path) -> None:
+    original = tmp_path / "original"
+    added = tmp_path / "added"
+    base = tmp_path / "base.zar"
+    overlay = tmp_path / "overlay.zar"
+    combined = tmp_path / "combined.zar"
+    original.write_bytes(b"base")
+    added.write_bytes(b"overlay")
+    pyzarlib.create_archive(base, [original])
+    pyzarlib.update_custom_metadata(base, set={"project": "base", "old": 1})
+    base_bytes = base.read_bytes()
+    pyzarlib.create_overlay_archive(base, overlay)
+    pyzarlib.add_overlay(base, overlay, [added], folder="sub", commit_name="addition")
+    assert "sub/added" in {entry["path"] for entry in pyzarlib.list_archive_with_overlay(base, overlay)}
+    pyzarlib.remove_overlay_entries(base, overlay, ["original"])
+    pyzarlib.update_overlay_custom_metadata(base, overlay, set={"project": "overlay"}, remove=["old"])
+    assert pyzarlib.read_custom_metadata_with_overlay(base, overlay) == {"project": "overlay"}
+    entries = pyzarlib.list_archive_with_overlay(base, overlay)
+    assert "original" not in {entry["path"] for entry in entries}
+    assert "original" in {entry["path"] for entry in pyzarlib.list_archive_with_overlay(base, overlay, to="00000001")}
+    with pytest.raises(ValueError):
+        pyzarlib.remove_overlay_entries(base, overlay, ["../invalid"])
+    pyzarlib.combine_archives(base, overlay, combined)
+    assert pyzarlib.list_archive(combined) == entries
+    assert base.read_bytes() == base_bytes
+    with pytest.raises(RuntimeError):
+        pyzarlib.combine_archives(base, overlay, combined)
+
+
+def test_overlay_encrypted_history_accepts_binary_passwords(tmp_path: Path) -> None:
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    base = tmp_path / "base.zar"
+    overlay = tmp_path / "overlay.zar"
+    first.write_bytes(b"first")
+    second.write_bytes(b"second")
+    pyzarlib.create_archive(base, [first], password=b"\xffbase")
+    pyzarlib.create_overlay_archive(base, overlay)
+    history = {"00000001": b"\xffbase"}
+    pyzarlib.add_overlay(base, overlay, [second], password=b"\xfeoverlay", passwords=history)
+    pyzarlib.remove_overlay_entries(base, overlay, ["first"], password=b"\xfeoverlay", passwords=history)
+    entries = pyzarlib.list_archive_with_overlay(
+        base, overlay, passwords={"00000001": b"\xffbase", "00000002": b"\xfeoverlay", "00000003": b"\xfeoverlay"}
+    )
+    assert [entry["path"] for entry in entries] == ["second"]
+    with pytest.raises(RuntimeError):
+        pyzarlib.list_archive_with_overlay(base, overlay, password=b"wrong")
+
+
 def test_commit_details_create_update_remove(tmp_path: Path) -> None:
     source = tmp_path / "input.txt"
     archive = tmp_path / "details.zar"

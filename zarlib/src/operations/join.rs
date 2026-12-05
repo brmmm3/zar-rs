@@ -140,7 +140,8 @@ pub fn combine_archives_with_progress(
         offset = next;
     }
     base_file.seek(SeekFrom::Start(0))?;
-    copy_archive_data(&mut base_file, &mut output, progress)?;
+    // Some WASI hosts report a stale file size while the output is being written.
+    let mut output_size = copy_archive_data(&mut base_file, &mut output, progress)?;
 
     offsets.clear();
     offset = read_first_header_offset(&mut overlay_file)?;
@@ -156,8 +157,8 @@ pub fn combine_archives_with_progress(
             .data_section_size
             .checked_add(u64::from(header.header_frame_size))
             .ok_or("commit size overflow")?;
-        output.seek(SeekFrom::End(0))?;
-        let new_link_position = output.stream_position()?;
+        output.seek(SeekFrom::Start(output_size))?;
+        let new_link_position = output_size;
         output.write_all(&0u64.to_le_bytes())?;
         let new_header_offset = output
             .stream_position()?
@@ -173,6 +174,10 @@ pub fn combine_archives_with_progress(
             return Err("overlay commit is truncated".into());
         }
         output.write_all(&new_header_offset.to_le_bytes())?;
+        output_size = new_header_offset
+            .checked_add(u64::from(header.header_frame_size))
+            .and_then(|size| size.checked_add(HEADER_OFFSET_SIZE))
+            .ok_or("combined archive size overflow")?;
         output.seek(SeekFrom::Start(link_position))?;
         output.write_all(&new_header_offset.to_le_bytes())?;
         link_position = new_link_position;
@@ -1284,15 +1289,15 @@ fn join_archive_to_writer(
                 .checked_add(merged_body_start)
                 .ok_or("joined header offset overflow")?;
             output.write_all(&merged_header_offset.to_le_bytes())?;
+            let end = output.stream_position()?;
             if let Some(position) = previous_link_position {
-                let end = output.stream_position()?;
                 output.seek(SeekFrom::Start(position))?;
                 output.write_all(&merged_header_offset.to_le_bytes())?;
                 output.seek(SeekFrom::Start(end))?;
             } else {
                 output.seek(SeekFrom::Start(4))?;
                 output.write_all(&merged_header_offset.to_le_bytes())?;
-                output.seek(SeekFrom::End(0))?;
+                output.seek(SeekFrom::Start(end))?;
             }
             previous_link_position = Some(link_position);
             output_commits += 1;
@@ -1315,15 +1320,15 @@ fn join_archive_to_writer(
             .checked_add(commit.header.data_section_size)
             .ok_or("copied header offset overflow")?;
         output.write_all(&output_header_offset.to_le_bytes())?;
+        let end = output.stream_position()?;
         if let Some(position) = previous_link_position {
-            let end = output.stream_position()?;
             output.seek(SeekFrom::Start(position))?;
             output.write_all(&output_header_offset.to_le_bytes())?;
             output.seek(SeekFrom::Start(end))?;
         } else {
             output.seek(SeekFrom::Start(4))?;
             output.write_all(&output_header_offset.to_le_bytes())?;
-            output.seek(SeekFrom::End(0))?;
+            output.seek(SeekFrom::Start(end))?;
         }
         previous_link_position = Some(link_position);
         output_commits += 1;

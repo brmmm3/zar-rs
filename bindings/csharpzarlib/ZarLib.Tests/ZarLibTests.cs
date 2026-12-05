@@ -61,6 +61,24 @@ public sealed partial class ZarLibTests : IDisposable
     }
 
     [Fact]
+    public void OverlayWorkflowUsesBaseState()
+    {
+        Write("first", "first");
+        Write("second", "second");
+        ZarLibrary.CreateArchive(new { archive = "base.zar", paths = new[] { "first" } });
+        ZarLibrary.CreateOverlayArchive(new { @base = "base.zar", overlay = "overlay.zar" });
+        ZarLibrary.AddOverlay(new { @base = "base.zar", overlay = "overlay.zar", paths = new[] { "second" } });
+        ZarLibrary.RemoveOverlayEntries(new { @base = "base.zar", overlay = "overlay.zar", paths = new[] { "first" } });
+        ZarLibrary.UpdateOverlayCustomMetadata(new { @base = "base.zar", overlay = "overlay.zar", set = new { project = "test" } });
+        Assert.Contains("\"project\":\"test\"", ZarLibrary.ReadCustomMetadataWithOverlay(new { @base = "base.zar", overlay = "overlay.zar" }));
+        var entries = ZarLibrary.ListArchiveWithOverlay(new { @base = "base.zar", overlay = "overlay.zar" });
+        Assert.Contains("\"path\":\"second\"", entries);
+        Assert.DoesNotContain("\"path\":\"first\"", entries);
+        ZarLibrary.CombineArchives(new { @base = "base.zar", overlay = "overlay.zar", destination = "combined.zar" });
+        Assert.Contains("\"path\":\"second\"", ZarLibrary.ListArchive(new { archive = "combined.zar" }));
+    }
+
+    [Fact]
     public void DiffArchiveReturnsSizeMaps()
     {
         Write("input.txt", "old");

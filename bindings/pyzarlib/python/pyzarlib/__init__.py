@@ -4,6 +4,7 @@ from ._pyzarlib import (
     CompressedStream,
     add_archive,
     check_archive,
+    combine_archives,
     create_archive,
     create_archive_from_streams,
     create_overlay_archive,
@@ -18,8 +19,10 @@ from ._pyzarlib import (
     info_archive,
     join_archive,
     list_archive,
+    list_archive_with_overlay,
     remove_archive,
     remove_archive_commits,
+    remove_overlay_entries,
     rename_archive_entries,
     read_custom_metadata,
     receive_recoverable_stream,
@@ -34,6 +37,7 @@ __all__ = [
     "CompressedStream",
     "add_archive",
     "check_archive",
+    "combine_archives",
     "create_archive",
     "create_archive_from_streams",
     "create_overlay_archive",
@@ -48,8 +52,10 @@ __all__ = [
     "info_archive",
     "join_archive",
     "list_archive",
+    "list_archive_with_overlay",
     "remove_archive",
     "remove_archive_commits",
+    "remove_overlay_entries",
     "rename_archive_entries",
     "read_custom_metadata",
     "receive_recoverable_stream",
@@ -58,4 +64,19 @@ __all__ = [
     "undo_archive",
     "update_custom_metadata",
     "update_commit_details",
+    "add_overlay",
+    "read_custom_metadata_with_overlay",
+    "update_overlay_custom_metadata",
 ]
+
+
+def add_overlay(base, overlay, paths, **options):
+    return add_archive(overlay, paths, base=base, **options)
+
+
+def read_custom_metadata_with_overlay(base, overlay):
+    return read_custom_metadata(overlay, base=base)
+
+
+def update_overlay_custom_metadata(base, overlay, *, set=None, remove=None):
+    return update_custom_metadata(overlay, base=base, set=set, remove=remove)

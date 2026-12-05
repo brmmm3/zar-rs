@@ -296,6 +296,38 @@ public final class ZarLibrary {
         return executeJson("add_archive", requestJson);
     }
 
+    public static String addOverlay(String requestJson) throws ZarException {
+        return executeJson("add_overlay", requestJson);
+    }
+
+    public static String createOverlayArchive(String requestJson) throws ZarException {
+        return executeJson("create_overlay_archive", requestJson);
+    }
+
+    public static String saveOverlayArchive(String requestJson) throws ZarException {
+        return executeJson("save_overlay_archive", requestJson);
+    }
+
+    public static String combineArchives(String requestJson) throws ZarException {
+        return executeJson("combine_archives", requestJson);
+    }
+
+    public static String removeOverlayEntries(String requestJson) throws ZarException {
+        return executeJson("remove_overlay_entries", requestJson);
+    }
+
+    public static String listArchiveWithOverlay(String requestJson) throws ZarException {
+        return executeJson("list_archive_with_overlay", requestJson);
+    }
+
+    public static String readCustomMetadataWithOverlay(String requestJson) throws ZarException {
+        return executeJson("read_custom_metadata_with_overlay", requestJson);
+    }
+
+    public static String updateOverlayCustomMetadata(String requestJson) throws ZarException {
+        return executeJson("update_overlay_custom_metadata", requestJson);
+    }
+
     public static String removeArchive(String requestJson) throws ZarException {
         return executeJson("remove_archive", requestJson);
     }

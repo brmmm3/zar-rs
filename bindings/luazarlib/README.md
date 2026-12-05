@@ -4,6 +4,10 @@ Lua 5.4 bindings for ZAR, using the [`czarlib` C ABI](../czarlib/README.md).
 The table API exposes all C JSON operations, including archive creation,
 history, metadata, encryption, checking, listing, grep, and extraction. Seekable
 archive streams and individual file readers and writers are also supported.
+Overlay functions `create_overlay_archive`, `save_overlay_archive`,
+`combine_archives`, `add_overlay`, `remove_overlay_entries`,
+`list_archive_with_overlay`, `read_custom_metadata_with_overlay`, and
+`update_overlay_custom_metadata` use the [C request schemas](../czarlib/README.md).
 
 ## Requirements and build
 

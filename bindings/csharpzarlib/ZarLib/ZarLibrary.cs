@@ -147,6 +147,14 @@ public static partial class ZarLibrary
 
     public static string CreateArchive(object request) => Execute("create_archive", request);
     public static string AddArchive(object request) => Execute("add_archive", request);
+    public static string AddOverlay(object request) => Execute("add_overlay", request);
+    public static string CreateOverlayArchive(object request) => Execute("create_overlay_archive", request);
+    public static string SaveOverlayArchive(object request) => Execute("save_overlay_archive", request);
+    public static string CombineArchives(object request) => Execute("combine_archives", request);
+    public static string RemoveOverlayEntries(object request) => Execute("remove_overlay_entries", request);
+    public static string ListArchiveWithOverlay(object request) => Execute("list_archive_with_overlay", request);
+    public static string ReadCustomMetadataWithOverlay(object request) => Execute("read_custom_metadata_with_overlay", request);
+    public static string UpdateOverlayCustomMetadata(object request) => Execute("update_overlay_custom_metadata", request);
     public static string RemoveArchive(object request) => Execute("remove_archive", request);
 
     /// <summary>Moves archive-relative entries in one commit, optionally against an overlay base.
