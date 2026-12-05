@@ -917,6 +917,52 @@ fn new_archive_advanced_scroll_area_spans_available_width() {
 }
 
 #[test]
+fn extract_advanced_scroll_area_spans_available_width() {
+    let context = egui::Context::default();
+    context.all_styles_mut(|style| style.animation_time = 0.0);
+    let mut app = ZargApp {
+        operation: form(OperationKind::ExtractArchive, ""),
+        ..Default::default()
+    };
+    app.operation.extract_tab = ExtractTab::Advanced;
+
+    for (width, height) in [(500.0, 100.0), (700.0, 100.0), (500.0, 400.0)] {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
+        for frame in 0..3 {
+            context
+                .run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(screen),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let right = ui.available_rect_before_wrap().right();
+                        let output = app.render_extract_scroll_area(ui);
+                        if height == 100.0 {
+                            assert!(output.content_size.y > output.inner_rect.height());
+                            if frame == 2 {
+                                let scrollbar = ui.ctx().read_response(output.id.with(1)).unwrap();
+                                let expected = right - ui.spacing().scroll.bar_outer_margin;
+                                assert!(
+                                    (scrollbar.rect.right() - expected).abs() <= 1.0,
+                                    "scrollbar ends at {}, expected {expected}",
+                                    scrollbar.rect.right()
+                                );
+                            }
+                        }
+                        assert!(
+                            (ui.min_rect().right() - right).abs() <= 1.0,
+                            "scroll area ends at {}, expected {right}",
+                            ui.min_rect().right()
+                        );
+                    },
+                )
+                .drop_without_applying_deltas();
+        }
+    }
+}
+
+#[test]
 fn new_archive_tabs_switch_and_preserve_values_and_validation() {
     let context = egui::Context::default();
     let mut app = ZargApp {
