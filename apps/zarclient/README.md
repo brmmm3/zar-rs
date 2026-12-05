@@ -1,6 +1,6 @@
 # zarclient
 
-`zarclient` is a Rust client for [zarserver](./zarserver.md). It uses the
+`zarclient` is a Rust client for [zarserver](../zarserver/README.md). It uses the
 server's versioned protocol and zarlib's TLS, authentication, archive, and
 streaming APIs; it is not wire-compatible with the streaming examples or
 `zcopy`. Server permissions and source restrictions apply to every operation.
@@ -207,7 +207,7 @@ Select the `public` or `user` namespace explicitly. For a public directory,
 provide the archive filename; a public single-file source needs no filename.
 For the user namespace, the archive defaults to `<username>.zar` when omitted.
 A missing user archive is created only by a successful write. Archive naming,
-permissions, and selection rules are defined in [zarserver](./zarserver.md).
+permissions, and selection rules are defined in [zarserver](../zarserver/README.md).
 
 Support server info, archive and entry listing, download, upload, user archive
 and entry deletion and rename, commit detail and encryption changes, commit
