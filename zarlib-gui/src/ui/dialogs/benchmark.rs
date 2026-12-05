@@ -218,7 +218,7 @@ impl ZargApp {
         let mut start = false;
         let mut cancel = false;
         let size_key = "benchmark";
-        let size = self.dialog_size(size_key, [560.0, 240.0]);
+        let size = self.dialog_size(size_key, [560.0, 280.0]);
         let mut actual_size = None;
         let state = &mut self.benchmark;
         let viewport_id = egui::ViewportId::from_hash_of("benchmark-dialog");

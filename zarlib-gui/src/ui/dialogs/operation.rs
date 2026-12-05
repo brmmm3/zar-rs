@@ -292,7 +292,7 @@ impl ZargApp {
         } else if kind == OperationKind::RemoveCommits {
             [440.0, 190.0]
         } else if kind == OperationKind::ExtractArchive {
-            [500.0, 230.0]
+            [500.0, 240.0]
         } else if kind == OperationKind::UndoCommits {
             [500.0, 100.0]
         } else if kind == OperationKind::ChangeCommits {
@@ -393,10 +393,7 @@ impl ZargApp {
                         .show(ui, |ui| {
                             self.render_extract_tabs(ui);
                             ui.separator();
-                            egui::ScrollArea::vertical()
-                                .id_salt(("extract-form", self.operation.extract_tab.label()))
-                                .scroll_bar_rect(ui.max_rect())
-                                .show(ui, |ui| self.render_extract_tab_contents(ui));
+                            self.render_extract_scroll_area(ui);
                         });
                 } else {
                     // Keep the action buttons visible while the remaining form scrolls.
@@ -1486,6 +1483,17 @@ impl ZargApp {
             .auto_shrink([false, true])
             .scroll_bar_rect(ui.max_rect())
             .show(ui, |ui| self.render_new_archive_tab_contents(ui))
+    }
+
+    fn render_extract_scroll_area(
+        &mut self,
+        ui: &mut egui::Ui,
+    ) -> egui::scroll_area::ScrollAreaOutput<()> {
+        egui::ScrollArea::vertical()
+            .id_salt(("extract-form", self.operation.extract_tab.label()))
+            .auto_shrink([false, true])
+            .scroll_bar_rect(ui.max_rect())
+            .show(ui, |ui| self.render_extract_tab_contents(ui))
     }
 
     fn render_new_archive_tab_contents(&mut self, ui: &mut egui::Ui) {
