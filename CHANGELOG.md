@@ -34,10 +34,14 @@ until a version is released.
   addition, and extraction.
 - Added the `zarg --context compress-to-zar` action for staging selected
   inputs in a new archive.
+- Added CoreZAR, a Swift package wrapping the czarlib API, with streaming
+  adapters, tests, and native-library build scripts for supported platforms.
 
 ### Changed
 
 - Updated dependencies.
+- Packaging workflows now use `SOURCE_DATE_EPOCH` for reproducible build
+  timestamps, defaulting to the latest commit timestamp when it is unset.
 - New and rewritten encrypted commits expose their names for selection without
   unlocking. Legacy encrypted names still require passwords until rewritten;
   names read while locked are not authenticated.
