@@ -62,6 +62,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Set source epoch
+        shell: bash
+        run: |
+          epoch="$(git show -s --format=%ct "$GITHUB_SHA")"
+          [[ "$epoch" =~ ^[0-9]+$ ]] || { echo "Invalid source commit timestamp" >&2; exit 1; }
+          echo "SOURCE_DATE_EPOCH=$epoch" >> "$GITHUB_ENV"
       - name: Download Linux binaries from successful same-commit CI run
         id: reuse
         if: matrix.format != 'flatpak' && needs.find-reusable-ci-run.outputs.run_id != ''
@@ -168,6 +174,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Set source epoch
+        shell: pwsh
+        run: |
+          $epoch = git show -s --format=%ct $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0 -or $epoch -notmatch '^\d+$') {
+            throw "Invalid source commit timestamp"
+          }
+          "SOURCE_DATE_EPOCH=$epoch" >> $env:GITHUB_ENV
       - name: Download Windows binaries from successful same-commit CI run
         id: reuse
         if: needs.find-reusable-ci-run.outputs.run_id != ''
@@ -265,6 +279,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Set source epoch
+        shell: bash
+        run: |
+          epoch="$(git show -s --format=%ct "$GITHUB_SHA")"
+          [[ "$epoch" =~ ^[0-9]+$ ]] || { echo "Invalid source commit timestamp" >&2; exit 1; }
+          echo "SOURCE_DATE_EPOCH=$epoch" >> "$GITHUB_ENV"
       - name: Download macOS binaries from successful same-commit CI run
         id: reuse
         if: needs.find-reusable-ci-run.outputs.run_id != ''

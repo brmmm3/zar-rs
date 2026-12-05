@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -42,6 +43,22 @@ class PackagingFailure(Exception):
 def command(args: list[str], env: dict[str, str] | None = None) -> None:
     print("+", subprocess.list2cmdline(args), flush=True)
     subprocess.run(args, cwd=ROOT, env=env, check=True)
+
+
+def packaging_environment(env: dict[str, str] | None = None) -> dict[str, str]:
+    result = os.environ.copy() if env is None else env.copy()
+    epoch = result.get("SOURCE_DATE_EPOCH", "").strip()
+    if not epoch:
+        epoch = subprocess.run(
+            ["git", "-C", str(ROOT), "log", "-1", "--format=%ct", "HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+    if re.fullmatch(r"[0-9]+", epoch) is None:
+        raise PackagingFailure("SOURCE_DATE_EPOCH must be a non-negative integer")
+    result["SOURCE_DATE_EPOCH"] = epoch
+    return result
 
 
 def require(name: str) -> str:
@@ -138,7 +155,7 @@ def install_linux_tools() -> dict[str, str]:
 
 def build_linux_packages(v3: bool = False, dist: Path | None = None) -> None:
     tools_env = install_linux_tools()
-    env = compiler_environment(v3)
+    env = packaging_environment(compiler_environment(v3))
     env.update({key: tools_env[key] for key in ("APPIMAGETOOL", "APPIMAGE_EXTRACT_AND_RUN")})
     if dist is not None:
         env["DIST_DIR"] = str(dist)
@@ -213,7 +230,7 @@ def build_windows_installers(v3: bool = False, dist: Path | None = None) -> None
             "--target",
             target,
         ],
-        env=compiler_environment(v3),
+        env=packaging_environment(compiler_environment(v3)),
     )
     binary_directory = ROOT / "target" / target / "release"
     args = [
@@ -224,13 +241,13 @@ def build_windows_installers(v3: bool = False, dist: Path | None = None) -> None
     ]
     if dist is not None:
         args.append(f"/O{dist}")
-    command([*args, str(installer)])
+    command([*args, str(installer)], env=packaging_environment())
 
 
 def build_macos_packages(v3: bool = False, dist: Path | None = None) -> None:
     require("cargo")
     script = ROOT / "packaging" / "macos" / "build-packages.sh"
-    env = compiler_environment(v3)
+    env = packaging_environment(compiler_environment(v3))
     if dist is not None:
         env["DIST_DIR"] = str(dist)
         env.pop("BIN_DIR", None)

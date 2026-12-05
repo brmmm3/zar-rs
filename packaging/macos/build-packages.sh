@@ -8,6 +8,7 @@
 #   BIN_DIR        directory holding zarc and zarg (default: target/release)
 #   SKIP_BUILD=1   do not run cargo
 #   DIST_DIR       package output and work directory (default: dist/)
+#   SOURCE_DATE_EPOCH  package timestamp (default: checked-out commit time)
 #   CODESIGN_IDENTITY   optional "Developer ID Application" identity for signing
 #   INSTALLER_IDENTITY  optional "Developer ID Installer" identity for the pkg
 #
@@ -19,6 +20,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DIST="${DIST_DIR:-$ROOT/dist}"
 BIN_DIR="${BIN_DIR:-$ROOT/target/release}"
+if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
+    SOURCE_DATE_EPOCH="$(git -C "$ROOT" log -1 --format=%ct HEAD)"
+fi
+[[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]] || {
+    echo "error: SOURCE_DATE_EPOCH must be a non-negative integer" >&2
+    exit 1
+}
+export SOURCE_DATE_EPOCH
 VERSION="$(awk '
     /^\[workspace\.package\]$/ { in_workspace=1; next }
     /^\[/ { in_workspace=0 }
