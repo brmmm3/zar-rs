@@ -4,18 +4,19 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
-from datetime import date
 import json
 import os
-from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
-from typing import Callable
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+from typing import Callable
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -253,7 +254,11 @@ def run(
     env: dict[str, str] | None = None,
     timeout: int = 3600,
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    display_command = (
+        subprocess.list2cmdline(command) if os.name == "nt" else shlex.join(command)
+    )
+    print(f"  Running: {display_command}", file=sys.stderr, flush=True)
+    result = subprocess.run(
         command,
         cwd=cwd,
         env=env,
@@ -262,6 +267,8 @@ def run(
         check=False,
         timeout=timeout,
     )
+    print(f"  Finished with exit code {result.returncode}.", file=sys.stderr, flush=True)
+    return result
 
 
 def command_failure(result: subprocess.CompletedProcess[str]) -> str:
@@ -836,18 +843,44 @@ def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
     )
     args = parser.parse_args(argv)
     try:
+        total_steps = 10
+        print(
+            f"[1/{total_steps}] Discovering workspace packages and modules...",
+            file=sys.stderr,
+            flush=True,
+        )
         packages = workspace_packages(root)
         modules = discover_modules(root, packages)
+        print(f"  Discovered {len(modules)} modules.", file=sys.stderr, flush=True)
         with tempfile.TemporaryDirectory(prefix="zar-test-coverage-") as directory:
             temp = Path(directory)
-            collect_safely(modules, ("Rust",), collect_rust, temp, root)
-            collect_safely(modules, ("Python",), collect_python, temp, root)
-            collect_safely(modules, ("Go",), collect_go, temp, root)
-            collect_safely(modules, ("JavaScript",), collect_node, temp, root)
-            collect_safely(modules, ("Java",), collect_java, temp, root)
-            collect_safely(modules, ("C#",), collect_dotnet, temp, root)
-            collect_safely(modules, ("Lua",), collect_lua, root)
-            collect_safely(modules, ("C", "C++"), collect_cpp, root)
+            collectors: list[
+                tuple[str, tuple[str, ...], Callable[..., None], tuple[object, ...]]
+            ] = [
+                ("Rust", ("Rust",), collect_rust, (temp, root)),
+                ("Python", ("Python",), collect_python, (temp, root)),
+                ("Go", ("Go",), collect_go, (temp, root)),
+                ("Node.js", ("JavaScript",), collect_node, (temp, root)),
+                ("Java", ("Java",), collect_java, (temp, root)),
+                ("C#", ("C#",), collect_dotnet, (temp, root)),
+                ("Lua", ("Lua",), collect_lua, (root,)),
+                ("C/C++", ("C", "C++"), collect_cpp, (root,)),
+            ]
+            for step, (name, languages, collector, collector_args) in enumerate(
+                collectors, start=2
+            ):
+                print(
+                    f"[{step}/{total_steps}] Collecting {name} coverage...",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                collect_safely(modules, languages, collector, *collector_args)
+                print(f"  Finished {name} coverage.", file=sys.stderr, flush=True)
+        print(
+            f"[{total_steps}/{total_steps}] Writing Markdown report...",
+            file=sys.stderr,
+            flush=True,
+        )
         output = args.output if args.output.is_absolute() else root / args.output
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(markdown(modules, root=root), encoding="utf-8")

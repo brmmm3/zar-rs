@@ -1,16 +1,18 @@
+import io
 import json
 import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
 from report_test_coverage import (
     Module,
-    command_failure,
-    collect_safely,
     collect_rust,
+    collect_safely,
+    command_failure,
     discover_modules,
     main,
     markdown,
@@ -19,6 +21,7 @@ from report_test_coverage import (
     parse_go_profile,
     parse_jacoco,
     parse_node_coverage,
+    run,
 )
 
 
@@ -194,6 +197,19 @@ class CoverageReportTests(unittest.TestCase):
         )
         self.assertIn("tests/test_cli.py::test_failure", test_failure)
 
+    def test_run_reports_current_command_and_exit_status(self):
+        output = io.StringIO()
+        completed = subprocess.CompletedProcess(["echo", "coverage"], 0, "", "")
+        with (
+            patch("report_test_coverage.subprocess.run", return_value=completed),
+            redirect_stderr(output),
+        ):
+            result = run(["echo", "coverage"], cwd=Path("."))
+
+        self.assertIs(result, completed)
+        self.assertIn("Running: echo coverage", output.getvalue())
+        self.assertIn("Finished with exit code 0", output.getvalue())
+
     def test_rust_report_retains_partial_coverage_when_tests_fail(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -258,9 +274,14 @@ class CoverageReportTests(unittest.TestCase):
                 patch("report_test_coverage.discover_modules", return_value=[module]),
                 patch("report_test_coverage.collect_rust", side_effect=OSError("test setup failed")),
             ):
-                result = main(["--output", str(output)], root=root)
+                progress = io.StringIO()
+                with redirect_stderr(progress):
+                    result = main(["--output", str(output)], root=root)
 
             self.assertEqual(result, 1)
+            self.assertIn("[1/10] Discovering workspace packages", progress.getvalue())
+            self.assertIn("[2/10] Collecting Rust coverage", progress.getvalue())
+            self.assertIn("[10/10] Writing Markdown report", progress.getvalue())
             report = output.read_text(encoding="utf-8")
             self.assertIn("test setup failed", report)
             self.assertIn("| core | src/lib.rs | Rust |", report)
