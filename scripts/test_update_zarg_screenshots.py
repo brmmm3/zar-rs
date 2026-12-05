@@ -415,6 +415,7 @@ Layer 5 (pos 0x50000000):
                 mock.patch.object(screenshots, "ARCHIVE", archive),
                 mock.patch.object(screenshots.sys, "platform", "linux"),
                 mock.patch.dict(screenshots.os.environ, {"DISPLAY": ":host"}),
+                mock.patch.object(screenshots, "capture_backend", return_value="weston"),
                 mock.patch.object(screenshots.shutil, "which", return_value="/available"),
                 mock.patch.object(screenshots, "run", side_effect=automate),
                 mock.patch.object(screenshots, "encrypted_fixture"),
@@ -447,6 +448,7 @@ Layer 5 (pos 0x50000000):
             with (
                 mock.patch.object(screenshots, "ARCHIVE", archive),
                 mock.patch.object(screenshots.sys, "platform", "linux"),
+                mock.patch.object(screenshots, "capture_backend", return_value="weston"),
                 mock.patch.object(screenshots.shutil, "which", return_value="/available"),
                 mock.patch.object(screenshots, "run", side_effect=ValueError("wrong window")),
                 mock.patch.object(screenshots, "encrypted_fixture"),
@@ -482,6 +484,7 @@ Layer 5 (pos 0x50000000):
             with (
                 mock.patch.object(screenshots, "ARCHIVE", archive),
                 mock.patch.object(screenshots.sys, "platform", "linux"),
+                mock.patch.object(screenshots, "capture_backend", return_value="weston"),
                 mock.patch.object(screenshots.shutil, "which", return_value="/available"),
                 mock.patch.object(screenshots, "run", side_effect=partial_capture),
                 mock.patch.object(screenshots, "encrypted_fixture"),
@@ -494,6 +497,197 @@ Layer 5 (pos 0x50000000):
             self.assertTrue(all((media / name).read_bytes() == b"old" for name in filenames))
             server.terminate.assert_called_once()
             bus.terminate.assert_called_once()
+
+
+    def test_session_capture_command_prefers_spectacle(self):
+        with (
+            mock.patch.dict(
+                screenshots.os.environ, {"WAYLAND_DISPLAY": "wayland-0"}, clear=True
+            ),
+            mock.patch.object(
+                screenshots.shutil,
+                "which",
+                side_effect=lambda name, path=None: (
+                    "/usr/bin/spectacle" if name == "spectacle" else None
+                ),
+            ),
+        ):
+            command = screenshots.session_capture_command(Path("/stage/zarg-new.png"))
+        self.assertEqual(command[0], "spectacle")
+        self.assertIn("--activewindow", command)
+        self.assertIn("/stage/zarg-new.png", command)
+
+    def test_backend_requires_display_and_honors_weston_override(self):
+        with mock.patch.dict(screenshots.os.environ, {}, clear=True):
+            self.assertIsNone(screenshots.session_capture_command(Path("probe.png")))
+            self.assertEqual(screenshots.capture_backend(), "weston")
+        with mock.patch.object(
+            screenshots, "session_capture_command", return_value=["spectacle"]
+        ):
+            self.assertEqual(screenshots.capture_backend(), "session")
+            self.assertEqual(screenshots.capture_backend(force_weston=True), "weston")
+
+    def test_session_environment_keeps_desktop_but_isolates_config(self):
+        host = {
+            "DISPLAY": ":0",
+            "WAYLAND_DISPLAY": "wayland-0",
+            "XDG_RUNTIME_DIR": "/run/user/1000",
+            "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
+            "SSH_AUTH_SOCK": "/host/agent",
+            "GNOME_KEYRING_CONTROL": "/host/keyring",
+            "HOME": "/home/host",
+            "XDG_CONFIG_HOME": "/home/host/.config",
+        }
+        with mock.patch.dict(screenshots.os.environ, host, clear=True):
+            env = screenshots.session_environment(Path("/private"))
+        self.assertEqual(env["DISPLAY"], ":0")
+        self.assertEqual(env["WAYLAND_DISPLAY"], "wayland-0")
+        self.assertEqual(env["XDG_RUNTIME_DIR"], "/run/user/1000")
+        self.assertEqual(env["DBUS_SESSION_BUS_ADDRESS"], "unix:path=/run/user/1000/bus")
+        self.assertEqual(env["HOME"], "/private")
+        self.assertEqual(env["XDG_CONFIG_HOME"], "/private/config")
+        self.assertNotIn("SSH_AUTH_SOCK", env)
+        self.assertNotIn("GNOME_KEYRING_CONTROL", env)
+
+    def test_stale_accessibility_bus_is_restarted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bus_path = Path(directory) / "bus_0"
+            address = mock.Mock()
+            address.stdout = f"('unix:path={bus_path},guid=abc',)"
+
+            def gdbus(*args, **kwargs):
+                if "systemctl" in args:
+                    listener = socket.socket(socket.AF_UNIX)
+                    listener.bind(str(bus_path))
+                    self.addCleanup(listener.close)
+                    return mock.Mock()
+                return address
+
+            with (
+                mock.patch.object(screenshots.shutil, "which", return_value="/usr/bin/systemctl"),
+                mock.patch.object(screenshots, "run", side_effect=gdbus) as call,
+            ):
+                screenshots.ensure_session_atspi_bus({})
+            self.assertIn(
+                ("systemctl", "--user", "restart", "at-spi-dbus-bus.service"),
+                [item.args[:4] for item in call.call_args_list],
+            )
+            call.reset_mock()
+            call.side_effect = lambda *args, **kwargs: address
+            with mock.patch.object(screenshots, "run", side_effect=call.side_effect) as healthy:
+                screenshots.ensure_session_atspi_bus({})
+            self.assertEqual(len(healthy.call_args_list), 1)
+
+    def test_session_atspi_restores_previous_status(self):
+        responses = {"IsEnabled": "(<false>,)", "ScreenReaderEnabled": "(<true>,)"}
+
+        def gdbus(*args, **kwargs):
+            result = mock.Mock()
+            result.stdout = responses[args[-1]] if args[-1] in responses else ""
+            return result
+
+        env = {"DBUS_SESSION_BUS_ADDRESS": "unix:path=/session/bus"}
+        with mock.patch.object(screenshots, "run", side_effect=gdbus) as call:
+            previous = screenshots.session_atspi(env)
+            self.assertEqual(
+                previous, {"IsEnabled": False, "ScreenReaderEnabled": True}
+            )
+            call.reset_mock()
+            screenshots.restore_atspi(env, previous)
+        self.assertEqual(
+            [item.args[-2:] for item in call.call_args_list],
+            [("IsEnabled", "<false>"), ("ScreenReaderEnabled", "<true>")],
+        )
+
+    def test_capture_active_window_trims_shadow(self):
+        with tempfile.TemporaryDirectory() as directory:
+            staging = Path(directory)
+            process = mock.Mock()
+            process.poll.return_value = None
+
+            def shoot(*args, **kwargs):
+                image = Image.new("RGBA", (200, 100), (0, 0, 0, 128))
+                window = Image.new("RGBA", (160, 80), (10, 20, 30, 255))
+                image.paste(window, (20, 10))
+                image.save(staging / "zarg-test.png")
+
+            with (
+                mock.patch.object(screenshots.time, "sleep"),
+                mock.patch.object(
+                    screenshots, "session_capture_command", return_value=["capture"]
+                ),
+                mock.patch.object(screenshots, "run", side_effect=shoot),
+            ):
+                screenshots.capture_active_window(staging, staging, "test", process, {})
+            with Image.open(staging / "zarg-test.png") as image:
+                self.assertEqual(image.size, (160, 80))
+
+    def test_capture_active_window_without_tool_fails(self):
+        process = mock.Mock()
+        process.poll.return_value = None
+        with (
+            mock.patch.object(screenshots.time, "sleep"),
+            mock.patch.object(
+                screenshots, "session_capture_command", return_value=None
+            ),
+            mock.patch.object(screenshots, "run") as capture,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "capture tool"):
+                screenshots.capture_active_window(
+                    Path("/tmp"), Path("/tmp"), "test", process, {}
+                )
+        capture.assert_not_called()
+
+    def test_session_walkthrough_skips_weston_and_restores_accessibility(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            media = root / "media"
+            media.mkdir()
+            archive = root / "archive_with_history.zar"
+            archive.write_bytes(b"fixture")
+            filenames = {f"zarg-{name}.png" for name in screenshots.SCREENSHOTS}
+            for name in filenames:
+                (media / name).write_bytes(b"old")
+
+            def automate(*args, **kwargs):
+                self.assertEqual(args[2], "--automate")
+                self.assertEqual(args[5], "session")
+                work = Path(args[3])
+                self.assertEqual(kwargs["env"]["WAYLAND_DISPLAY"], "wayland-0")
+                self.assertEqual(kwargs["env"]["XDG_CONFIG_HOME"], str(work / "config"))
+                self.assertIn(
+                    "includeShadow=false",
+                    (work / "config" / "spectaclerc").read_text(encoding="utf-8"),
+                )
+                for name in filenames:
+                    (Path(args[4]) / name).write_bytes(b"new")
+
+            with (
+                mock.patch.object(screenshots, "ARCHIVE", archive),
+                mock.patch.object(screenshots.sys, "platform", "linux"),
+                mock.patch.dict(
+                    screenshots.os.environ, {"WAYLAND_DISPLAY": "wayland-0"}
+                ),
+                mock.patch.object(screenshots.shutil, "which", return_value="/available"),
+                mock.patch.object(screenshots, "run", side_effect=automate),
+                mock.patch.object(screenshots, "encrypted_fixture"),
+                mock.patch.object(screenshots, "ensure_session_atspi_bus"),
+                mock.patch.object(
+                    screenshots, "session_atspi", return_value={"IsEnabled": False}
+                ) as save,
+                mock.patch.object(screenshots, "restore_atspi") as restore,
+                mock.patch.object(screenshots, "start_session_bus") as bus,
+                mock.patch.object(screenshots, "start_weston") as weston,
+            ):
+                screenshots.main(media)
+
+            self.assertTrue(
+                all((media / name).read_bytes() == b"new" for name in filenames)
+            )
+            save.assert_called_once()
+            restore.assert_called_once_with(mock.ANY, {"IsEnabled": False})
+            bus.assert_not_called()
+            weston.assert_not_called()
 
 
 if __name__ == "__main__":
