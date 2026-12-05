@@ -105,6 +105,54 @@ final class StreamSupport {
         }
     }
 
+    static String inspect(SeekableByteChannel archive, String operation, String options)
+            throws ZarException {
+        return inspect(archive, operation, options, null);
+    }
+
+    static String inspect(SeekableByteChannel archive, String operation, String options,
+            ZarLibrary.ArchiveCallbacks callbacks) throws ZarException {
+        Objects.requireNonNull(archive, "archive");
+        Objects.requireNonNull(operation, "operation");
+        Objects.requireNonNull(options, "options");
+        if (callbacks != null && callbacks.confirmOverwrite() != null)
+            throw new IllegalArgumentException("overwrite callbacks are not supported for bounded readers");
+        cStringCheck(operation, "operation");
+        cStringCheck(options, "options");
+        try (Arena arena = Arena.ofShared()) {
+            AtomicReference<Throwable> failure = new AtomicReference<>();
+            MemorySegment source = stream(arena, new Callbacks(archive, null, null, failure));
+            MemorySegment response = arena.allocate(ADDRESS);
+            MemorySegment error = arena.allocate(ADDRESS);
+            int status;
+            if (callbacks == null) {
+                MethodHandle call = ZarLibrary.downcall("czarlib_execute_reader_json",
+                        FunctionDescriptor.of(ValueLayout.JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+                status = (int) call.invokeExact(source, arena.allocateFrom(operation),
+                        arena.allocateFrom(options), response, error);
+            } else {
+                MemorySegment controls = ControlSupport.nativeCallbacks(arena,
+                        new ControlSupport.Callbacks(callbacks, failure));
+                MethodHandle call = ZarLibrary.downcall("czarlib_execute_reader_json_with_callbacks",
+                        FunctionDescriptor.of(ValueLayout.JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+                status = (int) call.invokeExact(source, arena.allocateFrom(operation),
+                        arena.allocateFrom(options), controls, response, error);
+            }
+            MemorySegment result = response.get(ADDRESS, 0);
+            try {
+                check(status, error, failure);
+                if (result.equals(MemorySegment.NULL)) throw new ZarException("czarlib returned no response");
+                return result.reinterpret(Long.MAX_VALUE).getString(0);
+            } finally {
+                if (!result.equals(MemorySegment.NULL)) ZarLibrary.freeString(result);
+            }
+        } catch (ZarException e) {
+            throw e;
+        } catch (Throwable e) {
+            throw new ZarException("FFM streaming call failed", e);
+        }
+    }
+
     private static void cStringCheck(String value, String name) throws ZarException {
         if (value != null && value.indexOf('\0') >= 0)
             throw new ZarException(name + " contains a NUL character");

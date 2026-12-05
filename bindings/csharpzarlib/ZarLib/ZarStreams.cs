@@ -57,6 +57,16 @@ public static partial class ZarLibrary
         in NativeStream archive, byte[] path, in NativeStream destination,
         byte[] optionsJson, out ulong written, out IntPtr errorMessage);
 
+    [DllImport(NativeName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int czarlib_execute_reader_json(
+        in NativeStream archive, byte[] operation, byte[] optionsJson,
+        out IntPtr responseJson, out IntPtr errorMessage);
+
+    [DllImport(NativeName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int czarlib_execute_reader_json_with_callbacks(
+        in NativeStream archive, byte[] operation, byte[] optionsJson,
+        in NativeProgressCallbacks callbacks, out IntPtr responseJson, out IntPtr errorMessage);
+
     internal sealed class StreamCall : IDisposable
     {
         private readonly List<GCHandle> _handles = new();
@@ -197,6 +207,73 @@ public static partial class ZarLibrary
 
     private static byte[] StreamOptions(object? options) =>
         Utf8Z(options is string json ? json : JsonSerializer.Serialize(options ?? new { }, JsonOptions));
+
+    /// <summary>
+    /// Executes a bounded archive operation on a seekable stream.
+    /// The source must remain unchanged, and its position is not preserved.
+    /// Options require limits; extraction additionally requires max_total_size.
+    /// </summary>
+    public static string InspectArchiveStream(Stream archive, string operation, object options)
+        => InspectArchiveStreamCore(archive, operation, options, null);
+
+    /// <summary>Inspects a bounded reader with cooperative I/O progress and cancellation.</summary>
+    public static string InspectArchiveStream(Stream archive, string operation, object options, ArchiveCallbacks callbacks)
+    {
+        ArgumentNullException.ThrowIfNull(callbacks);
+        return InspectArchiveStreamCore(archive, operation, options, callbacks);
+    }
+
+    private static string InspectArchiveStreamCore(Stream archive, string operation, object options, ArchiveCallbacks? callbacks)
+    {
+        ArgumentNullException.ThrowIfNull(archive);
+        ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(options);
+        if (!archive.CanRead || !archive.CanSeek)
+            throw new ArgumentException("Archive must be readable and seekable.", nameof(archive));
+        using var call = new StreamCall();
+        var nativeArchive = call.Add(archive);
+        int status;
+        IntPtr response, error;
+        if (callbacks is null)
+        {
+            status = czarlib_execute_reader_json(in nativeArchive, Utf8Z(operation),
+                StreamOptions(options), out response, out error);
+        }
+        else
+        {
+            if (callbacks.ConfirmOverwrite is not null)
+                throw new ArgumentException("Overwrite callbacks are not supported for bounded readers.", nameof(callbacks));
+            NativeProgressEvent? progress = callbacks.OnProgress is null ? null : (_, kind, message, value) =>
+            {
+                if (call.Failure is not null) return 1;
+                try
+                {
+                    callbacks.OnProgress((ProgressEvent)kind, Marshal.PtrToStringUTF8(message)
+                        ?? throw new InvalidOperationException("Native progress message is null."), value);
+                    return 0;
+                }
+                catch (Exception ex) { call.Failure ??= ExceptionDispatchInfo.Capture(ex); return 1; }
+            };
+            NativeIsCancelled? cancelled = callbacks.IsCancelled is null ? null : _ =>
+            {
+                if (call.Failure is not null) return -1;
+                try { return callbacks.IsCancelled() ? 1 : 0; }
+                catch (Exception ex) { call.Failure ??= ExceptionDispatchInfo.Capture(ex); return -1; }
+            };
+            var native = new NativeProgressCallbacks
+            {
+                Event = progress is null ? IntPtr.Zero : Marshal.GetFunctionPointerForDelegate(progress),
+                IsCancelled = cancelled is null ? IntPtr.Zero : Marshal.GetFunctionPointerForDelegate(cancelled),
+            };
+            status = czarlib_execute_reader_json_with_callbacks(in nativeArchive, Utf8Z(operation),
+                StreamOptions(options), in native, out response, out error);
+            GC.KeepAlive(progress);
+            GC.KeepAlive(cancelled);
+        }
+        var responseText = TakeString(response);
+        call.Complete(status, error);
+        return responseText ?? throw new ZarException(2, "czarlib returned no response");
+    }
 
     /// <summary>Creates an archive from readable streams. The output must be empty, writable and seekable.</summary>
     public static void CreateArchiveFromReaders(Stream archive, IEnumerable<ZarStreamInput> inputs, object? options = null)

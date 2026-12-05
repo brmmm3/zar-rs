@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -22,6 +22,56 @@ function tarFile(name, contents) {
   header.write(`${checksum.toString(8).padStart(6, "0")}\0 `, 148, "ascii");
   return Buffer.concat([header, data, Buffer.alloc((512 - data.length % 512) % 512)]);
 }
+
+test("WASI progress, cancellation, and overwrite callbacks", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "wasizarlib-controls-"));
+  try {
+    await writeFile(path.join(directory, "input"), "new");
+    const zar = await createWasizarlib({ preopens: { "/data": directory } });
+    zar.execute("create_archive", JSON.stringify({ archive: "/data/archive.zar", paths: ["/data/input"] }));
+    await mkdir(path.join(directory, "output/data"), { recursive: true });
+    await writeFile(path.join(directory, "output/data/input"), "old");
+    const request = JSON.stringify({ archive: "/data/archive.zar", destination: "/data/output", existing: "ask" });
+    const events = [], prompts = [];
+    zar.executeWithCallbacks("extract_archive", request, {
+      onProgress: (kind, message, value) => events.push([kind, message, value]),
+      confirmOverwrite: (prompt) => { prompts.push(prompt); return "no"; },
+    });
+    assert.ok(events.length && prompts.length);
+    assert.equal(await readFile(path.join(directory, "output/data/input"), "utf8"), "old");
+    zar.executeWithCallbacks("extract_archive", request, { confirmOverwrite: () => "yes" });
+    assert.equal(await readFile(path.join(directory, "output/data/input"), "utf8"), "new");
+    const check = JSON.stringify({ archive: "/data/archive.zar" });
+    assert.throws(() => zar.executeWithCallbacks("check_archive", check, { isCancelled: () => true }), /cancel/i);
+    const marker = new Error("callback failure");
+    assert.throws(() => zar.executeWithCallbacks("check_archive", check, { onProgress: () => { throw marker; } }),
+      (error) => error === marker);
+    assert.throws(() => zar.executeWithCallbacks("check_archive", check, { isCancelled: () => 1 }), /invalid synchronous/);
+    assert.throws(() => zar.executeWithCallbacks("list_archive", check, {}), /not supported/);
+    const byteRequest = JSON.stringify({
+      archive_bytes: [...await readFile(path.join(directory, "archive.zar"))],
+      limits: {
+        max_archive_bytes: 1000000, max_commits: 20, max_total_header_size: 1000000,
+        max_frame_payload_size: 1000000, max_uncompressed_block_size: 1000000,
+        max_blocks: 100, max_logical_header_size: 1000000, max_memory_kib: 0,
+        max_iterations: 0, max_parallelism: 0, max_total_kib_iterations: 0,
+      },
+    });
+    let read = 0n;
+    zar.executeWithCallbacks("list_archive_bytes", byteRequest, {
+      onProgress: (kind, _, value) => { if (kind === "advance") read += value; },
+    });
+    assert.ok(read > 0n);
+    read = 0n;
+    assert.throws(() => zar.executeWithCallbacks("list_archive_bytes", byteRequest, {
+      onProgress: (kind, _, value) => { if (kind === "advance") read += value; },
+      isCancelled: () => read > 0n,
+    }), /cancel/i);
+    assert.ok(read > 0n);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 test("WASI extracts external tar archives", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "wasizarlib-tar-"));

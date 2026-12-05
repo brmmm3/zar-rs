@@ -1,11 +1,15 @@
-use crate::{content_aead, encoding_options, parse_encryption_scope, password_set, runtime_error};
+use crate::{
+    PythonProgress, bounded_limits, content_aead, encoding_options, filters, finish_control,
+    metadata_dict, parse_encryption_scope, password_set, runtime_error, toc_dicts,
+    validate_bounded_reader,
+};
 use pyo3::exceptions::{
     PyBlockingIOError, PyBrokenPipeError, PyConnectionAbortedError, PyConnectionRefusedError,
     PyConnectionResetError, PyEOFError, PyOSError, PyTimeoutError, PyTypeError, PyValueError,
 };
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes};
-use std::collections::HashMap;
+use pyo3::types::{PyBool, PyBytes, PyDict};
+use std::collections::{BTreeMap, HashMap};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -525,4 +529,184 @@ pub(crate) fn extract_file_to_stream(
         .map_err(|error| error.to_string())
     });
     finish(result, &error)
+}
+
+enum BoundedReadResult {
+    Listing(zarlib::Toc),
+    Metadata(BTreeMap<String, zarlib::MetadataType>),
+    Files(HashMap<String, Vec<u8>>),
+    CommitIds(Vec<[u8; 4]>),
+    CommitId([u8; 4]),
+    Archive(Vec<u8>),
+}
+
+#[pyfunction]
+#[pyo3(signature = (
+    archive, operation, *, limits, max_total_size = None, from_commit = None, to = None,
+    commit_names = None, password = None, passwords = None, include_files = None,
+    exclude_files = None, include_folders = None, exclude_folders = None,
+    name = None, target_bytes = None, include_metadata = true, include_special_entries = true,
+    on_progress = None, is_cancelled = None
+))]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn inspect_archive_stream(
+    py: Python<'_>,
+    archive: Py<PyAny>,
+    operation: &str,
+    limits: HashMap<String, u64>,
+    max_total_size: Option<u64>,
+    from_commit: Option<String>,
+    to: Option<String>,
+    commit_names: Option<Vec<String>>,
+    password: Option<Vec<u8>>,
+    passwords: Option<HashMap<String, Vec<u8>>>,
+    include_files: Option<Vec<String>>,
+    exclude_files: Option<Vec<String>>,
+    include_folders: Option<Vec<String>>,
+    exclude_folders: Option<Vec<String>>,
+    name: Option<String>,
+    target_bytes: Option<Vec<u8>>,
+    include_metadata: bool,
+    include_special_entries: bool,
+    on_progress: Option<Py<PyAny>>,
+    is_cancelled: Option<Py<PyAny>>,
+) -> PyResult<Py<PyAny>> {
+    let mode = match operation {
+        "list" => 0,
+        "metadata" => 1,
+        "extract" => 2,
+        "commit_ids" => 3,
+        "resolve_name" => 4,
+        "materialize" => 5,
+        _ => {
+            return Err(PyValueError::new_err(
+                "operation must be list, metadata, extract, commit_ids, resolve_name, or materialize",
+            ));
+        }
+    };
+    if mode == 2 && max_total_size.is_none() {
+        return Err(PyValueError::new_err(
+            "max_total_size is required for extraction",
+        ));
+    }
+    if mode == 4 && name.is_none() {
+        return Err(PyValueError::new_err("name is required for resolve_name"));
+    }
+    if mode == 5 && target_bytes.is_none() {
+        return Err(PyValueError::new_err(
+            "target_bytes is required for materialize",
+        ));
+    }
+    let (listing, password_work, max_archive_bytes) = bounded_limits(&limits)?;
+    let passwords = password_set(password, passwords)?;
+    let filters = filters(
+        include_files,
+        exclude_files,
+        include_folders,
+        exclude_folders,
+    )?;
+    let names = commit_names.unwrap_or_default();
+    let control = PythonProgress::new(py, on_progress, is_cancelled, None)?;
+    let error = Arc::new(Mutex::new(None));
+    let mut archive = PythonStream {
+        object: archive,
+        error: error.clone(),
+    };
+    let result = py.detach(|| {
+        let progress = control
+            .as_ref()
+            .map(|value| value as &dyn operations::Progress);
+        let mut archive = operations::ProgressReader::new(&mut archive, progress);
+        validate_bounded_reader(
+            &mut archive,
+            listing,
+            (mode != 3).then_some(password_work),
+            max_archive_bytes,
+        )?;
+        let selection = operations::CommitSelection {
+            from: from_commit.as_deref(),
+            to: to.as_deref(),
+            names: &names,
+        };
+        let result = match mode {
+            0 => operations::list_archive_reader_with_selection_and_limits(
+                &mut archive,
+                selection,
+                &passwords,
+                listing,
+            )
+            .map(BoundedReadResult::Listing),
+            1 => operations::read_selected_custom_metadata_from_reader_with_limits(
+                &mut archive,
+                selection,
+                &passwords,
+                listing,
+            )
+            .map(BoundedReadResult::Metadata),
+            2 => operations::extract_archive_reader_to_memory_with_limits(
+                &mut archive,
+                selection,
+                &passwords,
+                &filters,
+                listing,
+                max_total_size.expect("extraction size validated"),
+            )
+            .map(BoundedReadResult::Files),
+            3 => operations::list_commit_ids_from_reader_with_limits(
+                &mut archive,
+                listing.validation,
+                listing.max_commits,
+            )
+            .map(BoundedReadResult::CommitIds),
+            4 => operations::resolve_commit_name_from_reader_with_limits(
+                &mut archive,
+                name.as_deref().expect("name validated"),
+                &passwords,
+                listing,
+            )
+            .map(BoundedReadResult::CommitId),
+            5 => operations::apply_selected_view_to_archive_from_reader_with_limits(
+                &mut archive,
+                selection,
+                &passwords,
+                &filters,
+                target_bytes.as_deref().expect("target validated"),
+                operations::MaterializedArchiveOptions {
+                    include_metadata,
+                    include_special_entries,
+                },
+                listing,
+                max_archive_bytes,
+            )
+            .map(BoundedReadResult::Archive),
+            _ => unreachable!("reader operation validated"),
+        }
+        .map_err(|error| error.to_string())?;
+        archive
+            .check_cancelled()
+            .map_err(|error| error.to_string())?;
+        Ok(result)
+    });
+    finish(Ok(()), &error)?;
+    match finish_control(&control, result)? {
+        BoundedReadResult::Listing(toc) => Ok(toc_dicts(py, toc, None)?.into_any().unbind()),
+        BoundedReadResult::Metadata(metadata) => {
+            Ok(metadata_dict(py, metadata)?.into_any().unbind())
+        }
+        BoundedReadResult::Files(files) => {
+            let result = PyDict::new(py);
+            for (path, contents) in files {
+                result.set_item(path, PyBytes::new(py, &contents))?;
+            }
+            Ok(result.into_any().unbind())
+        }
+        BoundedReadResult::CommitIds(ids) => {
+            let ids: Vec<_> = ids.iter().map(crate::commit_id).collect();
+            Ok(ids.into_pyobject(py)?.into_any().unbind())
+        }
+        BoundedReadResult::CommitId(id) => {
+            Ok(crate::commit_id(&id).into_pyobject(py)?.into_any().unbind())
+        }
+        BoundedReadResult::Archive(bytes) => Ok(PyBytes::new(py, &bytes).into_any().unbind()),
+    }
 }

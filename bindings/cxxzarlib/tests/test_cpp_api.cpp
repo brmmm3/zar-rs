@@ -1,7 +1,9 @@
 #include "cxxzarlib/src/lib.rs.h"
+#include "cxxzarlib/controls.hpp"
 #include "rust/cxx.h"
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -81,6 +83,44 @@ void create_fixture() {
     }
     write_file("input/nested/beta.bin", bytes);
     write_file("input/empty.txt", "");
+}
+
+void test_progress_callbacks() {
+    write_file("callback-input", "new");
+    invoke("create_archive", R"({"archive":"callback.zar","paths":["callback-input"]})");
+    fs::create_directories("callback-output");
+    write_file("callback-output/callback-input", "old");
+    const std::string request = R"({"archive":"callback.zar","destination":"callback-output","existing":"ask"})";
+    std::atomic<int> events{0}, prompts{0};
+    cxxzarlib::ArchiveCallbacks callbacks;
+    callbacks.on_progress = [&](cxxzarlib::ProgressEvent, const std::string &, std::uint64_t) { ++events; };
+    callbacks.confirm_overwrite = [&](const std::string &) {
+        ++prompts;
+        return cxxzarlib::OverwriteDecision::No;
+    };
+    cxxzarlib::execute_json_with_callbacks("extract_archive", request, callbacks);
+    require(events > 0 && prompts == 1, "callbacks not invoked");
+    require(read_file("callback-output/callback-input") == "old", "overwrite declined");
+    callbacks.confirm_overwrite = [](const std::string &) { return cxxzarlib::OverwriteDecision::Yes; };
+    cxxzarlib::execute_json_with_callbacks("extract_archive", request, callbacks);
+    require(read_file("callback-output/callback-input") == "new", "overwrite accepted");
+    callbacks.is_cancelled = [] { return true; };
+    try {
+        cxxzarlib::execute_json_with_callbacks("check_archive", R"({"archive":"callback.zar"})", callbacks);
+        throw std::logic_error("cancellation was ignored");
+    } catch (const std::runtime_error &error) {
+        require(std::string(error.what()).find("cancel") != std::string::npos, "expected cancellation");
+    }
+    callbacks.is_cancelled = {};
+    callbacks.on_progress = [](cxxzarlib::ProgressEvent, const std::string &, std::uint64_t) {
+        throw std::logic_error("callback exception");
+    };
+    try {
+        cxxzarlib::execute_json_with_callbacks("check_archive", R"({"archive":"callback.zar"})", callbacks);
+        throw std::runtime_error("callback exception was ignored");
+    } catch (const std::logic_error &error) {
+        require(std::string(error.what()) == "callback exception", "expected callback exception");
+    }
 }
 
 void test_encrypted_operations() {
@@ -644,6 +684,12 @@ int main(int argc, char **argv) {
     try {
         fs::create_directories(temporary);
         fs::current_path(temporary);
+        if (argc == 2 && std::string(argv[1]) == "--progress-only") {
+            test_progress_callbacks();
+            fs::current_path(original);
+            fs::remove_all(temporary);
+            return 0;
+        }
         if (argc == 2 && std::string(argv[1]) == "--rename-only") {
             test_rename_entries();
             fs::current_path(original);
@@ -674,6 +720,7 @@ int main(int argc, char **argv) {
         }
         create_fixture();
         test_request_validation();
+        test_progress_callbacks();
         test_detailed_inspection();
         test_encrypted_operations();
         test_overlay_workflow();

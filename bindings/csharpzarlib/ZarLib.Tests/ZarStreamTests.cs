@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Xunit;
 using Zar;
 
@@ -83,6 +84,60 @@ public sealed partial class ZarLibTests
         Assert.Equal(0UL, ZarLibrary.ExtractSingleFileToWriter(archive, "empty", emptyDestination));
         Assert.Empty(emptyDestination.ToArray());
         Assert.True(archive.CanRead);
+    }
+
+    [Fact]
+    public void BoundedStreamInspection()
+    {
+        using var source = new MemoryStream(Encoding.UTF8.GetBytes("hello"));
+        using var archive = new MemoryStream();
+        ZarLibrary.CreateArchiveFromReaders(archive, [new("file", source)]);
+        var limits = new {
+            max_archive_bytes = 1000000, max_commits = 20, max_total_header_size = 1000000,
+            max_frame_payload_size = 1000000, max_uncompressed_block_size = 1000000,
+            max_blocks = 100, max_logical_header_size = 1000000, max_memory_kib = 0,
+            max_iterations = 0, max_parallelism = 0, max_total_kib_iterations = 0,
+        };
+        Assert.Equal("[\"00000001\"]", ZarLibrary.InspectArchiveStream(archive, "commit_ids", new { limits }));
+        ulong advanced = 0;
+        var callbacks = new ArchiveCallbacks { OnProgress = (kind, _, value) =>
+            { if (kind == ProgressEvent.Advance) advanced += value; } };
+        ZarLibrary.InspectArchiveStream(archive, "list", new { limits }, callbacks);
+        Assert.True(advanced > 0);
+        advanced = 0;
+        var byteRequest = new { archive_bytes = archive.ToArray().Select(value => (int)value).ToArray(), limits };
+        Assert.Contains("file", ZarLibrary.Execute("list_archive_bytes", byteRequest, callbacks));
+        Assert.True(advanced > 0);
+        advanced = 0;
+        Assert.Throws<ZarException>(() => ZarLibrary.Execute("list_archive_bytes", byteRequest,
+            new ArchiveCallbacks { OnProgress = (kind, _, value) =>
+                { if (kind == ProgressEvent.Advance) advanced += value; },
+                IsCancelled = () => advanced > 0 }));
+        Assert.True(advanced > 0);
+        Assert.Throws<ZarException>(() => ZarLibrary.InspectArchiveStream(archive, "list",
+            new { limits }, new ArchiveCallbacks { IsCancelled = () => true }));
+        advanced = 0;
+        Assert.Throws<ZarException>(() => ZarLibrary.InspectArchiveStream(archive, "list", new { limits },
+            new ArchiveCallbacks { OnProgress = (kind, _, value) =>
+                { if (kind == ProgressEvent.Advance) advanced += value; },
+                IsCancelled = () => advanced > 0 }));
+        Assert.True(advanced > 0);
+        Assert.Throws<ArgumentException>(() => ZarLibrary.InspectArchiveStream(archive, "list",
+            new { limits }, new ArchiveCallbacks { ConfirmOverwrite = _ => OverwriteDecision.Yes }));
+        var callbackFailure = new IOException("progress failure");
+        Assert.Same(callbackFailure, Assert.Throws<IOException>(() => ZarLibrary.InspectArchiveStream(
+            archive, "list", new { limits }, new ArchiveCallbacks { OnProgress = (_, _, _) => throw callbackFailure })));
+        Assert.Contains("file", ZarLibrary.InspectArchiveStream(archive, "list", new { limits }));
+        using var extracted = JsonDocument.Parse(ZarLibrary.InspectArchiveStream(archive, "extract",
+            new { limits, max_total_size = 5 }));
+        Assert.Equal(Encoding.UTF8.GetBytes("hello"),
+            extracted.RootElement.GetProperty("file").EnumerateArray().Select(value => value.GetByte()).ToArray());
+        Assert.Throws<ZarException>(() => ZarLibrary.InspectArchiveStream(archive, "extract",
+            new { limits, max_total_size = 4 }));
+        var failure = new IOException("seek failure");
+        using var broken = new FailingSeek(failure);
+        Assert.Same(failure, Assert.Throws<IOException>(() =>
+            ZarLibrary.InspectArchiveStream(broken, "list", new { limits })));
     }
 
     [Fact]

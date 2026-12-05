@@ -18,19 +18,214 @@ mod component {
     use zarlib::{ArchivePath, ContentAead, EncryptionScope};
     use zeroize::Zeroizing;
 
-    #[cfg(not(feature = "recovery"))]
+    #[cfg(all(not(feature = "recovery"), not(feature = "controls")))]
     wit_bindgen::generate!({
         path: "wit",
         world: "wasizarlib",
     });
 
-    #[cfg(feature = "recovery")]
+    #[cfg(all(feature = "recovery", not(feature = "controls")))]
     wit_bindgen::generate!({
         path: "wit",
         world: "wasizarlib-recovery",
     });
 
+    #[cfg(all(feature = "controls", not(feature = "recovery")))]
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "wasizarlib-controls",
+    });
+
+    #[cfg(all(feature = "controls", feature = "recovery"))]
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "wasizarlib-recovery-controls",
+    });
+
     struct Wasizarlib;
+
+    #[cfg(feature = "controls")]
+    struct ControlProgress {
+        handle: u32,
+        interactive: bool,
+        error: std::sync::Mutex<Option<String>>,
+    }
+
+    #[cfg(feature = "controls")]
+    impl ControlProgress {
+        fn failed(&self) -> bool {
+            self.error
+                .lock()
+                .expect("control error lock poisoned")
+                .is_some()
+        }
+
+        fn record(&self, error: String) {
+            let mut first = self.error.lock().expect("control error lock poisoned");
+            if first.is_none() {
+                *first = Some(error);
+            }
+        }
+
+        fn event(&self, kind: u32, message: &str, value: u64) {
+            if !self.failed()
+                && let Err(error) =
+                    zar::wasizarlib::archive_controls::event(self.handle, kind, message, value)
+            {
+                self.record(error);
+            }
+        }
+
+        fn summary(&self, kind: u32, summary: &zarlib::operations::InputSummary) {
+            self.event(
+                kind,
+                &format!(
+                    concat!(
+                        "{{\"files\":{},\"empty_files\":{},\"tiny_files\":{},",
+                        "\"small_files\":{},\"big_files\":{},\"directories\":{},",
+                        "\"symlinks\":{},\"named_pipes\":{},\"devices\":{},",
+                        "\"other_special\":{},\"total_bytes\":{}}}"
+                    ),
+                    summary.files,
+                    summary.empty_files,
+                    summary.tiny_files,
+                    summary.small_files,
+                    summary.big_files,
+                    summary.directories,
+                    summary.symlinks,
+                    summary.named_pipes,
+                    summary.devices,
+                    summary.other_special,
+                    summary.total_bytes,
+                ),
+                0,
+            );
+        }
+    }
+
+    #[cfg(feature = "controls")]
+    impl zarlib::operations::Progress for ControlProgress {
+        fn message(&self, message: &str) {
+            self.event(0, message, 0);
+        }
+        fn advance(&self, amount: u64) {
+            self.event(1, "", amount);
+        }
+        fn set_total(&self, total: u64) {
+            self.event(2, "", total);
+        }
+        fn start_phase(&self, message: &str, total: u64) {
+            self.event(3, message, total);
+        }
+        fn reset_phase(&self, message: &str, total: u64) {
+            self.event(4, message, total);
+        }
+        fn add_summary(&self, summary: &zarlib::operations::InputSummary) {
+            self.summary(5, summary);
+        }
+        fn extract_summary(&self, summary: &zarlib::operations::InputSummary) {
+            self.summary(6, summary);
+        }
+        fn warning(&self, message: &str) {
+            self.event(7, message, 0);
+        }
+        fn is_interactive(&self) -> bool {
+            self.interactive
+        }
+        fn is_cancelled(&self) -> bool {
+            if self.failed() {
+                return true;
+            }
+            match zar::wasizarlib::archive_controls::is_cancelled(self.handle) {
+                Ok(cancelled) => cancelled,
+                Err(error) => {
+                    self.record(error);
+                    true
+                }
+            }
+        }
+        fn confirm_overwrite(
+            &self,
+            prompt: &str,
+        ) -> Result<zarlib::operations::OverwriteDecision, Box<dyn std::error::Error>> {
+            use zar::wasizarlib::archive_controls::OverwriteDecision as HostDecision;
+            use zarlib::operations::OverwriteDecision;
+            match zar::wasizarlib::archive_controls::confirm_overwrite(self.handle, prompt) {
+                Ok(HostDecision::Yes) => Ok(OverwriteDecision::Yes),
+                Ok(HostDecision::No) => Ok(OverwriteDecision::No),
+                Ok(HostDecision::Always) => Ok(OverwriteDecision::Always),
+                Ok(HostDecision::Never) => Ok(OverwriteDecision::Never),
+                Err(error) => {
+                    self.record(error);
+                    Err("overwrite callback failed".into())
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "controls")]
+    impl exports::zar::wasizarlib::controlled_operations::Guest for Wasizarlib {
+        fn execute(
+            operation: String,
+            request_json: String,
+            handle: u32,
+            interactive: bool,
+        ) -> Result<String, String> {
+            let control = ControlProgress {
+                handle,
+                interactive,
+                error: std::sync::Mutex::new(None),
+            };
+            let result =
+                czarlib::execute_json_with_progress(&operation, &request_json, Some(&control));
+            match control
+                .error
+                .into_inner()
+                .expect("control error lock poisoned")
+            {
+                Some(error) => Err(format!("archive control callback failed: {error}")),
+                None => result,
+            }
+        }
+    }
+
+    #[cfg(feature = "controls")]
+    impl exports::zar::wasizarlib::bounded_operations::Guest for Wasizarlib {
+        fn inspect_reader(
+            archive: u32,
+            operation: String,
+            options_json: String,
+        ) -> Result<String, String> {
+            czarlib::execute_reader_json(&operation, &options_json, &mut HostStream(archive))
+        }
+
+        fn inspect_reader_with_controls(
+            archive: u32,
+            operation: String,
+            options_json: String,
+            controls: u32,
+        ) -> Result<String, String> {
+            let progress = ControlProgress {
+                handle: controls,
+                interactive: false,
+                error: std::sync::Mutex::new(None),
+            };
+            let result = czarlib::execute_reader_json_with_progress(
+                &operation,
+                &options_json,
+                &mut HostStream(archive),
+                Some(&progress),
+            );
+            match progress
+                .error
+                .into_inner()
+                .expect("control error lock poisoned")
+            {
+                Some(error) => Err(format!("archive control callback failed: {error}")),
+                None => result,
+            }
+        }
+    }
 
     struct CompressedTransport {
         stream: RefCell<CompressedStream<HostStream>>,

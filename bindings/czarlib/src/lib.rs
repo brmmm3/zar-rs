@@ -1,8 +1,9 @@
 use serde_json::{Map, Value, json};
-use std::ffi::{CStr, CString, c_char};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use zarlib::operations::{
     self, AddInputOptions, CollisionPolicy, CreateFilterOptions, CreateInputOptions,
     EncodingOptions, ExistingPolicy, ExtractionOptions, FilterSet, Progress,
@@ -15,28 +16,79 @@ mod stream;
 #[global_allocator]
 static GLOBAL_ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-struct WarningCollector(Mutex<Vec<String>>);
+struct WarningCollector<'a> {
+    warnings: Mutex<Vec<String>>,
+    progress: Option<&'a dyn Progress>,
+}
 
-impl WarningCollector {
-    fn new() -> Self {
-        Self(Mutex::new(Vec::new()))
+impl<'a> WarningCollector<'a> {
+    fn new(progress: Option<&'a dyn Progress>) -> Self {
+        Self {
+            warnings: Mutex::new(Vec::new()),
+            progress,
+        }
     }
 
     fn take(&self) -> Vec<String> {
-        std::mem::take(&mut *self.0.lock().expect("warning lock poisoned"))
+        std::mem::take(&mut *self.warnings.lock().expect("warning lock poisoned"))
     }
 }
 
-impl Progress for WarningCollector {
-    fn message(&self, _message: &str) {}
+impl Progress for WarningCollector<'_> {
+    fn message(&self, message: &str) {
+        if let Some(progress) = self.progress {
+            progress.message(message);
+        }
+    }
 
-    fn advance(&self, _amount: u64) {}
+    fn advance(&self, amount: u64) {
+        if let Some(progress) = self.progress {
+            progress.advance(amount);
+        }
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.progress.is_some_and(Progress::is_cancelled)
+    }
+
+    fn set_total(&self, total: u64) {
+        if let Some(progress) = self.progress {
+            progress.set_total(total);
+        }
+    }
+
+    fn start_phase(&self, message: &str, total: u64) {
+        if let Some(progress) = self.progress {
+            progress.start_phase(message, total);
+        }
+    }
+
+    fn reset_phase(&self, message: &str, total: u64) {
+        if let Some(progress) = self.progress {
+            progress.reset_phase(message, total);
+        }
+    }
+
+    fn add_summary(&self, summary: &operations::InputSummary) {
+        if let Some(progress) = self.progress {
+            progress.add_summary(summary);
+        }
+    }
+
+    fn extract_summary(&self, summary: &operations::InputSummary) {
+        if let Some(progress) = self.progress {
+            progress.extract_summary(summary);
+        }
+    }
 
     fn warning(&self, message: &str) {
-        self.0
+        self.warnings
             .lock()
             .expect("warning lock poisoned")
             .push(message.to_owned());
+        if let Some(progress) = self.progress {
+            progress.warning(message);
+        }
     }
 }
 
@@ -215,7 +267,7 @@ fn parse_encryption_scope(value: &str) -> Result<EncryptionScope, String> {
     }
 }
 
-fn create(request: &Value) -> Result<Value, String> {
+fn create(request: &Value, progress: Option<&dyn Progress>) -> Result<Value, String> {
     if request.get("save_dates").is_some() {
         return Err("'save_dates' was renamed to 'save_modification_time'".to_owned());
     }
@@ -233,7 +285,7 @@ fn create(request: &Value) -> Result<Value, String> {
         password(request)?
             .as_deref()
             .map(|password| (password, aead, scope)),
-        None,
+        progress,
         CreateFilterOptions {
             input: CreateInputOptions {
                 save_metadata: bool_option(request, "save_metadata", false)?,
@@ -263,7 +315,7 @@ fn create(request: &Value) -> Result<Value, String> {
     }))
 }
 
-fn add(request: &Value, overlay: bool) -> Result<Value, String> {
+fn add(request: &Value, overlay: bool, progress: Option<&dyn Progress>) -> Result<Value, String> {
     if request.get("save_dates").is_some() {
         return Err("'save_dates' was renamed to 'save_modification_time'".to_owned());
     }
@@ -271,7 +323,7 @@ fn add(request: &Value, overlay: bool) -> Result<Value, String> {
     let input_paths = paths(request)?;
     let options = encoding_options(request)?;
     let filters = filters(request)?;
-    let warnings = WarningCollector::new();
+    let warnings = WarningCollector::new(progress);
     let password = password(request)?;
     let aead = content_aead(request)?;
     let scope = encryption_scope(request)?;
@@ -328,26 +380,31 @@ fn add(request: &Value, overlay: bool) -> Result<Value, String> {
 }
 
 fn update_commit_details(request: &Value) -> Result<Value, String> {
-    let field = |key| match request.get(key) {
-        None => Ok(operations::CommitField::Unchanged),
-        Some(Value::Null) => Ok(operations::CommitField::Remove),
-        Some(Value::String(value)) => Ok(operations::CommitField::Set(value)),
-        _ => Err(format!("'{key}' must be a string or null")),
-    };
+    let update = commit_details_update(request)?;
     operations::update_commit_details(
         required_string(request, "archive")?,
         required_string(request, "commit")?,
-        operations::CommitDetailsUpdate {
-            name: field("name")?,
-            description: field("description")?,
-        },
+        update,
         &passwords(request)?,
     )
     .map_err(|error| error.to_string())?;
     Ok(Value::Null)
 }
 
-fn remove(request: &Value) -> Result<Value, String> {
+fn commit_details_update(request: &Value) -> Result<operations::CommitDetailsUpdate<'_>, String> {
+    let field = |key| match request.get(key) {
+        None => Ok(operations::CommitField::Unchanged),
+        Some(Value::Null) => Ok(operations::CommitField::Remove),
+        Some(Value::String(value)) => Ok(operations::CommitField::Set(value)),
+        _ => Err(format!("'{key}' must be a string or null")),
+    };
+    Ok(operations::CommitDetailsUpdate {
+        name: field("name")?,
+        description: field("description")?,
+    })
+}
+
+fn remove(request: &Value, progress: Option<&dyn Progress>) -> Result<Value, String> {
     optional_string(request, "aead")?;
     optional_string(request, "encryption_scope")?;
     let aead = content_aead(request)?;
@@ -357,7 +414,7 @@ fn remove(request: &Value) -> Result<Value, String> {
     operations::remove_archive_with_progress_and_encryption(
         required_string(request, "archive")?,
         &paths(request)?,
-        None,
+        progress,
         password.map(|value| (value.as_bytes(), aead, scope)),
         &passwords,
     )
@@ -368,22 +425,7 @@ fn remove(request: &Value) -> Result<Value, String> {
 fn rename_archive_entries(request: &Value) -> Result<Value, String> {
     let archive = required_string(request, "archive")?;
     let base = optional_string(request, "base")?;
-    let renames = request
-        .get("renames")
-        .and_then(Value::as_array)
-        .ok_or("'renames' must be an array of objects")?
-        .iter()
-        .map(|pair| {
-            let from = ArchivePath::new(required_string(pair, "from")?)
-                .map_err(|error| format!("invalid 'from' path: {error}"))?;
-            let to = ArchivePath::new(required_string(pair, "to")?)
-                .map_err(|error| format!("invalid 'to' path: {error}"))?;
-            Ok((from, to))
-        })
-        .collect::<Result<Vec<_>, String>>()?;
-    if renames.is_empty() {
-        return Err("'renames' must not be empty".to_owned());
-    }
+    let renames = archive_renames(request)?;
     optional_string(request, "aead")?;
     optional_string(request, "encryption_scope")?;
     let aead = content_aead(request)?;
@@ -403,6 +445,26 @@ fn rename_archive_entries(request: &Value) -> Result<Value, String> {
     Ok(Value::Null)
 }
 
+fn archive_renames(request: &Value) -> Result<Vec<(ArchivePath, ArchivePath)>, String> {
+    let renames = request
+        .get("renames")
+        .and_then(Value::as_array)
+        .ok_or("'renames' must be an array of objects")?
+        .iter()
+        .map(|pair| {
+            let from = ArchivePath::new(required_string(pair, "from")?)
+                .map_err(|error| format!("invalid 'from' path: {error}"))?;
+            let to = ArchivePath::new(required_string(pair, "to")?)
+                .map_err(|error| format!("invalid 'to' path: {error}"))?;
+            Ok((from, to))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    if renames.is_empty() {
+        return Err("'renames' must not be empty".to_owned());
+    }
+    Ok(renames)
+}
+
 fn create_overlay_archive(request: &Value) -> Result<Value, String> {
     operations::create_overlay_archive(
         Path::new(required_string(request, "base")?),
@@ -412,17 +474,21 @@ fn create_overlay_archive(request: &Value) -> Result<Value, String> {
     Ok(Value::Null)
 }
 
-fn combine_archives(request: &Value) -> Result<Value, String> {
-    operations::combine_archives(
+fn combine_archives(request: &Value, progress: Option<&dyn Progress>) -> Result<Value, String> {
+    operations::combine_archives_with_progress(
         Path::new(required_string(request, "base")?),
         Path::new(required_string(request, "overlay")?),
         Path::new(required_string(request, "destination")?),
+        progress,
     )
     .map_err(|error| error.to_string())?;
     Ok(Value::Null)
 }
 
-fn remove_overlay_entries(request: &Value) -> Result<Value, String> {
+fn remove_overlay_entries(
+    request: &Value,
+    progress: Option<&dyn Progress>,
+) -> Result<Value, String> {
     let entries = request
         .get("paths")
         .and_then(Value::as_array)
@@ -443,7 +509,7 @@ fn remove_overlay_entries(request: &Value) -> Result<Value, String> {
         required_string(request, "base")?,
         required_string(request, "overlay")?,
         &entries,
-        None,
+        progress,
         password.as_deref().map(|password| (password, aead, scope)),
         &passwords,
     )
@@ -505,6 +571,10 @@ fn read_custom_metadata(request: &Value, overlay: bool) -> Result<Value, String>
         operations::read_custom_metadata(required_string(request, "archive")?)
     }
     .map_err(|error| error.to_string())?;
+    Ok(metadata_json(metadata))
+}
+
+fn metadata_json(metadata: std::collections::BTreeMap<String, MetadataType>) -> Value {
     let values = metadata
         .into_iter()
         .map(|(key, value)| {
@@ -516,18 +586,11 @@ fn read_custom_metadata(request: &Value, overlay: bool) -> Result<Value, String>
             (key, value)
         })
         .collect::<Map<_, _>>();
-    Ok(Value::Object(values))
+    Value::Object(values)
 }
 
 fn update_custom_metadata(request: &Value, overlay: bool) -> Result<Value, String> {
-    let set = match request.get("set") {
-        None => Vec::new(),
-        Some(Value::Object(values)) => values
-            .iter()
-            .map(|(key, value)| Ok((key.clone(), custom_metadata_value(value)?)))
-            .collect::<Result<Vec<_>, String>>()?,
-        Some(_) => return Err("'set' must be an object of metadata values".to_owned()),
-    };
+    let set = metadata_set(request)?;
     let remove = string_list(request, "remove")?;
     if overlay {
         operations::update_overlay_custom_metadata(
@@ -543,8 +606,20 @@ fn update_custom_metadata(request: &Value, overlay: bool) -> Result<Value, Strin
     Ok(Value::Null)
 }
 
-fn join(request: &Value) -> Result<Value, String> {
-    let warnings = WarningCollector::new();
+fn metadata_set(request: &Value) -> Result<Vec<(String, MetadataType)>, String> {
+    let set = match request.get("set") {
+        None => Vec::new(),
+        Some(Value::Object(values)) => values
+            .iter()
+            .map(|(key, value)| Ok((key.clone(), custom_metadata_value(value)?)))
+            .collect::<Result<Vec<_>, String>>()?,
+        Some(_) => return Err("'set' must be an object of metadata values".to_owned()),
+    };
+    Ok(set)
+}
+
+fn join(request: &Value, progress: Option<&dyn Progress>) -> Result<Value, String> {
+    let warnings = WarningCollector::new(progress);
     optional_string(request, "aead")?;
     optional_string(request, "encryption_scope")?;
     let algorithm = content_aead(request)?;
@@ -562,6 +637,463 @@ fn join(request: &Value) -> Result<Value, String> {
     )
     .map_err(|error| error.to_string())?;
     Ok(json!({ "warnings": warnings.take() }))
+}
+
+fn required_integer<T: TryFrom<u64>>(request: &Value, key: &str) -> Result<T, String> {
+    request
+        .get(key)
+        .and_then(Value::as_u64)
+        .and_then(|value| T::try_from(value).ok())
+        .ok_or_else(|| format!("'{key}' must be a non-negative integer in range"))
+}
+
+fn bounded_limits(
+    request: &Value,
+) -> Result<
+    (
+        operations::ArchiveListingLimits,
+        operations::PasswordWorkLimits,
+        u64,
+    ),
+    String,
+> {
+    let bounds = request
+        .get("limits")
+        .filter(|value| value.is_object())
+        .ok_or("'limits' must be an object")?;
+    let max_archive_bytes = required_integer::<u64>(bounds, "max_archive_bytes")?;
+    let limits = operations::ArchiveListingLimits {
+        validation: zarlib::CommitValidationLimits {
+            max_frame_payload_size: required_integer(bounds, "max_frame_payload_size")?,
+            max_uncompressed_block_size: required_integer(bounds, "max_uncompressed_block_size")?,
+            max_blocks: required_integer(bounds, "max_blocks")?,
+            max_logical_header_size: required_integer(bounds, "max_logical_header_size")?,
+        },
+        max_commits: required_integer(bounds, "max_commits")?,
+        max_total_header_size: required_integer(bounds, "max_total_header_size")?,
+    };
+    let password_work = operations::PasswordWorkLimits {
+        max_memory_kib: required_integer(bounds, "max_memory_kib")?,
+        max_iterations: required_integer(bounds, "max_iterations")?,
+        max_parallelism: required_integer(bounds, "max_parallelism")?,
+        max_total_kib_iterations: required_integer(bounds, "max_total_kib_iterations")?,
+    };
+    Ok((limits, password_work, max_archive_bytes))
+}
+
+fn bounded_bytes(request: &Value, max_archive_bytes: u64) -> Result<Vec<u8>, String> {
+    bounded_input(request, "archive_bytes", max_archive_bytes)
+}
+
+fn bounded_input(request: &Value, key: &str, max_archive_bytes: u64) -> Result<Vec<u8>, String> {
+    let input = request
+        .get(key)
+        .and_then(Value::as_array)
+        .ok_or_else(|| format!("'{key}' must be an array of bytes"))?;
+    if input.len() as u64 > max_archive_bytes {
+        return Err("archive size limit exceeded".to_owned());
+    }
+    input
+        .iter()
+        .map(|value| {
+            value
+                .as_u64()
+                .and_then(|value| u8::try_from(value).ok())
+                .ok_or_else(|| format!("'{key}' must contain only integers from 0 to 255"))
+        })
+        .collect::<Result<Vec<_>, _>>()
+}
+
+fn bounded_reader_operation(
+    request: &Value,
+    operation: &str,
+    reader: &mut (impl std::io::Read + std::io::Seek),
+) -> Result<Value, String> {
+    if !matches!(
+        operation,
+        "list" | "metadata" | "extract" | "commit_ids" | "resolve_name" | "materialize"
+    ) {
+        return Err(format!("unsupported bounded reader operation: {operation}"));
+    }
+    let (limits, password_work, max_archive_bytes) = bounded_limits(request)?;
+    let size = reader
+        .seek(std::io::SeekFrom::End(0))
+        .map_err(|error| error.to_string())?;
+    if size > max_archive_bytes {
+        return Err("archive size limit exceeded".to_owned());
+    }
+    reader
+        .seek(std::io::SeekFrom::Start(0))
+        .map_err(|error| error.to_string())?;
+    if operation != "commit_ids" {
+        operations::validate_archive_password_work(
+            reader,
+            limits.validation,
+            limits.max_commits,
+            password_work,
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    reader
+        .seek(std::io::SeekFrom::Start(0))
+        .map_err(|error| error.to_string())?;
+    if operation == "commit_ids" {
+        return operations::list_commit_ids_from_reader_with_limits(
+            reader,
+            limits.validation,
+            limits.max_commits,
+        )
+        .map(|ids| {
+            json!(
+                ids.iter()
+                    .map(|id| format!("{:08x}", u32::from_le_bytes(*id)))
+                    .collect::<Vec<_>>()
+            )
+        })
+        .map_err(|error| error.to_string());
+    }
+    let passwords = passwords(request)?;
+    let names = string_list(request, "commit_names")?;
+    let selection = operations::CommitSelection {
+        from: optional_string(request, "from")?,
+        to: optional_string(request, "to")?,
+        names: &names,
+    };
+    match operation {
+        "list" => operations::list_archive_reader_with_selection_and_limits(
+            reader, selection, &passwords, limits,
+        )
+        .map(|toc| toc_json(&toc, None))
+        .map_err(|error| error.to_string()),
+        "metadata" => operations::read_selected_custom_metadata_from_reader_with_limits(
+            reader, selection, &passwords, limits,
+        )
+        .map(metadata_json)
+        .map_err(|error| error.to_string()),
+        "extract" => {
+            let files = operations::extract_archive_reader_to_memory_with_limits(
+                reader,
+                selection,
+                &passwords,
+                &filters(request)?,
+                limits,
+                required_integer(request, "max_total_size")?,
+            )
+            .map_err(|error| error.to_string())?;
+            Ok(Value::Object(
+                files
+                    .into_iter()
+                    .map(|(path, bytes)| (path, json!(bytes)))
+                    .collect(),
+            ))
+        }
+        "resolve_name" => operations::resolve_commit_name_from_reader_with_limits(
+            reader,
+            required_string(request, "name")?,
+            &passwords,
+            limits,
+        )
+        .map(|id| json!(format!("{:08x}", u32::from_le_bytes(id))))
+        .map_err(|error| error.to_string()),
+        "materialize" => {
+            let target = bounded_input(request, "target_bytes", max_archive_bytes)?;
+            operations::apply_selected_view_to_archive_from_reader_with_limits(
+                reader,
+                selection,
+                &passwords,
+                &filters(request)?,
+                &target,
+                operations::MaterializedArchiveOptions {
+                    include_metadata: bool_option(request, "include_metadata", true)?,
+                    include_special_entries: bool_option(request, "include_special_entries", true)?,
+                },
+                limits,
+                max_archive_bytes,
+            )
+            .map(|bytes| json!(bytes))
+            .map_err(|error| error.to_string())
+        }
+        _ => unreachable!("reader operation validated"),
+    }
+}
+
+/// Execute a bounded archive operation on a seekable reader.
+/// The source must not change during the call, and its position is not preserved.
+pub fn execute_reader_json(
+    operation: &str,
+    options_json: &str,
+    reader: &mut (impl std::io::Read + std::io::Seek),
+) -> Result<String, String> {
+    execute_reader_json_with_progress(operation, options_json, reader, None)
+}
+
+/// Execute a bounded reader operation with cooperative I/O progress and cancellation.
+pub fn execute_reader_json_with_progress(
+    operation: &str,
+    options_json: &str,
+    reader: &mut (impl std::io::Read + std::io::Seek),
+    progress: Option<&dyn Progress>,
+) -> Result<String, String> {
+    let request: Value = serde_json::from_str(options_json)
+        .map_err(|error| format!("invalid options JSON: {error}"))?;
+    if !request.is_object() {
+        return Err("options JSON must be an object".into());
+    }
+    if progress.is_some_and(Progress::is_interactive) {
+        return Err("overwrite callbacks are not supported for bounded readers".to_owned());
+    }
+    let mut reader = operations::ProgressReader::new(reader, progress);
+    reader
+        .check_cancelled()
+        .map_err(|error| error.to_string())?;
+    let response = bounded_reader_operation(&request, operation, &mut reader)?;
+    reader
+        .check_cancelled()
+        .map_err(|error| error.to_string())?;
+    serde_json::to_string(&response).map_err(|error| error.to_string())
+}
+
+fn join_archive_bytes(request: &Value, progress: Option<&dyn Progress>) -> Result<Value, String> {
+    reject_bounded_overwrite(progress)?;
+    let (limits, password_work, max_archive_bytes) = bounded_limits(request)?;
+    let bytes = bounded_bytes(request, max_archive_bytes)?;
+    optional_string(request, "aead")?;
+    optional_string(request, "encryption_scope")?;
+    let algorithm = content_aead(request)?;
+    let scope = encryption_scope(request)?;
+    let new_password = optional_string(request, "new_password")?;
+    let passwords = passwords(request)?;
+    let output = operations::join_archive_from_bytes_with_passwords_limits_and_progress(
+        &bytes,
+        required_string(request, "from_id")?,
+        required_string(request, "to_id")?,
+        &passwords,
+        new_password.map(|value| (value.as_bytes(), algorithm, scope)),
+        limits,
+        max_archive_bytes,
+        password_work,
+        progress,
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(json!(output))
+}
+
+fn reject_bounded_overwrite(progress: Option<&dyn Progress>) -> Result<(), String> {
+    if progress.is_some_and(Progress::is_interactive) {
+        return Err("overwrite callbacks are not supported for bounded byte operations".to_owned());
+    }
+    Ok(())
+}
+
+fn bounded_archive_bytes_operation(
+    request: &Value,
+    operation: &str,
+    progress: Option<&dyn Progress>,
+) -> Result<Value, String> {
+    reject_bounded_overwrite(progress)?;
+    let (_, _, max_archive_bytes) = bounded_limits(request)?;
+    let mut cursor = std::io::Cursor::new(bounded_bytes(request, max_archive_bytes)?);
+    let mut reader = operations::ProgressReader::new(&mut cursor, progress);
+    reader
+        .check_cancelled()
+        .map_err(|error| error.to_string())?;
+    let result = bounded_reader_operation(request, operation, &mut reader)?;
+    reader
+        .check_cancelled()
+        .map_err(|error| error.to_string())?;
+    Ok(result)
+}
+
+fn mutate_archive_bytes(
+    request: &Value,
+    operation: &str,
+    progress: Option<&dyn Progress>,
+) -> Result<Value, String> {
+    reject_bounded_overwrite(progress)?;
+    let (limits, password_work, max_archive_bytes) = bounded_limits(request)?;
+    let bytes = bounded_bytes(request, max_archive_bytes)?;
+    let passwords = passwords(request)?;
+    optional_string(request, "aead")?;
+    optional_string(request, "encryption_scope")?;
+    let aead = content_aead(request)?;
+    let scope = encryption_scope(request)?;
+    let encryption = optional_string(request, "new_password")?
+        .map(|password| (password.as_bytes(), aead, scope));
+    let output = match operation {
+        "remove_archive_bytes" => {
+            let paths = string_list(request, "paths")?
+                .into_iter()
+                .map(|path| ArchivePath::new(path).map_err(|error| error.to_string()))
+                .collect::<Result<Vec<_>, _>>()?;
+            operations::remove_archive_entries_from_bytes_with_passwords_limits_and_progress(
+                &bytes,
+                &paths,
+                &passwords,
+                encryption,
+                limits,
+                max_archive_bytes,
+                password_work,
+                progress,
+            )
+        }
+        "rename_archive_bytes" => {
+            let renames = archive_renames(request)?;
+            operations::rename_archive_entries_from_bytes_with_passwords_limits_and_progress(
+                &bytes,
+                &renames,
+                &passwords,
+                encryption,
+                limits,
+                max_archive_bytes,
+                password_work,
+                progress,
+            )
+        }
+        "update_custom_metadata_bytes" => {
+            let set = metadata_set(request)?;
+            let remove = string_list(request, "remove")?;
+            operations::update_custom_metadata_from_bytes_with_passwords_limits_and_progress(
+                &bytes,
+                &set,
+                &remove,
+                &passwords,
+                encryption,
+                limits,
+                max_archive_bytes,
+                password_work,
+                progress,
+            )
+        }
+        _ => unreachable!("bounded mutation dispatch is exhaustive"),
+    }
+    .map_err(|error| error.to_string())?;
+    Ok(json!(output))
+}
+
+fn rewrite_archive_bytes(
+    request: &Value,
+    operation: &str,
+    progress: Option<&dyn Progress>,
+) -> Result<Value, String> {
+    reject_bounded_overwrite(progress)?;
+    let (limits, password_work, max_archive_bytes) = bounded_limits(request)?;
+    let bytes = bounded_bytes(request, max_archive_bytes)?;
+    let passwords = passwords(request)?;
+    let output = match operation {
+        "remove_archive_commits_bytes" => {
+            operations::remove_archive_commits_from_bytes_with_passwords_limits_and_progress(
+                &bytes,
+                &string_list(request, "commits")?,
+                &passwords,
+                limits,
+                max_archive_bytes,
+                password_work,
+                progress,
+            )
+        }
+        "update_commit_details_bytes" => {
+            operations::update_commit_details_from_bytes_with_passwords_limits_and_progress(
+                &bytes,
+                required_string(request, "commit")?,
+                commit_details_update(request)?,
+                &passwords,
+                limits,
+                max_archive_bytes,
+                password_work,
+                progress,
+            )
+        }
+        _ => unreachable!("bounded rewrite dispatch is exhaustive"),
+    }
+    .map_err(|error| error.to_string())?;
+    Ok(json!(output))
+}
+
+fn change_archive_encryption_bytes(
+    request: &Value,
+    progress: Option<&dyn Progress>,
+) -> Result<Value, String> {
+    reject_bounded_overwrite(progress)?;
+    let (limits, password_work, max_archive_bytes) = bounded_limits(request)?;
+    let bytes = bounded_bytes(request, max_archive_bytes)?;
+    let passwords = passwords(request)?;
+    let mode = required_string(request, "mode")?;
+    let new_password = optional_string(request, "new_password")?;
+    let change = match mode {
+        "encrypt" | "reencrypt" => {
+            let password = new_password.ok_or("'new_password' is required for encryption")?;
+            optional_string(request, "aead")?;
+            optional_string(request, "encryption_scope")?;
+            let algorithm = content_aead(request)?;
+            let scope = encryption_scope(request)?;
+            if mode == "encrypt" {
+                operations::CommitEncryptionChange::Encrypt {
+                    password: password.as_bytes(),
+                    algorithm,
+                    scope,
+                }
+            } else {
+                operations::CommitEncryptionChange::Reencrypt {
+                    password: password.as_bytes(),
+                    algorithm,
+                    scope,
+                }
+            }
+        }
+        "decrypt" if new_password.is_none() => operations::CommitEncryptionChange::Decrypt,
+        "decrypt" => return Err("'new_password' is not allowed for decryption".to_owned()),
+        _ => return Err("'mode' must be encrypt, reencrypt, or decrypt".to_owned()),
+    };
+    let output = operations::change_commit_encryption_from_bytes_with_limits_and_progress(
+        &bytes,
+        required_string(request, "from_id")?,
+        required_string(request, "to_id")?,
+        &passwords,
+        change,
+        limits,
+        max_archive_bytes,
+        password_work,
+        progress,
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(json!(output))
+}
+
+fn append_archive_bytes(request: &Value, progress: Option<&dyn Progress>) -> Result<Value, String> {
+    reject_bounded_overwrite(progress)?;
+    let (limits, password_work, max_archive_bytes) = bounded_limits(request)?;
+    let base = bounded_input(request, "base_bytes", max_archive_bytes)?;
+    let overlay = bounded_input(request, "overlay_bytes", max_archive_bytes)?;
+    let new_password = optional_string(request, "new_password")?;
+    let output = if let Some(new_password) = new_password {
+        optional_string(request, "aead")?;
+        operations::append_encrypted_archive_from_bytes_with_limits_and_progress(
+            &base,
+            &overlay,
+            &passwords(request)?,
+            new_password.as_bytes(),
+            content_aead(request)?,
+            limits,
+            max_archive_bytes,
+            password_work,
+            progress,
+        )
+    } else {
+        if optional_string(request, "password")?.is_some() || request.get("passwords").is_some() {
+            return Err(
+                "'new_password' is required when history passwords are supplied".to_owned(),
+            );
+        }
+        operations::append_archive_from_bytes_with_limits_and_progress(
+            &base,
+            &overlay,
+            limits,
+            max_archive_bytes,
+            progress,
+        )
+    }
+    .map_err(|error| error.to_string())?;
+    Ok(json!(output))
 }
 
 fn undo(request: &Value) -> Result<Value, String> {
@@ -628,12 +1160,13 @@ fn decrypt_commits(request: &Value) -> Result<Value, String> {
     Ok(Value::Null)
 }
 
-fn check(request: &Value) -> Result<Value, String> {
+fn check(request: &Value, progress: Option<&dyn Progress>) -> Result<Value, String> {
     let passwords = passwords(request)?;
-    let report = operations::check_archive_with_recovery_and_passwords(
+    let report = operations::check_archive_with_recovery_and_passwords_progress(
         required_string(request, "archive")?,
         bool_option(request, "recover", false)?,
         &passwords,
+        progress,
     )
     .map_err(|error| error.to_string())?;
     Ok(json!({
@@ -913,9 +1446,9 @@ fn diff(request: &Value) -> Result<Value, String> {
     }))
 }
 
-fn grep(request: &Value) -> Result<Value, String> {
+fn grep(request: &Value, progress: Option<&dyn Progress>) -> Result<Value, String> {
     let passwords = passwords(request)?;
-    let results = operations::grep_archive(
+    let results = operations::grep_archive_with_progress(
         required_string(request, "archive")?,
         required_string(request, "file_filter")?,
         required_string(request, "pattern")?,
@@ -925,6 +1458,7 @@ fn grep(request: &Value) -> Result<Value, String> {
             to: optional_string(request, "to")?,
             passwords: Some(&passwords),
         },
+        progress,
     )
     .map_err(|error| error.to_string())?;
     Ok(json!(
@@ -971,7 +1505,7 @@ fn existing_policy(request: &Value) -> Result<ExistingPolicy, String> {
     }
 }
 
-fn extract(request: &Value) -> Result<Value, String> {
+fn extract(request: &Value, progress: Option<&dyn Progress>) -> Result<Value, String> {
     let archive = required_string(request, "archive")?;
     let destination = PathBuf::from(required_string(request, "destination")?);
     let filters = filters(request)?;
@@ -993,6 +1527,10 @@ fn extract(request: &Value) -> Result<Value, String> {
         restore_devices: bool_option(request, "restore_devices", false)?,
         strip_top_level: bool_option(request, "strip_top_level", false)?,
     };
+    let validation = operations::ExtractionFrameValidation {
+        skip_unselected: bool_option(request, "skip_unselected_frame_validation", false)?,
+        validate_on_read: bool_option(request, "validate_on_read", true)?,
+    };
     let plan = if selection.from.is_some() || !names.is_empty() {
         operations::extract_archive_with_selection(
             archive,
@@ -1000,18 +1538,19 @@ fn extract(request: &Value) -> Result<Value, String> {
             options,
             selection,
             &passwords,
-            None,
+            progress,
             &filters,
-            Default::default(),
+            validation,
         )
     } else {
-        operations::extract_archive_with_passwords_progress_and_filters(
+        operations::extract_archive_with_validation_options(
             archive,
             &destination,
             options,
             &passwords,
-            None,
+            progress,
             &filters,
+            validation,
         )
     }
     .map_err(|error| error.to_string())?;
@@ -1087,37 +1626,95 @@ fn extract_to_memory(request: &Value) -> Result<Value, String> {
     Ok(json!(contents))
 }
 
-fn execute(operation: &str, request: &Value) -> Result<Value, String> {
+fn execute(
+    operation: &str,
+    request: &Value,
+    progress: Option<&dyn Progress>,
+) -> Result<Value, String> {
+    if progress.is_some()
+        && !matches!(
+            operation,
+            "create_archive"
+                | "add_archive"
+                | "add_overlay"
+                | "remove_archive"
+                | "remove_overlay_entries"
+                | "combine_archives"
+                | "join_archive"
+                | "check_archive"
+                | "grep_archive"
+                | "extract_archive"
+                | "join_archive_bytes"
+                | "extract_archive_bytes"
+                | "list_archive_bytes"
+                | "read_custom_metadata_bytes"
+                | "list_commit_ids_bytes"
+                | "resolve_commit_name_bytes"
+                | "apply_selected_view_bytes"
+                | "remove_archive_bytes"
+                | "rename_archive_bytes"
+                | "update_custom_metadata_bytes"
+                | "remove_archive_commits_bytes"
+                | "update_commit_details_bytes"
+                | "change_archive_encryption_bytes"
+                | "append_archive_bytes"
+        )
+    {
+        return Err(format!(
+            "progress callbacks are not supported for {operation}"
+        ));
+    }
     match operation {
-        "create_archive" => create(request),
-        "add_archive" => add(request, false),
-        "add_overlay" => add(request, true),
-        "remove_archive" => remove(request),
+        "create_archive" => create(request, progress),
+        "add_archive" => add(request, false, progress),
+        "add_overlay" => add(request, true, progress),
+        "remove_archive" => remove(request, progress),
         "rename_archive_entries" => rename_archive_entries(request),
         "create_overlay_archive" => create_overlay_archive(request),
         "save_overlay_archive" => save_overlay_archive(request),
-        "combine_archives" => combine_archives(request),
-        "remove_overlay_entries" => remove_overlay_entries(request),
+        "combine_archives" => combine_archives(request, progress),
+        "remove_overlay_entries" => remove_overlay_entries(request, progress),
         "list_archive_with_overlay" => list_overlay(request),
         "read_custom_metadata" => read_custom_metadata(request, false),
         "read_custom_metadata_with_overlay" => read_custom_metadata(request, true),
         "update_custom_metadata" => update_custom_metadata(request, false),
         "update_overlay_custom_metadata" => update_custom_metadata(request, true),
         "update_commit_details" => update_commit_details(request),
-        "join_archive" => join(request),
+        "join_archive" => join(request, progress),
+        "join_archive_bytes" => join_archive_bytes(request, progress),
         "undo_archive" => undo(request),
         "remove_archive_commits" => remove_archive_commits(request),
         "encrypt_archive_commits" => encrypt_commits(request, false),
         "change_encryption_for_commits" => encrypt_commits(request, true),
         "decrypt_archive_commits" => decrypt_commits(request),
-        "check_archive" => check(request),
+        "check_archive" => check(request, progress),
         "info_archive" => info(request),
         "cross_commit_references" => references(request),
         "list_archive" => list(request),
         "diff_archive" => diff(request),
-        "grep_archive" => grep(request),
-        "extract_archive" => extract(request),
+        "grep_archive" => grep(request, progress),
+        "extract_archive" => extract(request, progress),
         "extract_archive_to_memory" => extract_to_memory(request),
+        "extract_archive_bytes" => bounded_archive_bytes_operation(request, "extract", progress),
+        "list_archive_bytes" => bounded_archive_bytes_operation(request, "list", progress),
+        "read_custom_metadata_bytes" => {
+            bounded_archive_bytes_operation(request, "metadata", progress)
+        }
+        "list_commit_ids_bytes" => bounded_archive_bytes_operation(request, "commit_ids", progress),
+        "resolve_commit_name_bytes" => {
+            bounded_archive_bytes_operation(request, "resolve_name", progress)
+        }
+        "apply_selected_view_bytes" => {
+            bounded_archive_bytes_operation(request, "materialize", progress)
+        }
+        "remove_archive_bytes" | "rename_archive_bytes" | "update_custom_metadata_bytes" => {
+            mutate_archive_bytes(request, operation, progress)
+        }
+        "remove_archive_commits_bytes" | "update_commit_details_bytes" => {
+            rewrite_archive_bytes(request, operation, progress)
+        }
+        "change_archive_encryption_bytes" => change_archive_encryption_bytes(request, progress),
+        "append_archive_bytes" => append_archive_bytes(request, progress),
         _ => Err(format!("unknown operation: {operation}")),
     }
 }
@@ -1127,12 +1724,21 @@ fn execute(operation: &str, request: &Value) -> Result<Value, String> {
 /// The request must be a JSON object. Operation errors and malformed requests
 /// are returned as descriptive strings.
 pub fn execute_json(operation: &str, request_json: &str) -> Result<String, String> {
+    execute_json_with_progress(operation, request_json, None)
+}
+
+/// Execute a JSON operation with an optional progress and interaction callback.
+pub fn execute_json_with_progress(
+    operation: &str,
+    request_json: &str,
+    progress: Option<&dyn Progress>,
+) -> Result<String, String> {
     let request: Value = serde_json::from_str(request_json)
         .map_err(|error| format!("invalid request JSON: {error}"))?;
     if !request.is_object() {
         return Err("request JSON must be an object".to_owned());
     }
-    let response = execute(operation, &request)?;
+    let response = execute(operation, &request, progress)?;
     serde_json::to_string(&response).map_err(|error| error.to_string())
 }
 
@@ -1142,6 +1748,204 @@ fn write_string(output: *mut *mut c_char, value: String) -> Result<(), ()> {
         *output = value.into_raw();
     }
     Ok(())
+}
+
+#[repr(C)]
+pub struct CProgressCallbacks {
+    context: *mut c_void,
+    event: Option<unsafe extern "C" fn(*mut c_void, u32, *const c_char, u64) -> i32>,
+    is_cancelled: Option<unsafe extern "C" fn(*mut c_void) -> i32>,
+    confirm_overwrite: Option<unsafe extern "C" fn(*mut c_void, *const c_char) -> i32>,
+}
+
+struct CallbackProgress<'a> {
+    callbacks: &'a CProgressCallbacks,
+    failed: AtomicBool,
+}
+
+// The C ABI requires callers to keep callbacks and their context thread-safe.
+unsafe impl Send for CallbackProgress<'_> {}
+unsafe impl Sync for CallbackProgress<'_> {}
+
+impl CallbackProgress<'_> {
+    fn event(&self, kind: u32, message: &str, value: u64) {
+        if self.failed.load(Ordering::Acquire) {
+            return;
+        }
+        let Some(callback) = self.callbacks.event else {
+            return;
+        };
+        let Ok(message) = CString::new(message) else {
+            self.failed.store(true, Ordering::Release);
+            return;
+        };
+        if unsafe { callback(self.callbacks.context, kind, message.as_ptr(), value) } != 0 {
+            self.failed.store(true, Ordering::Release);
+        }
+    }
+
+    fn summary(&self, kind: u32, summary: &operations::InputSummary) {
+        self.event(
+            kind,
+            &json!({
+                "files": summary.files,
+                "empty_files": summary.empty_files,
+                "tiny_files": summary.tiny_files,
+                "small_files": summary.small_files,
+                "big_files": summary.big_files,
+                "directories": summary.directories,
+                "symlinks": summary.symlinks,
+                "named_pipes": summary.named_pipes,
+                "devices": summary.devices,
+                "other_special": summary.other_special,
+                "total_bytes": summary.total_bytes,
+            })
+            .to_string(),
+            0,
+        );
+    }
+}
+
+impl Progress for CallbackProgress<'_> {
+    fn message(&self, message: &str) {
+        self.event(0, message, 0);
+    }
+
+    fn advance(&self, amount: u64) {
+        self.event(1, "", amount);
+    }
+
+    fn set_total(&self, total: u64) {
+        self.event(2, "", total);
+    }
+
+    fn start_phase(&self, message: &str, total: u64) {
+        self.event(3, message, total);
+    }
+
+    fn reset_phase(&self, message: &str, total: u64) {
+        self.event(4, message, total);
+    }
+
+    fn add_summary(&self, summary: &operations::InputSummary) {
+        self.summary(5, summary);
+    }
+
+    fn extract_summary(&self, summary: &operations::InputSummary) {
+        self.summary(6, summary);
+    }
+
+    fn warning(&self, message: &str) {
+        self.event(7, message, 0);
+    }
+
+    fn is_cancelled(&self) -> bool {
+        if self.failed.load(Ordering::Acquire) {
+            return true;
+        }
+        match self.callbacks.is_cancelled {
+            None => false,
+            Some(callback) => match unsafe { callback(self.callbacks.context) } {
+                0 => false,
+                1 => true,
+                _ => {
+                    self.failed.store(true, Ordering::Release);
+                    true
+                }
+            },
+        }
+    }
+
+    fn is_interactive(&self) -> bool {
+        self.callbacks.confirm_overwrite.is_some()
+    }
+
+    fn confirm_overwrite(
+        &self,
+        prompt: &str,
+    ) -> Result<operations::OverwriteDecision, Box<dyn std::error::Error>> {
+        let callback = self
+            .callbacks
+            .confirm_overwrite
+            .ok_or("interactive confirmation is unavailable")?;
+        let prompt = CString::new(prompt)?;
+        match unsafe { callback(self.callbacks.context, prompt.as_ptr()) } {
+            0 => Ok(operations::OverwriteDecision::Yes),
+            1 => Ok(operations::OverwriteDecision::No),
+            2 => Ok(operations::OverwriteDecision::Always),
+            3 => Ok(operations::OverwriteDecision::Never),
+            _ => {
+                self.failed.store(true, Ordering::Release);
+                Err("overwrite callback failed".into())
+            }
+        }
+    }
+}
+
+/// Execute a JSON operation with synchronous C callbacks.
+///
+/// # Safety
+/// Pointers follow [`czarlib_execute_json`]. `callbacks` and its context must
+/// remain valid and thread-safe for the duration of the call; callbacks must
+/// not unwind across the C ABI.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn czarlib_execute_json_with_callbacks(
+    operation: *const c_char,
+    request_json: *const c_char,
+    callbacks: *const CProgressCallbacks,
+    response_json: *mut *mut c_char,
+    error_message: *mut *mut c_char,
+) -> i32 {
+    if operation.is_null()
+        || request_json.is_null()
+        || callbacks.is_null()
+        || response_json.is_null()
+        || error_message.is_null()
+        || response_json == error_message
+    {
+        return 2;
+    }
+    unsafe {
+        *response_json = std::ptr::null_mut();
+        *error_message = std::ptr::null_mut();
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let operation = unsafe { CStr::from_ptr(operation) }
+            .to_str()
+            .map_err(|_| "operation name is not valid UTF-8".to_owned())?;
+        let request_json = unsafe { CStr::from_ptr(request_json) }
+            .to_str()
+            .map_err(|_| "request JSON is not valid UTF-8".to_owned())?;
+        let progress = CallbackProgress {
+            callbacks: unsafe { &*callbacks },
+            failed: AtomicBool::new(false),
+        };
+        let result = execute_json_with_progress(operation, request_json, Some(&progress));
+        if progress.failed.load(Ordering::Acquire) {
+            return Err("progress callback failed".to_owned());
+        }
+        result
+    }));
+    match result {
+        Ok(Ok(response)) => {
+            if write_string(response_json, response).is_ok() {
+                0
+            } else {
+                2
+            }
+        }
+        Ok(Err(error)) => {
+            if write_string(error_message, error).is_ok() {
+                1
+            } else {
+                2
+            }
+        }
+        Err(_) => {
+            let _ = write_string(error_message, "internal Rust panic".to_owned());
+            3
+        }
+    }
 }
 
 /// Execute a pyzarlib-compatible operation using JSON request and response data.
@@ -1468,9 +2272,589 @@ pub unsafe extern "C" fn czarlib_string_free(value: *mut c_char) {
 
 #[cfg(test)]
 mod tests {
-    use super::execute_json;
+    use super::{execute_json, execute_json_with_progress};
     use serde_json::{Value, json};
-    use std::io::Write;
+    use std::io::{Seek, SeekFrom, Write};
+    use zarlib::operations::Progress;
+
+    #[test]
+    fn bounded_byte_read_and_join_callbacks() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        struct TestProgress {
+            bytes: AtomicU64,
+            cancel_after_read: bool,
+            interactive: bool,
+        }
+        impl Progress for TestProgress {
+            fn message(&self, _: &str) {}
+            fn advance(&self, amount: u64) {
+                self.bytes.fetch_add(amount, Ordering::Relaxed);
+            }
+            fn is_cancelled(&self) -> bool {
+                self.cancel_after_read && self.bytes.load(Ordering::Relaxed) > 0
+            }
+            fn is_interactive(&self) -> bool {
+                self.interactive
+            }
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("file");
+        let archive = directory.path().join("archive.zar");
+        std::fs::write(&file, b"hello").unwrap();
+        execute_json(
+            "create_archive",
+            &json!({"archive": archive, "paths": [file], "commit_name": "release"}).to_string(),
+        )
+        .unwrap();
+        let request = json!({
+            "archive_bytes": std::fs::read(&archive).unwrap(),
+            "target_bytes": std::fs::read(&archive).unwrap(),
+            "from_id": "00000001", "to_id": "00000001",
+            "name": "release", "max_total_size": 5,
+            "limits": {
+                "max_archive_bytes": 1000000, "max_commits": 20,
+                "max_total_header_size": 1000000, "max_frame_payload_size": 1000000,
+                "max_uncompressed_block_size": 1000000, "max_blocks": 100,
+                "max_logical_header_size": 1000000, "max_memory_kib": 0,
+                "max_iterations": 0, "max_parallelism": 0, "max_total_kib_iterations": 0
+            }
+        })
+        .to_string();
+        for operation in [
+            "list_archive_bytes",
+            "read_custom_metadata_bytes",
+            "extract_archive_bytes",
+            "list_commit_ids_bytes",
+            "resolve_commit_name_bytes",
+            "apply_selected_view_bytes",
+            "join_archive_bytes",
+        ] {
+            let progress = TestProgress {
+                bytes: AtomicU64::new(0),
+                cancel_after_read: false,
+                interactive: false,
+            };
+            let controlled =
+                execute_json_with_progress(operation, &request, Some(&progress)).unwrap();
+            assert!(progress.bytes.load(Ordering::Relaxed) > 0, "{operation}");
+            if operation != "join_archive_bytes" {
+                assert_eq!(
+                    controlled,
+                    execute_json(operation, &request).unwrap(),
+                    "{operation}"
+                );
+            }
+            let cancelled = TestProgress {
+                bytes: AtomicU64::new(0),
+                cancel_after_read: true,
+                interactive: false,
+            };
+            assert!(
+                execute_json_with_progress(operation, &request, Some(&cancelled))
+                    .unwrap_err()
+                    .contains("cancel"),
+                "{operation}"
+            );
+            assert!(cancelled.bytes.load(Ordering::Relaxed) > 0, "{operation}");
+            let interactive = TestProgress {
+                bytes: AtomicU64::new(0),
+                cancel_after_read: false,
+                interactive: true,
+            };
+            assert!(
+                execute_json_with_progress(operation, &request, Some(&interactive))
+                    .unwrap_err()
+                    .contains("overwrite"),
+                "{operation}"
+            );
+            assert_eq!(interactive.bytes.load(Ordering::Relaxed), 0);
+        }
+
+        let overlay = std::fs::read(&archive).unwrap();
+        let second = directory.path().join("second");
+        std::fs::write(&second, b"second").unwrap();
+        execute_json(
+            "add_archive",
+            &json!({"archive": archive, "paths": [second]}).to_string(),
+        )
+        .unwrap();
+        let mut mutation: Value = serde_json::from_str(&request).unwrap();
+        mutation["archive_bytes"] = json!(std::fs::read(&archive).unwrap());
+        mutation["base_bytes"] = mutation["archive_bytes"].clone();
+        mutation["overlay_bytes"] = json!(overlay);
+        mutation["paths"] = json!(["file"]);
+        mutation["renames"] = json!([{"from": "file", "to": "moved"}]);
+        mutation["set"] = json!({"project": "test"});
+        mutation["commits"] = json!(["00000002"]);
+        mutation["commit"] = json!("00000002");
+        mutation["name"] = json!("updated");
+        mutation["to_id"] = json!("00000002");
+        mutation["mode"] = json!("decrypt");
+        let request = mutation.to_string();
+        for operation in [
+            "remove_archive_bytes",
+            "rename_archive_bytes",
+            "update_custom_metadata_bytes",
+            "remove_archive_commits_bytes",
+            "update_commit_details_bytes",
+            "change_archive_encryption_bytes",
+            "append_archive_bytes",
+        ] {
+            let progress = TestProgress {
+                bytes: AtomicU64::new(0),
+                cancel_after_read: false,
+                interactive: false,
+            };
+            let output: Value = serde_json::from_str(
+                &execute_json_with_progress(operation, &request, Some(&progress)).unwrap(),
+            )
+            .unwrap();
+            assert!(progress.bytes.load(Ordering::Relaxed) > 0, "{operation}");
+            let inspection = json!({"archive_bytes": output, "limits": mutation["limits"]});
+            let baseline: Value =
+                serde_json::from_str(&execute_json(operation, &request).unwrap()).unwrap();
+            let baseline_inspection =
+                json!({"archive_bytes": baseline, "limits": mutation["limits"]});
+            for inspect in [
+                "list_archive_bytes",
+                "read_custom_metadata_bytes",
+                "list_commit_ids_bytes",
+            ] {
+                assert_eq!(
+                    execute_json(inspect, &inspection.to_string()).unwrap(),
+                    execute_json(inspect, &baseline_inspection.to_string()).unwrap(),
+                    "{operation}: {inspect}"
+                );
+            }
+            if operation == "update_commit_details_bytes" {
+                let named = json!({"archive_bytes": output, "limits": mutation["limits"], "name": "updated"});
+                assert_eq!(
+                    execute_json("resolve_commit_name_bytes", &named.to_string()).unwrap(),
+                    "\"00000002\""
+                );
+            }
+
+            let cancelled = TestProgress {
+                bytes: AtomicU64::new(0),
+                cancel_after_read: true,
+                interactive: false,
+            };
+            assert!(
+                execute_json_with_progress(operation, &request, Some(&cancelled))
+                    .unwrap_err()
+                    .contains("cancel"),
+                "{operation}"
+            );
+            assert!(cancelled.bytes.load(Ordering::Relaxed) > 0, "{operation}");
+            let interactive = TestProgress {
+                bytes: AtomicU64::new(0),
+                cancel_after_read: false,
+                interactive: true,
+            };
+            assert!(
+                execute_json_with_progress(operation, &request, Some(&interactive))
+                    .unwrap_err()
+                    .contains("overwrite"),
+                "{operation}"
+            );
+            assert_eq!(interactive.bytes.load(Ordering::Relaxed), 0);
+        }
+    }
+
+    #[test]
+    fn bounded_commit_lookup_and_materialized_view() {
+        let directory = tempfile::tempdir().unwrap();
+        let first = directory.path().join("first");
+        let second = directory.path().join("second");
+        let archive = directory.path().join("source.zar");
+        let target = directory.path().join("target.zar");
+        std::fs::write(&first, b"first").unwrap();
+        std::fs::write(&second, b"second").unwrap();
+        for (operation, dest, path) in [
+            ("create_archive", &archive, &first),
+            ("add_archive", &archive, &second),
+            ("create_archive", &target, &first),
+        ] {
+            execute_json(
+                operation,
+                &json!({"archive": dest, "paths": [path]}).to_string(),
+            )
+            .unwrap();
+        }
+        let limits = json!({
+            "max_archive_bytes": 1000000, "max_commits": 20,
+            "max_total_header_size": 1000000, "max_frame_payload_size": 1000000,
+            "max_uncompressed_block_size": 1000000, "max_blocks": 100,
+            "max_logical_header_size": 1000000, "max_memory_kib": 0,
+            "max_iterations": 0, "max_parallelism": 0, "max_total_kib_iterations": 0
+        });
+        let mut request = json!({
+            "archive_bytes": std::fs::read(&archive).unwrap(), "limits": limits,
+            "commit": "00000002", "name": "release",
+        });
+        let ids: Value = serde_json::from_str(
+            &execute_json("list_commit_ids_bytes", &request.to_string()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(ids, json!(["00000001", "00000002"]));
+        request["archive_bytes"] = serde_json::from_str(
+            &execute_json("update_commit_details_bytes", &request.to_string()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            execute_json("resolve_commit_name_bytes", &request.to_string()).unwrap(),
+            "\"00000002\""
+        );
+        request["name"] = json!("missing");
+        assert!(
+            execute_json("resolve_commit_name_bytes", &request.to_string())
+                .unwrap_err()
+                .contains("not found")
+        );
+        request["set"] = json!({"project": "test"});
+        request["archive_bytes"] = serde_json::from_str(
+            &execute_json("update_custom_metadata_bytes", &request.to_string()).unwrap(),
+        )
+        .unwrap();
+        request["target_bytes"] = json!(std::fs::read(&target).unwrap());
+        request["include_files"] = json!(["first"]);
+        let output: Value = serde_json::from_str(
+            &execute_json("apply_selected_view_bytes", &request.to_string()).unwrap(),
+        )
+        .unwrap();
+        let materialized = json!({
+            "archive_bytes": output, "limits": limits, "max_total_size": 5
+        });
+        let metadata: Value = serde_json::from_str(
+            &execute_json("read_custom_metadata_bytes", &materialized.to_string()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(metadata["project"], "test");
+        let extracted: Value = serde_json::from_str(
+            &execute_json("extract_archive_bytes", &materialized.to_string()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(extracted["first"], json!(b"first".to_vec()));
+        request.as_object_mut().unwrap().remove("include_files");
+        assert!(
+            execute_json("apply_selected_view_bytes", &request.to_string())
+                .unwrap_err()
+                .contains("selected files")
+        );
+    }
+
+    #[test]
+    fn bounded_join_bytes_preserves_encryption_and_enforces_limits() {
+        let directory = tempfile::tempdir().unwrap();
+        let first = directory.path().join("first");
+        let second = directory.path().join("second");
+        let third = directory.path().join("third");
+        let archive = directory.path().join("archive.zar");
+        let joined = directory.path().join("joined.zar");
+        let overlay = directory.path().join("overlay.zar");
+        std::fs::write(&first, b"first").unwrap();
+        std::fs::write(&second, b"second").unwrap();
+        std::fs::write(&third, b"third").unwrap();
+        for (operation, paths) in [("create_archive", &first), ("add_archive", &second)] {
+            execute_json(
+                operation,
+                &json!({"archive": archive, "paths": [paths], "password": "old"}).to_string(),
+            )
+            .unwrap();
+        }
+        let original = std::fs::read(&archive).unwrap();
+        execute_json(
+            "create_archive",
+            &json!({"archive": overlay, "paths": [third]}).to_string(),
+        )
+        .unwrap();
+        let mut request = json!({
+            "archive_bytes": original, "from_id": "00000001", "to_id": "00000002",
+            "password": "old", "new_password": "new",
+            "limits": {
+                "max_archive_bytes": 10000000_u64, "max_commits": 20,
+                "max_total_header_size": 1000000, "max_frame_payload_size": 1000000,
+                "max_uncompressed_block_size": 1000000, "max_blocks": 100,
+                "max_logical_header_size": 1000000, "max_memory_kib": 1000000,
+                "max_iterations": 20, "max_parallelism": 20,
+                "max_total_kib_iterations": 10000000_u64
+            }
+        });
+        let listing: Value = serde_json::from_str(
+            &execute_json("list_archive_bytes", &request.to_string()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(listing.as_array().unwrap().len(), 2);
+        let mut selected_request = request.clone();
+        selected_request["to"] = json!("00000001");
+        let selected: Value = serde_json::from_str(
+            &execute_json("list_archive_bytes", &selected_request.to_string()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(selected.as_array().unwrap().len(), 1);
+        let metadata: Value = serde_json::from_str(
+            &execute_json("read_custom_metadata_bytes", &request.to_string()).unwrap(),
+        )
+        .unwrap();
+        assert!(metadata.as_object().unwrap().is_empty());
+        let append_request = json!({
+            "base_bytes": original, "overlay_bytes": std::fs::read(overlay).unwrap(),
+            "limits": request["limits"], "password": "old", "new_password": "new"
+        });
+        let appended: Value = serde_json::from_str(
+            &execute_json("append_archive_bytes", &append_request.to_string()).unwrap(),
+        )
+        .unwrap();
+        let appended_listing: Value = serde_json::from_str(
+            &execute_json(
+                "list_archive_bytes",
+                &json!({
+                    "archive_bytes": appended, "limits": request["limits"],
+                    "password": "old", "passwords": {"00000003": "new"}
+                })
+                .to_string(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(appended_listing.as_array().unwrap().len(), 3);
+
+        let mut edit = request.clone();
+        edit["paths"] = json!(["first"]);
+        let removed: Value =
+            serde_json::from_str(&execute_json("remove_archive_bytes", &edit.to_string()).unwrap())
+                .unwrap();
+        let mut inspect = json!({
+            "archive_bytes": removed, "limits": request["limits"],
+            "password": "old", "passwords": {"00000003": "new"}
+        });
+        let listing: Value = serde_json::from_str(
+            &execute_json("list_archive_bytes", &inspect.to_string()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(listing.as_array().unwrap().len(), 1);
+        assert_eq!(listing[0]["path"], "second");
+        edit["new_password"] = Value::Null;
+        assert!(execute_json("remove_archive_bytes", &edit.to_string()).is_err());
+        edit["new_password"] = json!("new");
+        edit["limits"]["max_archive_bytes"] = json!(original.len());
+        assert!(execute_json("remove_archive_bytes", &edit.to_string()).is_err());
+
+        edit = request.clone();
+        edit["renames"] = json!([{"from": "first", "to": "moved"}]);
+        let renamed: Value =
+            serde_json::from_str(&execute_json("rename_archive_bytes", &edit.to_string()).unwrap())
+                .unwrap();
+        inspect["archive_bytes"] = renamed;
+        let listing: Value = serde_json::from_str(
+            &execute_json("list_archive_bytes", &inspect.to_string()).unwrap(),
+        )
+        .unwrap();
+        assert!(
+            listing
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["path"] == "moved")
+        );
+
+        edit = request.clone();
+        edit["set"] = json!({"project": "test"});
+        let updated: Value = serde_json::from_str(
+            &execute_json("update_custom_metadata_bytes", &edit.to_string()).unwrap(),
+        )
+        .unwrap();
+        inspect["archive_bytes"] = updated;
+        let metadata: Value = serde_json::from_str(
+            &execute_json("read_custom_metadata_bytes", &inspect.to_string()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(metadata["project"], "test");
+
+        edit = request.clone();
+        edit["commits"] = json!(["00000002"]);
+        let trimmed: Value = serde_json::from_str(
+            &execute_json("remove_archive_commits_bytes", &edit.to_string()).unwrap(),
+        )
+        .unwrap();
+        inspect = json!({"archive_bytes": trimmed, "limits": request["limits"], "password": "old"});
+        let listing: Value = serde_json::from_str(
+            &execute_json("list_archive_bytes", &inspect.to_string()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(listing.as_array().unwrap().len(), 1);
+        assert_eq!(listing[0]["path"], "first");
+        edit = request.clone();
+        edit["commit"] = json!("00000002");
+        edit["name"] = json!("release");
+        let renamed_commit: Value = serde_json::from_str(
+            &execute_json("update_commit_details_bytes", &edit.to_string()).unwrap(),
+        )
+        .unwrap();
+        inspect["archive_bytes"] = renamed_commit;
+        inspect["commit_names"] = json!(["release"]);
+        let listing: Value = serde_json::from_str(
+            &execute_json("list_archive_bytes", &inspect.to_string()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(listing.as_array().unwrap().len(), 1);
+        assert_eq!(listing[0]["path"], "second");
+        edit = request.clone();
+        edit["mode"] = json!("reencrypt");
+        let reencrypted: Value = serde_json::from_str(
+            &execute_json("change_archive_encryption_bytes", &edit.to_string()).unwrap(),
+        )
+        .unwrap();
+        inspect = json!({
+            "archive_bytes": reencrypted, "limits": request["limits"], "password": "new"
+        });
+        let listing: Value = serde_json::from_str(
+            &execute_json("list_archive_bytes", &inspect.to_string()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(listing.as_array().unwrap().len(), 2);
+        edit["mode"] = json!("decrypt");
+        edit.as_object_mut().unwrap().remove("new_password");
+        let decrypted: Value = serde_json::from_str(
+            &execute_json("change_archive_encryption_bytes", &edit.to_string()).unwrap(),
+        )
+        .unwrap();
+        inspect = json!({"archive_bytes": decrypted, "limits": request["limits"]});
+        let listing: Value = serde_json::from_str(
+            &execute_json("list_archive_bytes", &inspect.to_string()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(listing.as_array().unwrap().len(), 2);
+        edit["new_password"] = json!("unexpected");
+        assert!(execute_json("change_archive_encryption_bytes", &edit.to_string()).is_err());
+        let output: Vec<u8> = serde_json::from_str(
+            &execute_json("join_archive_bytes", &request.to_string()).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(&joined, output).unwrap();
+        let extracted: Value = serde_json::from_str(
+            &execute_json(
+                "extract_archive_to_memory",
+                &json!({"archive": joined, "password": "new"}).to_string(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(extracted["first"], json!(b"first".to_vec()));
+        assert_eq!(extracted["second"], json!(b"second".to_vec()));
+        request["max_total_size"] = json!(11);
+        let extracted: Value = serde_json::from_str(
+            &execute_json("extract_archive_bytes", &request.to_string()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(extracted["first"], json!(b"first".to_vec()));
+        assert_eq!(extracted["second"], json!(b"second".to_vec()));
+        request["max_total_size"] = json!(10);
+        assert!(execute_json("extract_archive_bytes", &request.to_string()).is_err());
+        request["include_files"] = json!(["first"]);
+        request["max_total_size"] = json!(5);
+        let selected: Value = serde_json::from_str(
+            &execute_json("extract_archive_bytes", &request.to_string()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(selected.as_object().unwrap().len(), 1);
+        assert_eq!(selected["first"], json!(b"first".to_vec()));
+        request["limits"]["max_archive_bytes"] = json!(1);
+        assert!(execute_json("join_archive_bytes", &request.to_string()).is_err());
+        request["limits"]["max_archive_bytes"] = json!(10000000);
+        request["limits"]["max_memory_kib"] = json!(0);
+        assert!(execute_json("join_archive_bytes", &request.to_string()).is_err());
+        assert!(execute_json("extract_archive_bytes", &request.to_string()).is_err());
+        request["limits"]["max_memory_kib"] = json!(1000000);
+        request["archive_bytes"][0] = json!(256);
+        assert!(execute_json("join_archive_bytes", &request.to_string()).is_err());
+        request["limits"]
+            .as_object_mut()
+            .unwrap()
+            .remove("max_blocks");
+        assert!(execute_json("join_archive_bytes", &request.to_string()).is_err());
+        assert_eq!(std::fs::read(archive).unwrap(), original);
+    }
+
+    #[test]
+    fn extraction_frame_validation_options() {
+        let directory = tempfile::tempdir().unwrap();
+        let selected = directory.path().join("selected.bin");
+        let other = directory.path().join("other.bin");
+        let archive = directory.path().join("archive.zar");
+        std::fs::write(&selected, vec![b'a'; 128]).unwrap();
+        std::fs::write(&other, vec![b'b'; 128]).unwrap();
+        let archive_name = archive.to_str().unwrap();
+        zarlib::operations::create_archive_with_encoding(
+            archive_name,
+            &[selected, other],
+            false,
+            zarlib::operations::EncodingOptions {
+                block_size: 64,
+                compression_level: 1,
+            },
+        )
+        .unwrap();
+        let toc = zarlib::operations::load_toc_through(archive_name, None, None).unwrap();
+        let zarlib::TocEntry::File(other_entry) = toc
+            .get(&zarlib::ArchivePath::new("other.bin").unwrap())
+            .unwrap()
+        else {
+            panic!("expected file");
+        };
+        let mut file = std::fs::File::open(&archive).unwrap();
+        let header_offset = zarlib::operations::read_first_header_offset(&mut file).unwrap();
+        let limits = zarlib::CommitValidationLimits::default();
+        let (_, data_start, _) =
+            zarlib::operations::read_commit_at_offset(&mut file, header_offset, limits).unwrap();
+        file.seek(SeekFrom::Start(header_offset)).unwrap();
+        let (header, _) = zarlib::operations::read_header_with_passwords(
+            &mut file,
+            limits,
+            &zarlib::operations::PasswordSet::default(),
+        )
+        .unwrap();
+        let offset = header
+            .logical_header
+            .unwrap()
+            .block_index
+            .unwrap()
+            .iter()
+            .find(|entry| entry.index == other_entry.block_indices[0])
+            .unwrap()
+            .offset;
+        drop(file);
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&archive)
+            .unwrap();
+        file.seek(SeekFrom::Start(data_start + offset + 6)).unwrap();
+        file.write_all(&[1, 0]).unwrap();
+        drop(file);
+
+        for selected_commits in [false, true] {
+            let destination = tempfile::tempdir().unwrap();
+            let mut request = json!({
+                "archive": archive,
+                "destination": destination.path(),
+                "include_files": ["selected.bin"],
+            });
+            if selected_commits {
+                request["from"] = json!("00000001");
+            }
+            assert!(execute_json("extract_archive", &request.to_string()).is_err());
+            request["skip_unselected_frame_validation"] = json!(true);
+            request["validate_on_read"] = json!(false);
+            execute_json("extract_archive", &request.to_string()).unwrap();
+            assert_eq!(
+                std::fs::read(destination.path().join("selected.bin")).unwrap(),
+                vec![b'a'; 128]
+            );
+            request["skip_unselected_frame_validation"] = json!("yes");
+            assert!(execute_json("extract_archive", &request.to_string()).is_err());
+        }
+    }
 
     #[test]
     fn detailed_inspection_json_matches_core() {

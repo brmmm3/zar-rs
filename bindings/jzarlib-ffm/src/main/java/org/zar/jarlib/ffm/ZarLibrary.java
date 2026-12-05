@@ -23,6 +23,31 @@ import java.util.UUID;
 
 /** Java 25+ FFM binding to the czarlib JSON operation API. */
 public final class ZarLibrary {
+    public enum ProgressEvent {
+        MESSAGE, ADVANCE, TOTAL, START_PHASE, RESET_PHASE, INPUT_SUMMARY, EXTRACTION_SUMMARY, WARNING
+    }
+
+    public enum OverwriteDecision { YES, NO, ALWAYS, NEVER }
+
+    @FunctionalInterface
+    public interface ProgressCallback {
+        void onProgress(ProgressEvent event, String message, long value) throws Exception;
+    }
+
+    @FunctionalInterface
+    public interface CancellationCallback {
+        boolean isCancelled() throws Exception;
+    }
+
+    @FunctionalInterface
+    public interface OverwriteCallback {
+        OverwriteDecision confirm(String prompt) throws Exception;
+    }
+
+    /** Callbacks may run concurrently on native worker threads; any callback may be null. */
+    public record ArchiveCallbacks(ProgressCallback onProgress, CancellationCallback isCancelled,
+            OverwriteCallback confirmOverwrite) {}
+
     private static final AddressLayout ADDRESS = ValueLayout.ADDRESS;
     private static final Linker LINKER = Linker.nativeLinker();
     private static final Arena LIBRARY_ARENA = Arena.ofShared();
@@ -81,6 +106,19 @@ public final class ZarLibrary {
     public static long extractSingleFileToWriter(SeekableByteChannel archive, String path,
             OutputStream output, String optionsJson) throws ZarException {
         return StreamSupport.extract(archive, path, output, optionsJson);
+    }
+
+    /** Bounded archive operations on an unchanged, caller-owned channel.
+     * The channel position is not preserved; extraction requires max_total_size. */
+    public static String inspectArchiveStream(SeekableByteChannel archive, String operation,
+            String optionsJson) throws ZarException {
+        return StreamSupport.inspect(archive, operation, optionsJson);
+    }
+
+    /** Reports archive bytes read, including repeated reads; cancellation is cooperative at I/O boundaries. */
+    public static String inspectArchiveStream(SeekableByteChannel archive, String operation,
+            String optionsJson, ArchiveCallbacks callbacks) throws ZarException {
+        return StreamSupport.inspect(archive, operation, optionsJson, callbacks);
     }
 
     /** A fresh bidirectional connection, owned and closed by the recovery operation. */
@@ -286,6 +324,12 @@ public final class ZarLibrary {
         } catch (Throwable throwable) {
             throw new ZarException("FFM call to czarlib failed", throwable);
         }
+    }
+
+    /** Executes an operation with progress, cooperative cancellation and overwrite callbacks. */
+    public static String executeJson(String operation, String requestJson, ArchiveCallbacks callbacks)
+            throws ZarException {
+        return ControlSupport.execute(operation, requestJson, callbacks);
     }
 
     public static String createArchive(String requestJson) throws ZarException {

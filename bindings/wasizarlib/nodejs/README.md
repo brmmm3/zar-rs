@@ -1,5 +1,21 @@
 # @zar-rs/wasizarlib-node
 
+`inspectArchiveStream(archive, operation, options, callbacks)` performs bounded `list`,
+`metadata`, `extract`, `commit_ids`, `resolve_name`, or `materialize` on a
+synchronous seekable stream. Options match the C
+reader API. The source must remain unchanged and its position is not preserved.
+Optional progress and cancellation callbacks count actual bytes read, including
+repeated reads, and cancel cooperatively at I/O boundaries. Overwrite callbacks
+are rejected.
+
+`executeWithCallbacks(operation, requestJson, callbacks)` supports synchronous
+`onProgress(kind, message, value)`, `isCancelled()` and
+`confirmOverwrite(prompt)` callbacks. `value` is a `BigInt`; confirmation
+returns `"yes"`, `"no"`, `"always"` or `"never"`. Callback exceptions propagate
+and reentering the component is not supported. See the
+[C callback contract](../../czarlib/include/czarlib.h) for supported operations,
+event meanings and partial-output caveats.
+
 Node.js adapter for the ZAR WASI Preview 2 component. Requires Node.js 22.20
 or later. The adapter uses Jco-generated JavaScript and the
 `@bytecodealliance/preview2-shim` runtime.

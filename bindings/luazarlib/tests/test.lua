@@ -192,9 +192,169 @@ local function errors_and_streaming()
     assert(archive:close())
 end
 
+local function controls()
+    local input, archive = temporary(".txt"), temporary(".zar")
+    local file = assert(io.open(input, "wb"))
+    assert(file:write(("callback-data"):rep(30000)))
+    assert(file:close())
+    local events, cancellations = 0, 0
+    local result, err = zar.create_archive({ archive = archive, paths = { input } }, {
+        on_progress = function(kind, message, value)
+            assert(math.type(kind) == "integer" and type(message) == "string")
+            assert(math.type(value) == "integer" and value >= 0)
+            events = events + 1
+        end,
+        is_cancelled = function() cancellations = cancellations + 1; return false end,
+    })
+    assert(result, err)
+    assert(events > 0 and cancellations > 0)
+
+    local nested = false
+    result, err = zar.check_archive({ archive = archive }, { on_progress = function()
+        if not nested then
+            nested = true
+            assert(zar.check_archive({ archive = archive }, { on_progress = function() end }))
+        end
+    end })
+    assert(result, err)
+    assert(nested)
+
+    local confirmations = 0
+    result, err = zar.extract_archive({ archive = archive, destination = input:match("^(.*)/"),
+        existing = "ask" }, {
+        confirm_overwrite = function(prompt)
+            assert(type(prompt) == "string")
+            confirmations = confirmations + 1
+            return "no"
+        end,
+    })
+    assert(result, err)
+    assert(confirmations == 1)
+    file = assert(io.open(input, "rb"))
+    assert(#assert(file:read("a")) == 390000)
+    assert(file:close())
+
+    result, err = zar.check_archive({ archive = archive }, { is_cancelled = function() return true end })
+    check_error(result, err, "cancel")
+    local failure = {}
+    result, err = zar.check_archive({ archive = archive }, { on_progress = function() error(failure) end })
+    assert(result == nil and err == failure)
+    result, err = zar.check_archive({ archive = archive }, { is_cancelled = function() return 1 end })
+    check_error(result, err, "boolean")
+    result, err = zar.extract_archive({ archive = archive, destination = input:match("^(.*)/"),
+        existing = "ask" }, { confirm_overwrite = function() return "yes\0no" end })
+    check_error(result, err, "decision")
+    result, err = zar.check_archive({ archive = archive }, { on_progress = function() error(nil) end })
+    check_error(result, err, "nil error")
+    local thread = coroutine.create(function()
+        return zar.check_archive({ archive = archive }, { on_progress = function() coroutine.yield() end })
+    end)
+    local ok
+    ok, result, err = coroutine.resume(thread)
+    assert(ok and result == nil and type(err) == "string" and err:find("yield", 1, true))
+    assert(coroutine.status(thread) == "dead")
+    assert(not pcall(zar.check_archive, { archive = archive }, { on_progress = "bad" }))
+    assert(zar.info_archive({ archive = archive }, {}))
+
+    local second = temporary(".txt")
+    file = assert(io.open(second, "wb"))
+    assert(file:write("second"))
+    assert(file:close())
+    assert(zar.add_archive { archive = archive, paths = { second } })
+    file = assert(io.open(archive, "rb"))
+    local data = assert(file:read("a"))
+    assert(file:close())
+    local bytes = zar.array({})
+    for i = 1, #data do bytes[i] = data:byte(i) end
+    local limits = {
+        max_archive_bytes = 2000000, max_commits = 20, max_total_header_size = 1000000,
+        max_frame_payload_size = 1000000, max_uncompressed_block_size = 1000000,
+        max_blocks = 100, max_logical_header_size = 1000000,
+        max_memory_kib = 0, max_iterations = 0, max_parallelism = 0,
+        max_total_kib_iterations = 0,
+    }
+    local second_name = second:match("([^/\\]+)$")
+    local extracted = assert(zar.extract_archive_bytes {
+        archive_bytes = bytes, limits = limits, max_total_size = 6, include_files = { second_name },
+    })
+    assert(string.char(table.unpack(extracted[second_name])) == "second")
+    local byte_progress = 0
+    local byte_options = { archive_bytes = bytes, limits = limits }
+    assert(zar.list_archive_bytes(byte_options, {
+        on_progress = function(kind, _, value) if kind == 1 then byte_progress = byte_progress + value end end,
+    }))
+    assert(byte_progress > 0)
+    byte_progress = 0
+    result, err = zar.list_archive_bytes(byte_options, {
+        on_progress = function(kind, _, value) if kind == 1 then byte_progress = byte_progress + value end end,
+        is_cancelled = function() return byte_progress > 0 end,
+    })
+    check_error(result, err, "cancel")
+    assert(byte_progress > 0)
+    local byte_failure = {}
+    result, err = zar.list_archive_bytes(byte_options, { on_progress = function() error(byte_failure) end })
+    assert(result == nil and err == byte_failure)
+    file = assert(io.open(archive, "rb"))
+    local ids = assert(zar.inspect_archive_stream(file, "commit_ids", { limits = limits }))
+    assert(ids[1] == "00000001" and ids[2] == "00000002")
+    local progress = 0
+    assert(zar.inspect_archive_stream(file, "list", { limits = limits }, {
+        on_progress = function(kind, _, value) if kind == 1 then progress = progress + value end end,
+    }))
+    assert(progress > 0)
+    result, err = zar.inspect_archive_stream(file, "list", { limits = limits }, {
+        is_cancelled = function() return true end,
+    })
+    check_error(result, err, "cancel")
+    progress = 0
+    result, err = zar.inspect_archive_stream(file, "list", { limits = limits }, {
+        on_progress = function(kind, _, value) if kind == 1 then progress = progress + value end end,
+        is_cancelled = function() return progress > 0 end,
+    })
+    check_error(result, err, "cancel")
+    assert(progress > 0)
+    local callback_failure = {}
+    result, err = zar.inspect_archive_stream(file, "list", { limits = limits }, {
+        on_progress = function() error(callback_failure) end,
+    })
+    assert(result == nil and err == callback_failure)
+    assert(not pcall(zar.inspect_archive_stream, file, "list", { limits = limits }, {
+        confirm_overwrite = function() return "yes" end,
+    }))
+    assert(#assert(zar.inspect_archive_stream(file, "list", { limits = limits })) == 2)
+    extracted = assert(zar.inspect_archive_stream(file, "extract", {
+        limits = limits, max_total_size = 6, include_files = { second_name },
+    }))
+    assert(string.char(table.unpack(extracted[second_name])) == "second")
+    assert(file:close())
+    result, err = zar.inspect_archive_stream({
+        seek = function() error("reader seek failed") end,
+        read = function() return "" end,
+    }, "list", { limits = limits })
+    check_error(result, err, "reader seek failed")
+    result, err = zar.extract_archive_bytes {
+        archive_bytes = bytes, limits = limits, max_total_size = 5, include_files = { second_name },
+    }
+    check_error(result, err, "limit")
+    local output = assert(zar.join_archive_bytes {
+        archive_bytes = bytes, from_id = "00000001", to_id = "00000002", limits = limits,
+    })
+    local joined = temporary(".zar")
+    file = assert(io.open(joined, "wb"))
+    for _, byte in ipairs(output) do assert(file:write(string.char(byte))) end
+    assert(file:close())
+    assert(#assert(zar.list_archive { archive = joined }) == 2)
+    limits.max_archive_bytes = 1
+    result, err = zar.join_archive_bytes {
+        archive_bytes = bytes, from_id = "00000001", to_id = "00000002", limits = limits,
+    }
+    check_error(result, err, "limit")
+end
+
 local ok, failure = xpcall(function()
     run()
     errors_and_streaming()
+    controls()
 end, debug.traceback)
 for _, path in ipairs(paths) do os.remove(path) end
 if not ok then error(failure) end

@@ -1,5 +1,19 @@
 # gozarlib
 
+`ExecuteWithCallbacks` and `ExecuteJSONWithCallbacks` accept `ArchiveCallbacks`
+for progress, cooperative cancellation and overwrite confirmation. Callbacks
+may run concurrently; errors and panics are returned to the caller. See the
+[C callback contract](../czarlib/include/czarlib.h) for supported operations,
+event meanings and partial-output caveats.
+
+`InspectArchiveStream` supports bounded `list`, `metadata`, `extract`,
+`commit_ids`, `resolve_name`, and `materialize`
+on an `io.ReadSeeker`. Its options and limits match the C reader API; the
+source must remain unchanged and its position is not preserved.
+`InspectArchiveStreamWithCallbacks` supports progress and cancellation. Advance
+events count bytes actually read, including repeated reads; cancellation is
+cooperative at I/O boundaries. Overwrite callbacks are rejected.
+
 `gozarlib` is the Go wrapper for the Rust `zarlib` archive library. It calls
 the `czarlib` C ABI through cgo and provides both a generic JSON dispatcher
 and Go functions for every C-wrapper operation:

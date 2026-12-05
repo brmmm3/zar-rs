@@ -1,5 +1,6 @@
 #include "cxxzarlib/stream.hpp"
 #include "czarlib.h"
+#include "controls_internal.hpp"
 
 #include <algorithm>
 #include <ios>
@@ -276,6 +277,37 @@ void recoverable_transfer(Context &endpoint, const RecoveryConnector &connector,
 
 StreamInput::StreamInput(std::string path_value, std::istream &reader_value)
     : path(std::move(path_value)), reader(reader_value) {}
+
+std::string inspect_archive_stream(std::istream &archive, const std::string &operation,
+                                   const std::string &options_json) {
+    check_c_string(operation, "operation");
+    check_c_string(options_json, "options JSON");
+    Context context{&archive, nullptr, nullptr};
+    const czarlib_stream source{&context, read_stream, nullptr, seek_stream};
+    char *response = nullptr;
+    char *error = nullptr;
+    const int status = czarlib_execute_reader_json(
+        &source, operation.c_str(), options_json.c_str(), &response, &error);
+    std::unique_ptr<char, decltype(&czarlib_string_free)> result(response, &czarlib_string_free);
+    check_result(status, error, context, nullptr, nullptr);
+    if (!result) throw std::runtime_error("czarlib returned no response");
+    return result.get();
+}
+
+std::string inspect_archive_stream(std::istream &archive, const std::string &operation,
+                                   const std::string &options_json, const ArchiveCallbacks &callbacks) {
+    check_c_string(operation, "operation");
+    check_c_string(options_json, "options JSON");
+    Context context{&archive, nullptr, nullptr};
+    const czarlib_stream source{&context, read_stream, nullptr, seek_stream};
+    char *response = nullptr;
+    char *error = nullptr;
+    const int status = reader_with_callbacks(source, operation, options_json, callbacks, &response, &error);
+    std::unique_ptr<char, decltype(&czarlib_string_free)> result(response, &czarlib_string_free);
+    check_result(status, error, context, nullptr, nullptr);
+    if (!result) throw std::runtime_error("czarlib returned no response");
+    return result.get();
+}
 
 void create_archive_from_readers(std::ostream &archive,
                                  const std::vector<StreamInput> &inputs,

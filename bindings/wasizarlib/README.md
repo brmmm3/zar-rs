@@ -1,5 +1,24 @@
 # wasizarlib
 
+The control-enabled component exports `bounded-operations.inspect-reader` for
+bounded `list`, `metadata`, `extract`, `commit_ids`, `resolve_name`, and
+`materialize` over a seekable host stream. Options
+match the C reader API. The source must remain unchanged and its position is
+not preserved; extraction requires `max_total_size`.
+`inspect-reader-with-controls` adds progress and cooperative cancellation at
+I/O boundaries; advance events count actual bytes read, including repeated reads.
+The callback-enabled JSON dispatcher also supports bounded byte inspection,
+materialization, joining, and mutations; see the [C callback contract](../czarlib/include/czarlib.h)
+for the operation list.
+
+The optional `controls` feature adds the `archive-controls` host interface and
+the `controlled-operations` export in a separate world, preserving the existing
+worlds. Build with `--features controls` or `--features recovery,controls`.
+Host callbacks are synchronous and scoped to the operation; failures are
+returned and cancellation is cooperative. See the [WIT definition](./wit/world.wit)
+and [C callback contract](../czarlib/include/czarlib.h) for event kinds,
+supported operations and partial-output caveats.
+
 `wasizarlib` packages the `zarlib` archive operations as a WebAssembly Component
 Model component targeting WASI Preview 2. Its WIT interface exports an
 `execute` function that accepts an operation name and a JSON request and returns

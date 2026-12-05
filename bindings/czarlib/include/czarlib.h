@@ -37,6 +37,67 @@ int czarlib_execute_json(
     char **error_message
 );
 
+enum czarlib_progress_event {
+    CZARLIB_PROGRESS_MESSAGE = 0,
+    CZARLIB_PROGRESS_ADVANCE = 1,
+    CZARLIB_PROGRESS_TOTAL = 2,
+    CZARLIB_PROGRESS_START_PHASE = 3,
+    CZARLIB_PROGRESS_RESET_PHASE = 4,
+    CZARLIB_PROGRESS_INPUT_SUMMARY = 5,
+    CZARLIB_PROGRESS_EXTRACTION_SUMMARY = 6,
+    CZARLIB_PROGRESS_WARNING = 7
+};
+
+enum czarlib_overwrite_decision {
+    CZARLIB_OVERWRITE_YES = 0,
+    CZARLIB_OVERWRITE_NO = 1,
+    CZARLIB_OVERWRITE_ALWAYS = 2,
+    CZARLIB_OVERWRITE_NEVER = 3,
+    CZARLIB_OVERWRITE_ERROR = -1
+};
+
+typedef struct {
+    void *context;
+    int (*event)(void *context, uint32_t kind, const char *message, uint64_t value);
+    int (*is_cancelled)(void *context);
+    int (*confirm_overwrite)(void *context, const char *prompt);
+} czarlib_progress_callbacks;
+
+/*
+ * Execute a progress-enabled operation. callbacks and its context remain
+ * caller-owned and must remain valid and thread-safe throughout the call.
+ * Callbacks may run concurrently on worker threads and must not unwind across
+ * the ABI. Strings are UTF-8 and valid only during the callback.
+ *
+ * event returns zero on success, nonzero on failure. value contains the byte
+ * amount for ADVANCE/TOTAL and the total for START_PHASE/RESET_PHASE. Units are
+ * operation-dependent: typically bytes, but removal counts paths. Summary
+ * messages contain JSON objects; other unused values/strings are zero/empty.
+ * is_cancelled returns 0 to continue, 1 to cancel, or another value for error.
+ * confirm_overwrite returns a czarlib_overwrite_decision, with negative values
+ * indicating an error. Any callback pointer may be NULL; asking to overwrite
+ * requires confirm_overwrite.
+ *
+ * Progress is supported for create_archive, add_archive, add_overlay,
+ * remove_archive, remove_overlay_entries, combine_archives, join_archive,
+ * check_archive, grep_archive, extract_archive, join_archive_bytes,
+ * extract_archive_bytes, list_archive_bytes, read_custom_metadata_bytes,
+ * list_commit_ids_bytes, resolve_commit_name_bytes, apply_selected_view_bytes,
+ * remove_archive_bytes, rename_archive_bytes, update_custom_metadata_bytes,
+ * remove_archive_commits_bytes, update_commit_details_bytes,
+ * change_archive_encryption_bytes, and append_archive_bytes.
+ * For these bounded byte operations, ADVANCE counts actual archive bytes read,
+ * including repeated reads; overwrite callbacks are rejected. Other operations
+ * return an error rather than silently ignoring callbacks. Cancellation is cooperative;
+ * extraction and callback failures may leave partial output. A late callback
+ * failure may be reported after an operation has already changed its output.
+ * Return codes and output ownership follow czarlib_execute_json.
+ */
+int czarlib_execute_json_with_callbacks(
+    const char *operation, const char *request_json,
+    const czarlib_progress_callbacks *callbacks,
+    char **response_json, char **error_message);
+
 typedef struct {
     const unsigned char *data;
     size_t length;
@@ -134,6 +195,30 @@ int czarlib_create_archive_from_readers(const czarlib_stream *archive,
 int czarlib_extract_single_file_to_writer(const czarlib_stream *archive,
     const char *path, const czarlib_stream *output, const char *options_json,
     uint64_t *written, char **error_message);
+
+/*
+ * Bounded read+seek archive operations: operation is "list", "metadata",
+ * "extract", "commit_ids", "resolve_name", or "materialize". options_json
+ * uses the corresponding *_bytes options, without
+ * archive_bytes; extract requires max_total_size. The source must not change
+ * during the call, and its position is not preserved. JSON parsing and output
+ * serialization allocations are not bounded by the archive limits. Results
+ * and errors are freed with czarlib_string_free. Return codes and callback
+ * requirements match the streaming operations above.
+ */
+int czarlib_execute_reader_json(const czarlib_stream *archive, const char *operation,
+    const char *options_json, char **response_json, char **error_message);
+
+/*
+ * As above, with optional progress and cancellation callbacks. ADVANCE counts
+ * bytes read, including repeated reads; no total is implied. Cancellation is
+ * checked at stream I/O boundaries and cannot interrupt CPU-bound work.
+ * confirm_overwrite is unsupported. Callbacks run synchronously on the calling
+ * thread and follow the ownership and error rules of czarlib_progress_callbacks.
+ */
+int czarlib_execute_reader_json_with_callbacks(const czarlib_stream *archive,
+    const char *operation, const char *options_json,
+    const czarlib_progress_callbacks *callbacks, char **response_json, char **error_message);
 
 typedef struct czarlib_compressed_stream czarlib_compressed_stream;
 typedef int (*czarlib_flush_callback)(void *context);

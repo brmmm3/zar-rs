@@ -73,6 +73,7 @@ export async function createWasizarlib({ preopens = {} } = {}) {
   });
   let handles;
   let recoveryState;
+  let controlState;
   const call = (handle, method, argument, validate) => {
     try {
       const stream = handles?.[handle];
@@ -171,18 +172,57 @@ export async function createWasizarlib({ preopens = {} } = {}) {
     flush: (handle) => recoveryCall(handle, "flush", undefined, (value) => value === undefined),
     close: release,
   };
+  const controlCall = (handle, name, args, validate) => {
+    try {
+      const callback = handles?.[handle]?.[name];
+      const result = callback ? callback(...args) : undefined;
+      if (!validate(result)) throw new TypeError(`invalid synchronous ${name} result`);
+      return result;
+    } catch (error) {
+      if (!controlState.failed) {
+        controlState.failed = true;
+        controlState.error = error;
+      }
+      return { tag: "err", val: message(error) };
+    }
+  };
+  const progressKinds = [
+    "message", "advance", "total", "start_phase", "reset_phase",
+    "input_summary", "extraction_summary", "warning",
+  ];
+  imports["zar:wasizarlib/archive-controls"] = {
+    event(handle, kind, text, value) {
+      const result = controlCall(handle, "onProgress",
+        [progressKinds[kind], text, value], (value) => !(value && typeof value.then === "function"));
+      return controlState.failed ? result : undefined;
+    },
+    isCancelled: (handle) => {
+      if (!handles?.[handle]?.isCancelled) return false;
+      return controlCall(handle, "isCancelled", [], (result) => typeof result === "boolean");
+    },
+    confirmOverwrite: (handle, prompt) => controlCall(handle, "confirmOverwrite", [prompt],
+      (result) => ["yes", "no", "always", "never"].includes(result)),
+  };
   const component = await componentModule.instantiate(
     loadCoreModule,
     imports,
   );
   const operations = component["zar:wasizarlib/operations@0.5.0"];
   const recoverable = component["zar:wasizarlib/recoverable@0.5.0"];
+  const controlled = component["zar:wasizarlib/controlled-operations@0.5.0"];
+  const bounded = component["zar:wasizarlib/bounded-operations@0.5.0"];
 
   if (!operations || typeof operations.execute !== "function") {
     throw new Error("wasizarlib component did not export operations.execute");
   }
   if (!recoverable || typeof recoverable.send !== "function" || typeof recoverable.receive !== "function") {
     throw new Error("wasizarlib component did not export recoverable streams");
+  }
+  if (!controlled || typeof controlled.execute !== "function") {
+    throw new Error("wasizarlib component did not export controlled operations");
+  }
+  if (!bounded || typeof bounded.inspectReader !== "function") {
+    throw new Error("wasizarlib component did not export bounded reader operations");
   }
 
   const withStreams = (streams, run) => {
@@ -258,6 +298,28 @@ export async function createWasizarlib({ preopens = {} } = {}) {
     execute(operation, requestJson) {
       if (handles) throw new Error("component operations cannot be reentered");
       return operations.execute(operation, requestJson);
+    },
+    executeWithCallbacks(operation, requestJson, callbacks) {
+      if (!callbacks || typeof callbacks !== "object" || Array.isArray(callbacks)) {
+        throw new TypeError("callbacks must be an object");
+      }
+      for (const name of ["onProgress", "isCancelled", "confirmOverwrite"]) {
+        if (callbacks[name] !== undefined && typeof callbacks[name] !== "function") {
+          throw new TypeError(`${name} must be a function`);
+        }
+      }
+      return withStreams([callbacks], () => {
+        const state = { failed: false, error: undefined };
+        controlState = state;
+        try {
+          return controlled.execute(operation, requestJson, 0, !!callbacks.confirmOverwrite);
+        } catch (error) {
+          if (state.failed) throw state.error;
+          throw error;
+        } finally {
+          controlState = undefined;
+        }
+      });
     },
     createOverlayArchive(request) {
       if (handles) throw new Error("component operations cannot be reentered");
@@ -411,6 +473,35 @@ export async function createWasizarlib({ preopens = {} } = {}) {
           });
         },
       };
+    },
+    inspectArchiveStream(archive, operation, options, callbacks) {
+      if (callbacks === undefined) {
+        return withStreams([archive], () =>
+          JSON.parse(bounded.inspectReader(0, operation, JSON.stringify(options))));
+      }
+      if (!callbacks || typeof callbacks !== "object" || Array.isArray(callbacks)) {
+        throw new TypeError("callbacks must be an object");
+      }
+      for (const name of ["onProgress", "isCancelled"]) {
+        if (callbacks[name] !== undefined && typeof callbacks[name] !== "function") {
+          throw new TypeError(`${name} must be a function`);
+        }
+      }
+      if (callbacks.confirmOverwrite !== undefined) {
+        throw new TypeError("overwrite callbacks are not supported for bounded readers");
+      }
+      return withStreams([archive, callbacks], () => {
+        const state = { failed: false, error: undefined };
+        controlState = state;
+        try {
+          return JSON.parse(bounded.inspectReaderWithControls(0, operation, JSON.stringify(options), 1));
+        } catch (error) {
+          if (state.failed) throw state.error;
+          throw error;
+        } finally {
+          controlState = undefined;
+        }
+      });
     },
     createFromStreams(archive, inputs, {
       encoding_options: encoding = {},

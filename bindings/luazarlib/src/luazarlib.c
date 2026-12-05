@@ -3,6 +3,7 @@
 #include "czarlib.h"
 
 #include <limits.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -51,12 +52,205 @@ static int finish(lua_State *lua, int status, char *message) {
     return 2;
 }
 
+typedef enum { CONTROL_EVENT, CONTROL_CANCEL, CONTROL_CONFIRM } control_kind;
+
+typedef struct control_request {
+    struct control_request *next;
+    control_kind type;
+    uint32_t kind;
+    const char *message;
+    uint64_t value;
+    int result;
+    int done;
+} control_request;
+
+typedef struct {
+    pthread_mutex_t mutex;
+    pthread_cond_t changed;
+    control_request *head;
+    control_request *tail;
+    const char *operation;
+    const char *request;
+    czarlib_progress_callbacks callbacks;
+    char *response;
+    char *error;
+    int status;
+    int done;
+} control_context;
+
+static int control_submit(control_context *context, control_request *request) {
+    pthread_mutex_lock(&context->mutex);
+    if (context->tail != NULL) context->tail->next = request;
+    else context->head = request;
+    context->tail = request;
+    pthread_cond_broadcast(&context->changed);
+    while (!request->done) pthread_cond_wait(&context->changed, &context->mutex);
+    int result = request->result;
+    pthread_mutex_unlock(&context->mutex);
+    return result;
+}
+
+static int control_event(void *context, uint32_t kind, const char *message, uint64_t value) {
+    control_request request = { .type = CONTROL_EVENT, .kind = kind, .message = message, .value = value };
+    return control_submit(context, &request);
+}
+
+static int control_cancel(void *context) {
+    control_request request = { .type = CONTROL_CANCEL };
+    return control_submit(context, &request);
+}
+
+static int control_confirm(void *context, const char *prompt) {
+    control_request request = { .type = CONTROL_CONFIRM, .message = prompt };
+    return control_submit(context, &request);
+}
+
+static void *control_worker(void *arg) {
+    control_context *context = arg;
+    context->status = czarlib_execute_json_with_callbacks(context->operation, context->request,
+        &context->callbacks, &context->response, &context->error);
+    pthread_mutex_lock(&context->mutex);
+    context->done = 1;
+    pthread_cond_broadcast(&context->changed);
+    pthread_mutex_unlock(&context->mutex);
+    return NULL;
+}
+
+/* Invoked under lua_pcall so allocation and callback errors cannot strand the worker. */
+static int control_invoke(lua_State *lua) {
+    control_request *request = lua_touserdata(lua, 1);
+    const char *name = request->type == CONTROL_EVENT ? "on_progress" :
+        request->type == CONTROL_CANCEL ? "is_cancelled" : "confirm_overwrite";
+    lua_pushstring(lua, name);
+    lua_rawget(lua, 2);
+    if (!lua_isfunction(lua, -1)) return luaL_error(lua, "%s must remain a function", name);
+    if (request->type == CONTROL_EVENT) {
+        if (request->value > (uint64_t)LUA_MAXINTEGER)
+            return luaL_error(lua, "progress value exceeds Lua integer range");
+        lua_pushinteger(lua, request->kind);
+        lua_pushstring(lua, request->message);
+        lua_pushinteger(lua, (lua_Integer)request->value);
+        lua_call(lua, 3, 0);
+        lua_pushinteger(lua, 0);
+    } else if (request->type == CONTROL_CANCEL) {
+        lua_call(lua, 0, 1);
+        if (!lua_isboolean(lua, -1)) return luaL_error(lua, "is_cancelled must return a boolean");
+        int cancelled = lua_toboolean(lua, -1);
+        lua_pushinteger(lua, cancelled);
+    } else {
+        lua_pushstring(lua, request->message);
+        lua_call(lua, 1, 1);
+        size_t length = 0;
+        const char *decision = lua_type(lua, -1) == LUA_TSTRING ? lua_tolstring(lua, -1, &length) : NULL;
+        if (decision == NULL || strlen(decision) != length)
+            return luaL_error(lua, "confirm_overwrite must return a decision string");
+        int value;
+        if (strcmp(decision, "yes") == 0) value = CZARLIB_OVERWRITE_YES;
+        else if (strcmp(decision, "no") == 0) value = CZARLIB_OVERWRITE_NO;
+        else if (strcmp(decision, "always") == 0) value = CZARLIB_OVERWRITE_ALWAYS;
+        else if (strcmp(decision, "never") == 0) value = CZARLIB_OVERWRITE_NEVER;
+        else return luaL_error(lua, "invalid overwrite decision");
+        lua_pushinteger(lua, value);
+    }
+    return 1;
+}
+
+static int control_field(lua_State *lua, int table, const char *name) {
+    lua_pushstring(lua, name);
+    lua_rawget(lua, table);
+    int present = !lua_isnil(lua, -1);
+    if (present && !lua_isfunction(lua, -1)) luaL_error(lua, "%s must be a function", name);
+    lua_pop(lua, 1);
+    return present;
+}
+
 static int execute_json(lua_State *lua) {
     const char *operation = checked_string(lua, 1, "operation");
     const char *request = checked_string(lua, 2, "request");
     char *response = NULL;
     char *error = NULL;
-    int status = czarlib_execute_json(operation, request, &response, &error);
+    int status;
+    if (lua_isnoneornil(lua, 3)) {
+        status = czarlib_execute_json(operation, request, &response, &error);
+    } else {
+        luaL_checktype(lua, 3, LUA_TTABLE);
+        int progress = control_field(lua, 3, "on_progress");
+        int cancellation = control_field(lua, 3, "is_cancelled");
+        int overwrite = control_field(lua, 3, "confirm_overwrite");
+        if (!progress && !cancellation && !overwrite) {
+            status = czarlib_execute_json(operation, request, &response, &error);
+        } else {
+            if (!lua_checkstack(lua, 8))
+                return luaL_error(lua, "cannot reserve callback stack");
+            lua_pushcfunction(lua, control_invoke);
+            int invoke = lua_absindex(lua, -1);
+            lua_pushliteral(lua, "archive callback failed with a nil error");
+            int nil_error = lua_absindex(lua, -1);
+            control_context context = {.operation = operation, .request = request};
+            context.callbacks = (czarlib_progress_callbacks){
+                &context, progress ? control_event : NULL, cancellation ? control_cancel : NULL,
+                overwrite ? control_confirm : NULL};
+            if (pthread_mutex_init(&context.mutex, NULL) != 0)
+                return luaL_error(lua, "cannot initialize callback mutex");
+            if (pthread_cond_init(&context.changed, NULL) != 0) {
+                pthread_mutex_destroy(&context.mutex);
+                return luaL_error(lua, "cannot initialize callback condition");
+            }
+            pthread_t worker;
+            if (pthread_create(&worker, NULL, control_worker, &context) != 0) {
+                pthread_cond_destroy(&context.changed);
+                pthread_mutex_destroy(&context.mutex);
+                return luaL_error(lua, "cannot start archive worker");
+            }
+            int callback_error = 0;
+            pthread_mutex_lock(&context.mutex);
+            for (;;) {
+                while (context.head == NULL && !context.done)
+                    pthread_cond_wait(&context.changed, &context.mutex);
+                if (context.head == NULL && context.done)
+                    break;
+                control_request *current = context.head;
+                context.head = current->next;
+                if (context.head == NULL)
+                    context.tail = NULL;
+                pthread_mutex_unlock(&context.mutex);
+                int result = -1;
+                if (!callback_error) {
+                    lua_pushvalue(lua, invoke);
+                    lua_pushlightuserdata(lua, current);
+                    lua_pushvalue(lua, 3);
+                    if (lua_pcall(lua, 2, 1, 0) == LUA_OK) {
+                        result = (int)lua_tointeger(lua, -1);
+                        lua_pop(lua, 1);
+                    } else {
+                        if (lua_isnil(lua, -1)) {
+                            lua_pop(lua, 1);
+                            lua_pushvalue(lua, nil_error);
+                        }
+                        callback_error = lua_absindex(lua, -1);
+                    }
+                }
+                pthread_mutex_lock(&context.mutex);
+                current->result = result;
+                current->done = 1;
+                pthread_cond_broadcast(&context.changed);
+            }
+            pthread_mutex_unlock(&context.mutex);
+            pthread_join(worker, NULL);
+            pthread_cond_destroy(&context.changed);
+            pthread_mutex_destroy(&context.mutex);
+            response = context.response;
+            error = context.error;
+            status = context.status;
+            if (callback_error) {
+                czarlib_string_free(response);
+                czarlib_string_free(error);
+                lua_pushnil(lua);
+                lua_pushvalue(lua, callback_error);
+                return 2;
+            }
+        }
+    }
     if (status != 0 || !response) {
         czarlib_string_free(response);
         return finish(lua, status == 0 ? 2 : status, error);
@@ -358,6 +552,90 @@ static int extract_to_writer(lua_State *lua) {
     int status = czarlib_extract_single_file_to_writer(
         &archive, path, &output, options, &written, &error);
     return stream_finish(lua, status, error, contexts, 2, written, 1);
+}
+
+typedef struct {
+    lua_State *lua;
+    int invoke;
+    int callbacks;
+    int nil_error;
+    int error;
+} direct_control_context;
+
+static int direct_control_call(direct_control_context *context, control_request *request) {
+    if (context->error) return -1;
+    lua_State *lua = context->lua;
+    lua_pushvalue(lua, context->invoke);
+    lua_pushlightuserdata(lua, request);
+    lua_pushvalue(lua, context->callbacks);
+    if (lua_pcall(lua, 2, 1, 0) != LUA_OK) {
+        if (lua_isnil(lua, -1)) {
+            lua_pop(lua, 1);
+            lua_pushvalue(lua, context->nil_error);
+        }
+        context->error = lua_absindex(lua, -1);
+        return -1;
+    }
+    int result = (int)lua_tointeger(lua, -1);
+    lua_pop(lua, 1);
+    return result;
+}
+
+static int direct_control_event(void *context, uint32_t kind, const char *message, uint64_t value) {
+    control_request request = { .type = CONTROL_EVENT, .kind = kind, .message = message, .value = value };
+    return direct_control_call(context, &request);
+}
+
+static int direct_control_cancel(void *context) {
+    control_request request = { .type = CONTROL_CANCEL };
+    return direct_control_call(context, &request);
+}
+
+static int execute_reader_json(lua_State *lua) {
+    const char *operation = checked_string(lua, 2, "operation");
+    const char *options = checked_string(lua, 3, "options");
+    luaL_checkstack(lua, 16, "stream callback");
+    stream_context context;
+    czarlib_stream archive = stream(&context, lua, 1, 1, 0, 1);
+    char *response = NULL;
+    char *error = NULL;
+    int status;
+    direct_control_context controls = { .lua = lua };
+    if (lua_isnoneornil(lua, 4)) {
+        status = czarlib_execute_reader_json(&archive, operation, options, &response, &error);
+    } else {
+        luaL_checktype(lua, 4, LUA_TTABLE);
+        int progress = control_field(lua, 4, "on_progress");
+        int cancellation = control_field(lua, 4, "is_cancelled");
+        if (control_field(lua, 4, "confirm_overwrite"))
+            return luaL_error(lua, "overwrite callbacks are not supported for bounded readers");
+        lua_pushcfunction(lua, control_invoke);
+        controls.invoke = lua_absindex(lua, -1);
+        lua_pushliteral(lua, "archive callback failed with a nil error");
+        controls.nil_error = lua_absindex(lua, -1);
+        controls.callbacks = 4;
+        czarlib_progress_callbacks callbacks = {
+            &controls, progress ? direct_control_event : NULL,
+            cancellation ? direct_control_cancel : NULL, NULL
+        };
+        status = czarlib_execute_reader_json_with_callbacks(
+            &archive, operation, options, &callbacks, &response, &error);
+        if (controls.error) {
+            czarlib_string_free(response);
+            czarlib_string_free(error);
+            lua_pushnil(lua);
+            lua_pushvalue(lua, controls.error);
+            return 2;
+        }
+    }
+    if (status != 0 || !response) {
+        czarlib_string_free(response);
+        return stream_finish(lua, status == 0 ? 2 : status, error, &context, 1, 0, 0);
+    }
+    czarlib_string_free(error);
+    lua_pushstring(lua, response);
+    czarlib_string_free(response);
+    return 1;
 }
 
 typedef struct recovery_context recovery_context;
@@ -697,6 +975,7 @@ static int compressed_close(lua_State *lua) {
 int luaopen__luazarlib(lua_State *lua) {
     static const luaL_Reg functions[] = {
         {"execute_json", execute_json},
+        {"execute_reader_json", execute_reader_json},
         {"rename_archive_entries", rename_archive_entries},
         {"create_archive_from_readers", create_from_readers},
         {"extract_single_file_to_writer", extract_to_writer},

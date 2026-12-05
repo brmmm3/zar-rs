@@ -428,24 +428,53 @@ pub fn join_archive_from_bytes_with_passwords_and_limits(
     max_archive_bytes: u64,
     password_work: super::PasswordWorkLimits,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    join_archive_from_bytes_with_passwords_limits_and_progress(
+        bytes,
+        from_id,
+        to_id,
+        passwords,
+        encryption,
+        limits,
+        max_archive_bytes,
+        password_work,
+        None,
+    )
+}
+
+/// Joins a bounded archive range with cooperative cancellation and read progress.
+/// Advance events count bytes read, including repeated reads.
+#[allow(clippy::too_many_arguments, reason = "extends the bounded join API")]
+pub fn join_archive_from_bytes_with_passwords_limits_and_progress(
+    bytes: &[u8],
+    from_id: &str,
+    to_id: &str,
+    passwords: &PasswordSet,
+    encryption: Option<(&[u8], ContentAead, EncryptionScope)>,
+    limits: super::ArchiveListingLimits,
+    max_archive_bytes: u64,
+    password_work: super::PasswordWorkLimits,
+    progress: Option<&dyn Progress>,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     if bytes.len() as u64 > max_archive_bytes {
         return Err("archive size limit exceeded".into());
     }
-    let mut input = io::Cursor::new(bytes);
+    let mut cursor = io::Cursor::new(bytes);
+    let mut input = super::ProgressReader::new(&mut cursor, progress);
+    input.check_cancelled()?;
     super::validate_archive_password_work(
         &mut input,
         limits.validation,
         limits.max_commits,
         password_work,
     )?;
-    input.set_position(0);
+    input.seek(SeekFrom::Start(0))?;
     super::list_archive_reader_with_selection_and_limits(
         &mut input,
         super::CommitSelection::default(),
         passwords,
         limits,
     )?;
-    input.set_position(0);
+    input.seek(SeekFrom::Start(0))?;
     let mut offset = read_first_header_offset_from_reader(&mut input)?;
     let mut offsets = HashSet::new();
     let mut remaining_expanded = max_archive_bytes;
@@ -503,7 +532,7 @@ pub fn join_archive_from_bytes_with_passwords_and_limits(
         cursor: io::Cursor::new(Vec::new()),
         max_bytes: max_archive_bytes,
     };
-    input.set_position(0);
+    input.seek(SeekFrom::Start(0))?;
     join_archive_to_writer(
         &mut input,
         &mut output,
@@ -529,12 +558,15 @@ pub fn join_archive_from_bytes_with_passwords_and_limits(
             password.to_vec(),
         );
     }
+    let mut result = io::Cursor::new(&output);
+    let mut result = super::ProgressReader::new(&mut result, progress);
     super::list_archive_reader_with_selection_and_limits(
-        &mut io::Cursor::new(&output),
+        &mut result,
         super::CommitSelection::default(),
         &output_passwords,
         limits,
     )?;
+    result.check_cancelled()?;
     Ok(output)
 }
 
@@ -589,6 +621,7 @@ fn join_archive_internal(
     preserve_commit_details: bool,
     details_update: Option<CommitDetailsUpdate<'_>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    ProgressReporter::new(progress).check_cancelled()?;
     let archive_path = Path::new(archive);
     let parent = archive_path
         .parent()
@@ -628,6 +661,7 @@ fn join_archive_internal(
     )?;
     drop(output);
     drop(input);
+    ProgressReporter::new(progress).check_cancelled()?;
     std::fs::rename(&staged_archive, archive_path)?;
     cleanup.0.retain(|path| path != &staged_archive);
     Ok(())
@@ -664,6 +698,7 @@ fn join_archive_to_writer(
         progress.warning(warning);
     }
     let progress = ProgressReporter::new(progress);
+    progress.check_cancelled()?;
     let from_id = parse_commit_id(from_id)?;
     let to_id = parse_commit_id(to_id)?;
     let limits = CommitValidationLimits::default();
@@ -676,6 +711,7 @@ fn join_archive_to_writer(
     let first_header_offset = read_first_header_offset_from_reader(&mut input)?;
     let mut header_offset = first_header_offset;
     while header_offset != 0 {
+        progress.check_cancelled()?;
         let (commit_header, data_start, next_header_offset) =
             read_commit_at_offset_from_reader(&mut input, header_offset, limits)?;
         input.seek(SeekFrom::Start(header_offset))?;
@@ -702,6 +738,7 @@ fn join_archive_to_writer(
             let mut indices = HashSet::new();
             let mut remaining = commit_header.data_section_size;
             while remaining > 0 {
+                progress.check_cancelled()?;
                 let metadata =
                     BlockFrame::read_metadata_from(&mut reader, limits.max_frame_payload_size)?;
                 indices.insert(metadata.block_index);
@@ -763,6 +800,7 @@ fn join_archive_to_writer(
         .map(|&index| commits[index].header.commit_id)
         .collect();
     for (index, commit) in commits.iter().enumerate() {
+        progress.check_cancelled()?;
         if selected.contains(&index) || index < selected[0] {
             continue;
         }
@@ -800,6 +838,7 @@ fn join_archive_to_writer(
     let first_selected = selected[0];
     let mut prefix_toc = Toc::default();
     for commit in &commits[..first_selected] {
+        progress.check_cancelled()?;
         let header = commit
             .logical_header
             .as_ref()
@@ -817,6 +856,7 @@ fn join_archive_to_writer(
     let mut joined_metadata = BTreeMap::<ArchivePath, crate::EntryMetadata>::new();
     let limits = CommitValidationLimits::default();
     for &index in &selected {
+        progress.check_cancelled()?;
         let commit = &commits[index];
         let commit_header = &commit.header;
         let header = commit.logical_header.as_ref().unwrap();
@@ -833,6 +873,7 @@ fn join_archive_to_writer(
         let mut data_reader = (&mut input).take(commit_header.data_section_size);
         let mut blocks = HashMap::with_capacity(commit.block_count as usize);
         while data_reader.limit() != 0 {
+            progress.check_cancelled()?;
             let block = BlockFrame::read_from(&mut data_reader, limits.max_frame_payload_size)?;
             let contents = if block.flags & crate::BLOCK_FLAG_ENCRYPTED != 0 {
                 block.uncompressed_encrypted(
@@ -1028,6 +1069,7 @@ fn join_archive_to_writer(
     let mut changes = Vec::new();
     let mut rewritten_paths = std::collections::HashSet::new();
     for (path, entry) in prefix_toc.iter() {
+        progress.check_cancelled()?;
         match (entry, joined_toc.get(path)) {
             (TocEntry::Directory, Some(TocEntry::Directory))
             | (TocEntry::File(_), Some(TocEntry::File(_)))
@@ -1050,6 +1092,7 @@ fn join_archive_to_writer(
         }
     }
     for (path, entry) in joined_toc.iter() {
+        progress.check_cancelled()?;
         if !matches!(entry, TocEntry::File(_) | TocEntry::Directory) {
             let unchanged = prefix_toc.get(path) == Some(entry) && !rewritten_paths.contains(path);
             if !unchanged {
@@ -1128,6 +1171,7 @@ fn join_archive_to_writer(
         None => (None, UNENCRYPTED_DESCRIPTOR.to_vec(), None, None),
     };
     for change in &mut changes {
+        progress.check_cancelled()?;
         if let TocChange::PutFile { path, entry } = change {
             if let Some(reference) = written_references.get(path) {
                 *entry = reference.clone();
@@ -1182,6 +1226,7 @@ fn join_archive_to_writer(
             }
             let mut indices = Vec::new();
             for chunk in contents.chunks(options.block_size) {
+                progress.check_cancelled()?;
                 let index = next_block_index;
                 next_block_index = next_block_index
                     .checked_add(1)
@@ -1280,6 +1325,7 @@ fn join_archive_to_writer(
     let mut output_commits = 0usize;
 
     for (index, commit) in commits.iter().enumerate() {
+        progress.check_cancelled()?;
         if index == first_selected {
             let link_position = output.stream_position()?;
             output.write_all(&0u64.to_le_bytes())?;
@@ -1315,7 +1361,7 @@ fn join_archive_to_writer(
             .and_then(|size| size.checked_sub(HEADER_OFFSET_SIZE))
             .ok_or("source commit body size underflow")?;
         input.seek(SeekFrom::Start(commit.data_start))?;
-        io::copy(&mut (&mut input).take(body_size), &mut output)?;
+        copy_interruptibly(&mut (&mut input).take(body_size), &mut output, &progress)?;
         let output_header_offset = data_start
             .checked_add(commit.header.data_section_size)
             .ok_or("copied header offset overflow")?;
@@ -1352,6 +1398,7 @@ fn join_archive_to_writer(
     let mut validation_count = 0usize;
     let mut toc = Toc::default();
     while output_offset != 0 {
+        progress.check_cancelled()?;
         let (ch, _, next_offset) =
             read_commit_at_offset_from_reader(&mut output, output_offset, limits)?;
         output.seek(SeekFrom::Start(output_offset))?;

@@ -8,6 +8,24 @@ extract operations.
 [`grep_archive`](#searching-archive-files) searches the contents of selected
 regular files without extracting them.
 
+`extract_archive` accepts `skip_unselected_frame_validation=False` and
+`validate_on_read=True`; see the [C API documentation](../czarlib/README.md)
+for their integrity implications.
+
+`create_archive`, `add_archive`/`add_overlay`, `remove_archive`,
+`remove_overlay_entries`, `combine_archives`, `join_archive`, `check_archive`,
+`grep_archive`, and `extract_archive` accept optional `on_progress` and
+`is_cancelled` callables. `on_progress(kind, message, value)` receives message,
+advance, total, start_phase, reset_phase, warning, input_summary, and
+extraction_summary events. Amounts and totals are operation-dependent, usually
+bytes (removal counts paths); summary messages are JSON objects, and unused
+message/value fields are empty/zero. `is_cancelled()`
+returns a boolean. `extract_archive` also accepts `confirm_overwrite(prompt)`,
+which returns `"yes"`, `"no"`, `"always"`, or `"never"` for `ask` policies.
+Callbacks may run on worker threads and must be thread-safe. Their exceptions
+are propagated; a callback failure or cancellation can leave partial extraction
+output, and a late failure may occur after an operation has changed its output.
+
 `diff_archive(archive, start, end, *, password=None, passwords=None)` compares
 complete snapshots and returns `added`, `removed`, and `changed` dictionaries
 keyed by archive path. Each value has `old_size` and `new_size` in bytes;
@@ -28,6 +46,61 @@ Commit results include creation time, user, header-change statistics and
 cross-commit references; verbose details also include entry-metadata counts.
 Missing or locked values are `None`. See the [C inspection schema](../czarlib/README.md)
 for field names, units and limitations.
+
+`join_archive_bytes(archive_bytes, from_id, to_id, *, limits, password=None,
+passwords=None, new_password=None, aead="aes-256-gcm",
+encryption_scope="header-and-data")` returns a new bounded archive as `bytes`
+without changing the input. All limit fields are required; see the
+[bounded join schema](../czarlib/README.md#c-abi-and-error-handling).
+Password arguments are bytes. Encrypted history requires output encryption.
+
+`extract_archive_bytes(archive_bytes, *, limits, max_total_size, ...)` returns
+a dictionary of path-to-bytes values. It accepts the existing extraction
+selection, password and filter options; `max_total_size` is mandatory and
+bounds selected output and expanded block work. The same required `limits`
+also bound archive size, validation and password work.
+The limits do not bound memory already owned by the caller or the Python
+conversion of the supplied byte array.
+
+`list_archive_bytes` and `read_custom_metadata_bytes` accept the same required
+`limits` and selection/password options. `remove_archive_bytes`,
+`rename_archive_bytes`, and `update_custom_metadata_bytes` return new archive
+bytes and accept `password`/`passwords` for history and `new_password` for the
+new commit. Encrypted history requires output encryption. All five enforce the
+same bounds as the JSON operations and leave the input unchanged.
+`remove_archive_commits_bytes` and `update_commit_details_bytes` also return
+bounded new snapshots, preserving encrypted history. They can traverse an
+archive more than once; password-work limits apply per traversal.
+`change_archive_encryption_bytes(archive_bytes, from_id, to_id, mode, *,
+limits, ...)` supports `encrypt`, `reencrypt`, and `decrypt` modes with the
+same bounds and history constraints as the C JSON operation.
+`append_archive_bytes(base_bytes, overlay_bytes, *, limits, ...)` appends one
+unencrypted overlay commit, optionally encrypting the appended commit with
+`new_password`. See the C JSON operation for history and size constraints.
+`inspect_archive_stream(stream, operation, *, limits, ...)` performs bounded
+`list`, `metadata`, `extract`, `commit_ids`, `resolve_name`, or `materialize`
+directly on a seekable binary reader without
+materializing the archive. Extraction requires `max_total_size`. The caller
+must keep the source unchanged for the call; its position is not preserved.
+Optional `on_progress` and `is_cancelled` callbacks report actual bytes read
+(including repeated reads) and support cooperative cancellation at I/O
+boundaries.
+`list_commit_ids_bytes`, `resolve_commit_name_bytes`, and
+`apply_selected_view_bytes` provide the same operations on byte arrays.
+These three operations, `list_archive_bytes`, `read_custom_metadata_bytes`,
+`extract_archive_bytes`, `join_archive_bytes`, `remove_archive_bytes`,
+`rename_archive_bytes`, `update_custom_metadata_bytes`,
+`remove_archive_commits_bytes`, `update_commit_details_bytes`,
+`change_archive_encryption_bytes`, and `append_archive_bytes` also accept
+`on_progress` and `is_cancelled`, with the same I/O-volume and cancellation
+semantics.
+Commit ID listing does not decrypt headers or apply password-work limits.
+Name resolution requires `name` and an exact unique match. Materialization
+requires `target_bytes`, an unencrypted single-commit archive containing
+exactly the selected regular files and their intended contents. Only paths,
+not file contents, are compared. `include_metadata` and
+`include_special_entries` default to true; source, target, and output are
+each subject to `max_archive_bytes`.
 
 `remove_archive_commits(archive, commits, *, output=None, password=None,
 passwords=None)` removes selected commit IDs and returns whether all retained
@@ -735,5 +808,5 @@ AES-256-GCM. This option selects the password wrapping and content AEAD
 algorithm. Read operations use the algorithm recorded in the archive and need
 only the matching password.
 
-Long-running Rust operations release the Python GIL. The initial binding does
-not expose per-operation progress callbacks.
+Long-running Rust operations release the Python GIL. Supported progress
+callbacks are described above.
