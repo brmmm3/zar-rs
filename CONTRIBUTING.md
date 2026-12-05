@@ -28,27 +28,31 @@ Linux CI also runs the isolated X11 drag tests under Xvfb.
 The main workflow is [`ci.yml`](.github/workflows/ci.yml); packaging jobs are
 defined in [`packaging.yml`](.github/workflows/packaging.yml).
 
-### Measuring Rust coverage
+### Measuring package test coverage
 
-With `cargo-llvm-cov`, Rust's `llvm-tools` component, Xvfb, and xauth installed,
-collect line coverage for the library and applications on Linux:
+Run the package coverage reporter from any directory:
 
 ```bash
-CARGO_BUILD_RUSTC_WRAPPER='' cargo llvm-cov -p zarlib -p zarlib-cli -p zarlib-gui --json --summary-only --output-path coverage.json
-xvfb-run -a -s '-screen 0 1600x1000x24 -noreset' sh -c '
-  ZARG_X11_TEST_DISPLAY="$DISPLAY" CARGO_BUILD_RUSTC_WRAPPER="" cargo llvm-cov --no-clean \
-    -p zarlib -p zarlib-cli -p zarlib-gui \
-    -- x11_drag::tests:: --ignored --skip gui_drag_transfers_extracted_file_to_x11_target --test-threads=1
-'
-CARGO_BUILD_RUSTC_WRAPPER='' cargo llvm-cov report --json --summary-only --output-path coverage.json
-python3 scripts/check_rust_coverage.py coverage.json
+python3 scripts/report_test_coverage.py
 ```
 
-The report includes instrumented test code. The full GUI drag-and-drop
-end-to-end test remains ignored because it also requires separately built GUI
-and CLI executables. The compiler-cache override avoids path remapping that can
-otherwise produce duplicate source entries. The checker requires each crate
-individually to exceed 95% line coverage and returns a nonzero status otherwise.
+It writes a per-module and per-package Markdown table to
+[`doc/test-coverage.md`](doc/test-coverage.md). Rust uses `cargo-llvm-cov`;
+other language packages use their available test runner and collector. The
+report lists unsupported or failed measurements with reasons. It exits nonzero
+if any module is unmeasured or any test/collector command fails. Install the
+relevant language runtime and coverage collector before rerunning. Node's
+built-in reporter provides percentages rather than line counts, so the Node
+package total is an unweighted average of measured module percentages. Native
+C/C++, Lua, and C# coverage are reported unavailable until their respective
+compiler instrumentation or collector is configured. Progress and the current
+external command are printed to stderr while collection runs.
+
+Run the focused reporter tests with:
+
+```bash
+python3 -m unittest discover -s scripts -p 'test_report_test_coverage.py'
+```
 
 ### Running the CI workflow locally
 
