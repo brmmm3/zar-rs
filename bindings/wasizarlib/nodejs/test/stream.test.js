@@ -88,6 +88,38 @@ test("bounded reader inspection enforces limits and reports stream errors", asyn
   }
 });
 
+test("stream creation includes special entries and metadata", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "wasizarlib-stream-entries-"));
+  const fd = openSync(path.join(directory, "stream.zar"), "w+");
+  try {
+    const zar = await createWasizarlib({ preopens: { "/data": directory } });
+    zar.createFromStreams(seekableFile(fd), [], {
+      directories: ["empty"],
+      entries: [
+        { type: "symlink", path: "link", target: "empty" },
+        { type: "named_pipe", path: "pipe" },
+        { type: "character_device", path: "char", major: 1, minor: 2 },
+        { type: "block_device", path: "block", major: 3, minor: 4 },
+      ],
+      entry_metadata: [{ path: "empty", platform: "unix", permissions: 448, modified_unix_millis: 42 }],
+    });
+    const entries = JSON.parse(zar.execute("list_archive", JSON.stringify({
+      archive: "/data/stream.zar", details: true,
+    })));
+    assert.deepEqual(new Set(entries.map((entry) => entry.path)),
+      new Set(["empty", "link", "pipe", "char", "block"]));
+    const empty = entries.find((entry) => entry.path === "empty");
+    assert.equal(empty.details.permissions, 448);
+    assert.equal(empty.details.modified_unix_millis, 42);
+    assert.throws(() => zar.createFromStreams(seekableFile(fd), [], {
+      entry_metadata: [{ path: "empty", platform: "unix", modified_unix_millis: NaN }],
+    }), /safe integer/);
+  } finally {
+    closeSync(fd);
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("bounded streams round-trip encrypted data and propagate host errors", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "wasizarlib-stream-"));
   const fd = openSync(path.join(directory, "stream.zar"), "w+");

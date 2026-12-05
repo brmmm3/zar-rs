@@ -14,6 +14,7 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use zarlib::operations::{self, StreamBlockId, StreamEncryption, StreamInput};
+use zarlib::{ArchivePath, DeviceKind, EntryMetadata, TocChange};
 
 type CallbackError = Arc<Mutex<Option<PyErr>>>;
 
@@ -444,7 +445,7 @@ impl PythonCompressedStream {
 }
 
 #[pyfunction]
-#[pyo3(signature = (archive, inputs, *, block_size = 8388608, compression_level = 3, password = None, aead = "aes-256-gcm", encryption_scope = "header-and-data"))]
+#[pyo3(signature = (archive, inputs, *, block_size = 8388608, compression_level = 3, password = None, aead = "aes-256-gcm", encryption_scope = "header-and-data", directories = None, entries = None, entry_metadata = None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn create_archive_from_streams(
     py: Python<'_>,
@@ -455,6 +456,9 @@ pub(crate) fn create_archive_from_streams(
     password: Option<Vec<u8>>,
     aead: &str,
     encryption_scope: &str,
+    directories: Option<Vec<String>>,
+    entries: Option<Vec<Bound<'_, PyDict>>>,
+    entry_metadata: Option<Vec<Bound<'_, PyDict>>>,
 ) -> PyResult<()> {
     let options = encoding_options(block_size, compression_level)?;
     if block_size == 0 {
@@ -464,6 +468,151 @@ pub(crate) fn create_archive_from_streams(
     }
     let algorithm = content_aead(aead)?;
     let scope = parse_encryption_scope(encryption_scope)?;
+    let required = |value: &Bound<'_, PyDict>, key: &str| -> PyResult<String> {
+        value
+            .get_item(key)?
+            .ok_or_else(|| PyValueError::new_err(format!("'{key}' is required")))?
+            .extract()
+    };
+    let path = |value: &Bound<'_, PyDict>| -> PyResult<ArchivePath> {
+        ArchivePath::new(required(value, "path")?)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    };
+    let check_fields = |value: &Bound<'_, PyDict>, allowed: &[&str]| -> PyResult<()> {
+        for (key, _) in value.iter() {
+            let key: String = key.extract()?;
+            if !allowed.contains(&key.as_str()) {
+                return Err(PyValueError::new_err(format!("unexpected field: {key}")));
+            }
+        }
+        Ok(())
+    };
+    let check_numeric_fields = |value: &Bound<'_, PyDict>, fields: &[&str]| -> PyResult<()> {
+        for field in fields {
+            if value
+                .get_item(*field)?
+                .is_some_and(|item| item.is_instance_of::<PyBool>())
+            {
+                return Err(PyTypeError::new_err(format!(
+                    "'{field}' must be an integer"
+                )));
+            }
+        }
+        Ok(())
+    };
+    let mut changes = Vec::new();
+    for directory in directories.unwrap_or_default() {
+        changes.push(TocChange::PutDirectory {
+            path: ArchivePath::new(directory)
+                .map_err(|error| PyValueError::new_err(error.to_string()))?,
+        });
+    }
+    for entry in entries.unwrap_or_default() {
+        let path = path(&entry)?;
+        let kind = required(&entry, "type")?;
+        let allowed: &[&str] = match kind.as_str() {
+            "directory" | "named_pipe" => &["path", "type"],
+            "symlink" => &["path", "type", "target"],
+            "character_device" | "block_device" => &["path", "type", "major", "minor"],
+            _ => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown stream entry type: {kind}"
+                )));
+            }
+        };
+        check_fields(&entry, allowed)?;
+        check_numeric_fields(&entry, &["major", "minor"])?;
+        changes.push(match kind.as_str() {
+            "directory" => TocChange::PutDirectory { path },
+            "symlink" => TocChange::PutSymlink {
+                path,
+                target: required(&entry, "target")?,
+            },
+            "named_pipe" => TocChange::PutNamedPipe { path },
+            "character_device" | "block_device" => TocChange::PutDevice {
+                path,
+                kind: if kind == "character_device" {
+                    DeviceKind::Character
+                } else {
+                    DeviceKind::Block
+                },
+                major: entry
+                    .get_item("major")?
+                    .ok_or_else(|| PyValueError::new_err("'major' is required"))?
+                    .extract()?,
+                minor: entry
+                    .get_item("minor")?
+                    .ok_or_else(|| PyValueError::new_err("'minor' is required"))?
+                    .extract()?,
+            },
+            _ => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown stream entry type: {kind}"
+                )));
+            }
+        });
+    }
+    let mut metadata = Vec::new();
+    for entry in entry_metadata.unwrap_or_default() {
+        check_fields(
+            &entry,
+            &[
+                "path",
+                "platform",
+                "owner",
+                "group",
+                "permissions",
+                "modified_unix_millis",
+                "created_unix_millis",
+                "accessed_unix_millis",
+            ],
+        )?;
+        check_numeric_fields(
+            &entry,
+            &[
+                "owner",
+                "group",
+                "permissions",
+                "modified_unix_millis",
+                "created_unix_millis",
+                "accessed_unix_millis",
+            ],
+        )?;
+        metadata.push(EntryMetadata {
+            path: path(&entry)?,
+            platform: required(&entry, "platform")?,
+            owner: entry
+                .get_item("owner")?
+                .map(|v| v.extract())
+                .transpose()?
+                .flatten(),
+            group: entry
+                .get_item("group")?
+                .map(|v| v.extract())
+                .transpose()?
+                .flatten(),
+            permissions: entry
+                .get_item("permissions")?
+                .map(|v| v.extract())
+                .transpose()?
+                .flatten(),
+            modified_unix_millis: entry
+                .get_item("modified_unix_millis")?
+                .map(|v| v.extract())
+                .transpose()?
+                .flatten(),
+            created_unix_millis: entry
+                .get_item("created_unix_millis")?
+                .map(|v| v.extract())
+                .transpose()?
+                .flatten(),
+            accessed_unix_millis: entry
+                .get_item("accessed_unix_millis")?
+                .map(|v| v.extract())
+                .transpose()?
+                .flatten(),
+        });
+    }
     let error = Arc::new(Mutex::new(None));
     let mut archive = PythonStream {
         object: archive,
@@ -491,8 +640,15 @@ pub(crate) fn create_archive_from_streams(
             algorithm,
             scope,
         });
-        operations::create_archive_from_readers(&mut archive, &mut inputs, options, encryption)
-            .map_err(|error| error.to_string())
+        operations::create_archive_from_readers_with_entries(
+            &mut archive,
+            &mut inputs,
+            &changes,
+            &metadata,
+            options,
+            encryption,
+        )
+        .map_err(|error| error.to_string())
     });
     finish(result, &error)
 }

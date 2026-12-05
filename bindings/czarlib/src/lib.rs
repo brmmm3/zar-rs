@@ -12,6 +12,8 @@ use zarlib::{ArchivePath, ContentAead, EncryptionScope, MetadataType};
 
 mod stream;
 
+pub use stream::parse_stream_entries_json;
+
 #[cfg(feature = "mimalloc")]
 #[global_allocator]
 static GLOBAL_ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;

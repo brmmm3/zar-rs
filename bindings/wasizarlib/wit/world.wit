@@ -137,6 +137,8 @@ interface operations {
 
     /// Archive handle must be seekable, writable, and initially empty.
     create-from-streams: func(archive: u32, inputs: list<stream-input>, options: create-options) -> result<_, string>;
+    /// Adds non-file entries and metadata described by the streaming options JSON.
+    create-from-streams-with-entries: func(archive: u32, inputs: list<stream-input>, options: create-options, entries-json: string) -> result<_, string>;
     /// Archive handle must be seekable and readable; output is writable.
     extract-to-stream: func(archive: u32, path: string, output: u32, password: option<string>, passwords: list<commit-password>, to: option<string>) -> result<u64, string>;
 }

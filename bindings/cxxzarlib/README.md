@@ -269,14 +269,15 @@ archive paths; the readers and archive/output streams must remain alive during
 the call. The archive must start at offset zero and be seekable: creation
 requires an initially empty writable archive (not append mode), and extraction
 requires a readable archive. Use binary mode with file streams. Inputs and
-extraction output need not be seekable. Creation handles regular files, not
-filesystem metadata or deduplication. Transfers are bounded to 64 KiB per C++
+extraction output need not be seekable. Creation does not capture filesystem
+metadata automatically or deduplicate. Transfers are bounded to 64 KiB per C++
 callback; the Rust implementation buffers compression blocks, not entire files.
 
 An optional JSON object uses the C streaming options: creation accepts
 `encoding_options` (including `block_size` and `compression_level`), `password`,
 `aead`, and `encryption_scope`; extraction accepts `password`, `passwords`,
-and `to`. For example:
+and `to`. Creation also accepts `directories`, `entries`, and `entry_metadata`
+using the [C streaming schema](../czarlib/README.md#streaming). For example:
 
 ```cpp
 auto options = R"({"encoding_options":{"block_size":65536},"password":"secret","aead":"aes-256-gcm","encryption_scope":"header-and-data"})";

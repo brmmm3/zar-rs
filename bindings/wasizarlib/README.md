@@ -167,7 +167,8 @@ describes glob and regex syntax, commits, encryption, integrity, and memory.
 
 With the `streaming` feature enabled, the WIT world imports
 `zar:wasizarlib/streams` and exports
-`create-from-streams` and `extract-to-stream`. The host assigns operation-local
+`create-from-streams`, `create-from-streams-with-entries`, and
+`extract-to-stream`. The host assigns operation-local
 u32 handles and implements synchronous `read`, `write`, and `seek` callbacks.
 Each read and write request is at most 64 KiB; reads return up to the requested
 count (empty means EOF), writes return the number consumed (including short
@@ -183,7 +184,10 @@ it. The Node adapter supplies the import.
 Creation requires an initially empty, seekable, writable archive (not append
 mode); its input readers need not seek. It creates one new commit (`00000001`)
 of regular files, validates archive-relative paths, and does not deduplicate or
-preserve filesystem metadata. Extraction needs a seekable, readable ZAR and a
+capture filesystem metadata automatically. `create-from-streams-with-entries`
+accepts JSON `directories`, `entries`, and `entry_metadata` using the
+[C streaming schema](../czarlib/README.md#streaming); the original operation
+remains available. Extraction needs a seekable, readable ZAR and a
 writable output. It reads the selected file as of `to`, or the latest commit
 when omitted. Locked headers through that commit cause an error. The default
 password applies to all commits unless overridden by a commit-specific password.
