@@ -85,6 +85,14 @@ void create_fixture() {
     write_file("input/empty.txt", "");
 }
 
+void test_json_binary_passwords() {
+    write_file("binary-password-input", "secret");
+    invoke("create_archive", R"({"archive":"binary-password.zar","paths":["binary-password-input"],"password":[255,0,128]})");
+    const auto listing = invoke("list_archive", R"({"archive":"binary-password.zar","passwords":{"00000001":[255,0,128]}})");
+    require(listing.find("binary-password-input") != std::string::npos, "binary password did not unlock archive");
+    expect_error("list_archive", R"({"archive":"binary-password.zar","password":[256]})", "bytes");
+}
+
 void test_progress_callbacks() {
     write_file("callback-input", "new");
     invoke("create_archive", R"({"archive":"callback.zar","paths":["callback-input"]})");
@@ -684,6 +692,12 @@ int main(int argc, char **argv) {
     try {
         fs::create_directories(temporary);
         fs::current_path(temporary);
+        if (argc == 2 && std::string(argv[1]) == "--binary-password-only") {
+            test_json_binary_passwords();
+            fs::current_path(original);
+            fs::remove_all(temporary);
+            return 0;
+        }
         if (argc == 2 && std::string(argv[1]) == "--progress-only") {
             test_progress_callbacks();
             fs::current_path(original);
@@ -720,6 +734,7 @@ int main(int argc, char **argv) {
         }
         create_fixture();
         test_request_validation();
+        test_json_binary_passwords();
         test_progress_callbacks();
         test_detailed_inspection();
         test_encrypted_operations();

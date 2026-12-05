@@ -23,6 +23,29 @@ function tarFile(name, contents) {
   return Buffer.concat([header, data, Buffer.alloc((512 - data.length % 512) % 512)]);
 }
 
+test("request-object helpers preserve binary passwords", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "wasizarlib-password-"));
+  try {
+    await writeFile(path.join(directory, "input"), "data");
+    const zar = await createWasizarlib({ preopens: { "/data": directory } });
+    const password = Buffer.from([255, 0, 128]);
+    const next = new Uint8Array([254, 0, 129]);
+    zar.execute("create_archive", JSON.stringify({
+      archive: "/data/archive.zar", paths: ["/data/input"], password: Array.from(password),
+    }));
+    zar.changeEncryptionForCommits({
+      archive: "/data/archive.zar", from_id: "00000001", to_id: "00000001",
+      passwords: { "00000001": password }, new_password: next,
+    });
+    const listing = JSON.parse(zar.execute("list_archive", JSON.stringify({
+      archive: "/data/archive.zar", password: Array.from(next),
+    })));
+    assert.ok(listing.some((entry) => entry.path.endsWith("input")));
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("WASI progress, cancellation, and overwrite callbacks", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "wasizarlib-controls-"));
   try {

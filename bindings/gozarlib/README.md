@@ -1,5 +1,11 @@
 # gozarlib
 
+JSON request password fields accept UTF-8 strings or arbitrary bytes. Use
+`gozarlib.PasswordBytes{255, 0, 128}` for `password`, `new_password`, or
+values in `passwords`; ordinary `[]byte` is encoded as base64 by Go's JSON
+encoder. `RemoveCommitsOptions.PasswordBytes` and `PasswordsBytes` provide
+byte passwords for selected-commit removal. Do not log password-bearing JSON.
+
 `ExecuteWithCallbacks` and `ExecuteJSONWithCallbacks` accept `ArchiveCallbacks`
 for progress, cooperative cancellation and overwrite confirmation. Callbacks
 may run concurrently; errors and panics are returned to the caller. See the

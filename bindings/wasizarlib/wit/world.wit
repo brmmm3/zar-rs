@@ -88,6 +88,16 @@ interface operations {
         compression-level: s32,
         encryption: option<encryption>,
     }
+    record encryption-bytes {
+        password: list<u8>,
+        algorithm: aead,
+        scope: encryption-scope,
+    }
+    record create-options-bytes {
+        block-size: u32,
+        compression-level: s32,
+        encryption: option<encryption-bytes>,
+    }
     record commit-password {
         commit: string,
         password: string,
@@ -139,8 +149,12 @@ interface operations {
     create-from-streams: func(archive: u32, inputs: list<stream-input>, options: create-options) -> result<_, string>;
     /// Adds non-file entries and metadata described by the streaming options JSON.
     create-from-streams-with-entries: func(archive: u32, inputs: list<stream-input>, options: create-options, entries-json: string) -> result<_, string>;
+    /// Like create-from-streams-with-entries, with arbitrary password bytes.
+    create-from-streams-bytes: func(archive: u32, inputs: list<stream-input>, options: create-options-bytes, entries-json: string) -> result<_, string>;
     /// Archive handle must be seekable and readable; output is writable.
     extract-to-stream: func(archive: u32, path: string, output: u32, password: option<string>, passwords: list<commit-password>, to: option<string>) -> result<u64, string>;
+    /// Like extract-to-stream, with arbitrary password bytes.
+    extract-to-stream-bytes: func(archive: u32, path: string, output: u32, password: option<list<u8>>, passwords: list<commit-password-bytes>, to: option<string>) -> result<u64, string>;
 }
 
 world wasizarlib {

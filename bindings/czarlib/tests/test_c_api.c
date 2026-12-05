@@ -810,11 +810,26 @@ static void test_concurrent_calls(void) {
     }
 }
 
+static void test_json_binary_passwords(void) {
+    char *response = invoke("create_archive",
+        "{\"archive\":\"binary-password.zar\",\"paths\":[\"input/alpha.txt\"],\"password\":[255,0,128]}");
+    czarlib_string_free(response);
+    response = invoke("list_archive",
+        "{\"archive\":\"binary-password.zar\",\"passwords\":{\"00000001\":[255,0,128]}}");
+    REQUIRE(strstr(response, "alpha.txt") != NULL);
+    czarlib_string_free(response);
+}
+
 int main(int argc, char **argv) {
     char temporary[] = "/tmp/czarlib-test-XXXXXX";
     REQUIRE(mkdtemp(temporary) != NULL);
     REQUIRE(chdir(temporary) == 0);
     create_fixture();
+    if (argc == 2 && strcmp(argv[1], "--binary-password-only") == 0) {
+        test_json_binary_passwords();
+        return 0;
+    }
+    test_json_binary_passwords();
     test_create_list_check_extract();
     test_progress_callbacks();
     if (argc == 2 && strcmp(argv[1], "--progress-only") == 0) {

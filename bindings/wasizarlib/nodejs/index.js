@@ -44,6 +44,21 @@ function passwordOptions(password, passwords) {
   ];
 }
 
+function stringifyRequest(request) {
+  if (request === null || typeof request !== "object" || Array.isArray(request)) {
+    return JSON.stringify(request);
+  }
+  const copy = { ...request };
+  for (const key of ["password", "new_password"]) {
+    if (copy[key] instanceof Uint8Array) copy[key] = Array.from(copy[key]);
+  }
+  if (copy.passwords && typeof copy.passwords === "object" && !Array.isArray(copy.passwords)) {
+    copy.passwords = Object.fromEntries(Object.entries(copy.passwords).map(([key, value]) =>
+      [key, value instanceof Uint8Array ? Array.from(value) : value]));
+  }
+  return JSON.stringify(copy);
+}
+
 /** Marks a synchronous connector or transport error as retryable. */
 export class RecoveryError extends Error {
   constructor(kind, message, options) {
@@ -323,47 +338,47 @@ export async function createWasizarlib({ preopens = {} } = {}) {
     },
     createOverlayArchive(request) {
       if (handles) throw new Error("component operations cannot be reentered");
-      return JSON.parse(operations.execute("create_overlay_archive", JSON.stringify(request)));
+      return JSON.parse(operations.execute("create_overlay_archive", stringifyRequest(request)));
     },
     saveOverlayArchive(request) {
       if (handles) throw new Error("component operations cannot be reentered");
-      return JSON.parse(operations.execute("save_overlay_archive", JSON.stringify(request)));
+      return JSON.parse(operations.execute("save_overlay_archive", stringifyRequest(request)));
     },
     combineArchives(request) {
       if (handles) throw new Error("component operations cannot be reentered");
-      return JSON.parse(operations.execute("combine_archives", JSON.stringify(request)));
+      return JSON.parse(operations.execute("combine_archives", stringifyRequest(request)));
     },
     addOverlay(request) {
       if (handles) throw new Error("component operations cannot be reentered");
-      return JSON.parse(operations.execute("add_overlay", JSON.stringify(request)));
+      return JSON.parse(operations.execute("add_overlay", stringifyRequest(request)));
     },
     removeOverlayEntries(request) {
       if (handles) throw new Error("component operations cannot be reentered");
-      return JSON.parse(operations.execute("remove_overlay_entries", JSON.stringify(request)));
+      return JSON.parse(operations.execute("remove_overlay_entries", stringifyRequest(request)));
     },
     listArchiveWithOverlay(request) {
       if (handles) throw new Error("component operations cannot be reentered");
-      return JSON.parse(operations.execute("list_archive_with_overlay", JSON.stringify(request)));
+      return JSON.parse(operations.execute("list_archive_with_overlay", stringifyRequest(request)));
     },
     readCustomMetadataWithOverlay(request) {
       if (handles) throw new Error("component operations cannot be reentered");
-      return JSON.parse(operations.execute("read_custom_metadata_with_overlay", JSON.stringify(request)));
+      return JSON.parse(operations.execute("read_custom_metadata_with_overlay", stringifyRequest(request)));
     },
     updateOverlayCustomMetadata(request) {
       if (handles) throw new Error("component operations cannot be reentered");
-      return JSON.parse(operations.execute("update_overlay_custom_metadata", JSON.stringify(request)));
+      return JSON.parse(operations.execute("update_overlay_custom_metadata", stringifyRequest(request)));
     },
     diffArchive(request) {
       if (handles) throw new Error("component operations cannot be reentered");
-      return JSON.parse(operations.execute("diff_archive", JSON.stringify(request)));
+      return JSON.parse(operations.execute("diff_archive", stringifyRequest(request)));
     },
     updateCommitDetails(request) {
       if (handles) throw new Error("component operations cannot be reentered");
-      return JSON.parse(operations.execute("update_commit_details", JSON.stringify(request)));
+      return JSON.parse(operations.execute("update_commit_details", stringifyRequest(request)));
     },
     changeEncryptionForCommits(request) {
       if (handles) throw new Error("component operations cannot be reentered");
-      return JSON.parse(operations.execute("change_encryption_for_commits", JSON.stringify(request)));
+      return JSON.parse(operations.execute("change_encryption_for_commits", stringifyRequest(request)));
     },
     removeArchiveCommits(archive, commits, { output, password, passwords } = {}) {
       if (handles) throw new Error("component operations cannot be reentered");
@@ -477,7 +492,7 @@ export async function createWasizarlib({ preopens = {} } = {}) {
     inspectArchiveStream(archive, operation, options, callbacks) {
       if (callbacks === undefined) {
         return withStreams([archive], () =>
-          JSON.parse(bounded.inspectReader(0, operation, JSON.stringify(options))));
+          JSON.parse(bounded.inspectReader(0, operation, stringifyRequest(options))));
       }
       if (!callbacks || typeof callbacks !== "object" || Array.isArray(callbacks)) {
         throw new TypeError("callbacks must be an object");
@@ -494,7 +509,7 @@ export async function createWasizarlib({ preopens = {} } = {}) {
         const state = { failed: false, error: undefined };
         controlState = state;
         try {
-          return JSON.parse(bounded.inspectReaderWithControls(0, operation, JSON.stringify(options), 1));
+          return JSON.parse(bounded.inspectReaderWithControls(0, operation, stringifyRequest(options), 1));
         } catch (error) {
           if (state.failed) throw state.error;
           throw error;
@@ -526,27 +541,23 @@ export async function createWasizarlib({ preopens = {} } = {}) {
         }
       }
       const streams = [archive, ...inputs.map((input) => input.reader)];
+      const [passwordBytes] = passwordOptions(password);
       const options = {
         blockSize: encoding.block_size ?? 8 * 1024 * 1024,
         compressionLevel: encoding.compression_level ?? 3,
-        encryption: password === undefined ? undefined : {
-          password, algorithm: aead, scope: encryption_scope,
+        encryption: passwordBytes === undefined ? undefined : {
+          password: passwordBytes, algorithm: aead, scope: encryption_scope,
         },
       };
-      return withStreams(streams, () => operations.createFromStreamsWithEntries(
+      return withStreams(streams, () => operations.createFromStreamsBytes(
         0, inputs.map(({ path }, index) => ({ path, handle: index + 1 })), options,
         JSON.stringify({ directories, entries, entry_metadata }),
       ));
     },
     extractToStream(archive, path, output, { password, passwords = {}, to } = {}) {
-      if (Object.hasOwn(passwords, "default")) {
-        if (password !== undefined) throw new Error("specify the default password only once");
-        password = passwords.default;
-      }
-      return withStreams([archive, output], () => operations.extractToStream(
-        0, path, 1, password,
-        Object.entries(passwords).filter(([commit]) => commit !== "default")
-          .map(([commit, value]) => ({ commit, password: value })),
+      const [defaultPassword, entries] = passwordOptions(password, passwords);
+      return withStreams([archive, output], () => operations.extractToStreamBytes(
+        0, path, 1, defaultPassword, entries,
         to,
       ));
     },

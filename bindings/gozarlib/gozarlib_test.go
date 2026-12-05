@@ -249,6 +249,28 @@ func TestRemoveArchiveCommits(t *testing.T) {
 	}
 }
 
+func TestRemoveArchiveCommitsBinaryPasswords(t *testing.T) {
+	dir := t.TempDir()
+	first, second := filepath.Join(dir, "first"), filepath.Join(dir, "second")
+	archive, output := filepath.Join(dir, "source.zar"), filepath.Join(dir, "result.zar")
+	writeFixture(t, first, []byte("first"))
+	writeFixture(t, second, []byte("second"))
+	password := PasswordBytes{255, 0, 128}
+	call(t, "create_archive", map[string]any{"archive": archive, "paths": []string{first}, "password": password})
+	call(t, "add_archive", map[string]any{"archive": archive, "paths": []string{second}, "password": password})
+	validated, err := RemoveArchiveCommits(archive, []string{"00000002"}, RemoveCommitsOptions{
+		Output: &output, PasswordsBytes: map[string]PasswordBytes{"00000001": password},
+	})
+	if err != nil || !validated {
+		t.Fatalf("remove commits: validated=%v, error=%v", validated, err)
+	}
+	requireContains(t, call(t, "extract_archive_to_memory", map[string]any{"archive": output, "password": password}), `"first"`)
+	text := "text"
+	if _, err := RemoveArchiveCommits(archive, []string{"00000002"}, RemoveCommitsOptions{Password: &text, PasswordBytes: password}); err == nil {
+		t.Fatal("expected conflicting passwords to fail")
+	}
+}
+
 func TestRenameArchiveEntries(t *testing.T) {
 	dir := t.TempDir()
 	first := filepath.Join(dir, "first")

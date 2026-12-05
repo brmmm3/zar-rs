@@ -99,6 +99,17 @@ func TestStreamingRoundTrip(t *testing.T) {
 	}
 }
 
+func TestStreamingBinaryPasswords(t *testing.T) {
+	password := PasswordBytes{255, 0, 128}
+	archive := makeStreamArchive(t, map[string]any{"password": password})
+	var dst bytes.Buffer
+	n, err := ExtractSingleFileToWriter(bytes.NewReader(archive), "nested/file.txt", &dst,
+		map[string]any{"passwords": map[string]PasswordBytes{"00000001": password}})
+	if err != nil || n != uint64(len("stream contents")) || dst.String() != "stream contents" {
+		t.Fatalf("n=%d output=%q error=%v", n, dst.String(), err)
+	}
+}
+
 func TestStreamingEntriesAndMetadata(t *testing.T) {
 	dst := &memoryArchive{}
 	options := map[string]any{

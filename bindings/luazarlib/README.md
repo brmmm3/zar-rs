@@ -1,5 +1,11 @@
 # luazarlib
 
+JSON operation and stream options accept arbitrary passwords as byte arrays:
+use `zar.array { 255, 0, 128 }` for `password`, `new_password`, or a value in
+`passwords`. Strings remain UTF-8 JSON strings; the typed rename API accepts
+binary Lua strings directly. See the
+[C JSON password contract](../czarlib/README.md#c-abi-and-error-handling).
+
 Lua 5.4 bindings for ZAR, using the [`czarlib` C ABI](../czarlib/README.md).
 The table API exposes all C JSON operations, including archive creation,
 history, metadata, encryption, checking, listing, grep, and extraction. Seekable

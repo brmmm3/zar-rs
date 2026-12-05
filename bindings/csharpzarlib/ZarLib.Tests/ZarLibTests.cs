@@ -165,6 +165,20 @@ public sealed partial class ZarLibTests : IDisposable
     }
 
     [Fact]
+    public void RemoveArchiveCommitsAcceptsBinaryPasswords()
+    {
+        Write("first", "first");
+        Write("second", "second");
+        byte[] password = [255, 0, 128];
+        ZarLibrary.CreateArchive(new { archive = "history.zar", paths = new[] { "first" }, password = ZarLibrary.PasswordBytes(password) });
+        ZarLibrary.AddArchive(new { archive = "history.zar", paths = new[] { "second" }, password = ZarLibrary.PasswordBytes(password) });
+        Assert.True(ZarLibrary.RemoveArchiveCommitsBytes("history.zar", ["00000002"], "result.zar",
+            passwords: new Dictionary<string, byte[]> { ["00000001"] = password }));
+        var files = ZarLibrary.ExtractArchiveToMemory(new { archive = "result.zar", password = ZarLibrary.PasswordBytes(password) });
+        AssertFile(files, "first", "first");
+    }
+
+    [Fact]
     public void RenameArchiveEntriesPreservesHistoryAndRejectsInvalidInputs()
     {
         Write("first.txt", "first");

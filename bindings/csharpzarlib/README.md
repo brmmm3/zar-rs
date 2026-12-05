@@ -40,7 +40,13 @@ inventory. `InfoArchive` reports per-commit cross-reference counts.
 using the [C request schema](../czarlib/README.md).
 `RemoveArchiveCommits(archive, commits, output, password, passwords)` removes
 selected commits and returns whether retained history was replay-validated.
-The optional output path leaves the input unchanged; passwords are UTF-8 strings.
+The optional output path leaves the input unchanged; this overload uses strings.
+`RemoveArchiveCommitsBytes` accepts arbitrary default and per-commit byte passwords.
+
+Generic JSON requests accept byte passwords through `ZarLibrary.PasswordBytes(bytes)`
+for `password`, `new_password`, and values in `passwords`. The helper produces
+integer arrays; ordinary `byte[]` is serialized as base64 by `System.Text.Json`.
+Password-bearing requests contain plaintext credentials and must not be logged.
 
 `RenameArchiveEntries(archive, renames, baseArchive, password, passwords, aead,
 encryptionScope)` moves archive-relative `(From, To)` pairs in one commit.

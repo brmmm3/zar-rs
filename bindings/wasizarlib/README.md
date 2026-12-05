@@ -100,6 +100,13 @@ passwords are byte lists. A supplied default password both unlocks history and
 encrypts the new commit; the algorithm and scope default to AES-256-GCM and
 header-and-data.
 
+JSON operations, including the legacy component and bounded readers, accept
+password byte arrays as described in the
+[C JSON password contract](../czarlib/README.md#c-abi-and-error-handling).
+For streaming, `create-from-streams-bytes` and `extract-to-stream-bytes`
+accept arbitrary byte passwords; the original string-based functions remain
+available.
+
 ## Node.js
 
 Node.js does not run this Preview 2 component through its built-in
