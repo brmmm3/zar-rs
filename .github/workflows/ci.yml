@@ -224,13 +224,14 @@ jobs:
         env:
           CFLAGS_wasm32_wasip2: -isystem /usr/include/wasm32-wasi
         run: |
-          cargo build --release --locked -p wasizarlib --target wasm32-wasip2
+          cargo build --release --locked -p wasizarlib --no-default-features --target wasm32-wasip2
           cp target/wasm32-wasip2/release/wasizarlib.wasm target/wasm32-wasip2/release/wasizarlib-legacy.wasm
-          cargo build --release --locked -p wasizarlib --features streaming --target wasm32-wasip2
+          cargo build --release --locked -p wasizarlib --no-default-features --features streaming --target wasm32-wasip2
           cp target/wasm32-wasip2/release/wasizarlib.wasm target/wasm32-wasip2/release/wasizarlib-streaming.wasm
-          cargo build --release --locked -p wasizarlib --features recovery --target wasm32-wasip2
+          cargo build --release --locked -p wasizarlib --target wasm32-wasip2
+          cp target/wasm32-wasip2/release/wasizarlib.wasm target/wasm32-wasip2/release/wasizarlib-default.wasm
           cp target/wasm32-wasip2/release/wasizarlib.wasm target/wasm32-wasip2/release/wasizarlib-recovery.wasm
-          cargo build --release --locked -p wasizarlib --features recovery,controls --target wasm32-wasip2
+          cargo build --release --locked -p wasizarlib --features controls --target wasm32-wasip2
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # zizmor: ignore[cache-poisoning]
         with:
@@ -244,6 +245,12 @@ jobs:
           ./node_modules/.bin/jco transpile ../../../target/wasm32-wasip2/release/wasizarlib-legacy.wasm --instantiation async --out-dir dist/legacy
           node legacy-smoke.mjs
           rm -rf dist/legacy
+          ./node_modules/.bin/jco transpile ../../../target/wasm32-wasip2/release/wasizarlib-default.wasm --instantiation async --out-dir dist/default
+          node default-smoke.mjs
+          rm -rf dist/default
+          ./node_modules/.bin/jco transpile ../../../target/wasm32-wasip2/release/wasizarlib-streaming.wasm --instantiation async --out-dir dist/streaming
+          node default-smoke.mjs --streaming-only
+          rm -rf dist/streaming
           npm run build:js
           npm test
       - name: Package Node.js module
@@ -255,7 +262,8 @@ jobs:
         run: |
           mkdir -p dist/wasizarlib
           mkdir -p dist/wasizarlib/wit
-          cp target/wasm32-wasip2/release/wasizarlib-legacy.wasm dist/wasizarlib/wasizarlib.wasm
+          cp target/wasm32-wasip2/release/wasizarlib-default.wasm dist/wasizarlib/wasizarlib.wasm
+          cp target/wasm32-wasip2/release/wasizarlib-legacy.wasm dist/wasizarlib/wasizarlib-legacy.wasm
           cp target/wasm32-wasip2/release/wasizarlib-streaming.wasm dist/wasizarlib/wasizarlib-streaming.wasm
           cp target/wasm32-wasip2/release/wasizarlib-recovery.wasm dist/wasizarlib/wasizarlib-recovery.wasm
           cp target/wasm32-wasip2/release/wasizarlib.wasm dist/wasizarlib/wasizarlib-recovery-controls.wasm
