@@ -342,6 +342,11 @@ func EncryptArchiveCommits(request any) (json.RawMessage, error) {
 	return execute("encrypt_archive_commits", request)
 }
 
+// ChangeEncryptionForCommits re-encrypts only encrypted commits in the selected range.
+func ChangeEncryptionForCommits(request any) (json.RawMessage, error) {
+	return execute("change_encryption_for_commits", request)
+}
+
 // DecryptArchiveCommits decrypts an inclusive commit range.
 func DecryptArchiveCommits(request any) (json.RawMessage, error) {
 	return execute("decrypt_archive_commits", request)

@@ -110,6 +110,21 @@ func TestOverlayWorkflow(t *testing.T) {
 	requireContains(t, call(t, "list_archive", map[string]any{"archive": combined}), `"path":"second"`)
 }
 
+func TestChangeEncryptionForCommits(t *testing.T) {
+	dir := t.TempDir()
+	input, archive := filepath.Join(dir, "first"), filepath.Join(dir, "source.zar")
+	writeFixture(t, input, []byte("first"))
+	call(t, "create_archive", map[string]any{"archive": archive, "paths": []string{input}, "password": "old"})
+	_, err := ChangeEncryptionForCommits(map[string]any{
+		"archive": archive, "from_id": "00000001", "to_id": "00000001",
+		"password": "old", "new_password": "new", "strict": true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertMemoryFile(t, call(t, "extract_archive_to_memory", map[string]any{"archive": archive, "password": "new"}), "first", []byte("first"))
+}
+
 func TestDiffArchive(t *testing.T) {
 	dir := t.TempDir()
 	input := filepath.Join(dir, "input.txt")

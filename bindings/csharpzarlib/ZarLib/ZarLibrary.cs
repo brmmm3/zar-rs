@@ -269,6 +269,7 @@ public static partial class ZarLibrary
     }
 
     public static string EncryptArchiveCommits(object request) => Execute("encrypt_archive_commits", request);
+    public static string ChangeEncryptionForCommits(object request) => Execute("change_encryption_for_commits", request);
     public static string DecryptArchiveCommits(object request) => Execute("decrypt_archive_commits", request);
     public static string CheckArchive(object request) => Execute("check_archive", request);
     public static string InfoArchive(object request) => Execute("info_archive", request);

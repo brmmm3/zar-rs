@@ -14,6 +14,8 @@ internal paths.
 Overlay workflows are available through `execute_json`, including `add_overlay`,
 `remove_overlay_entries`, `list_archive_with_overlay`, overlay metadata and
 `combine_archives`; their request schemas are in the C binding guide.
+The dispatcher also supports encrypted removal and join and
+`change_encryption_for_commits` using those same schemas.
 
 Call `execute_json("cross_commit_references", request)` to enumerate references;
 the request and result are described in the C binding guide.

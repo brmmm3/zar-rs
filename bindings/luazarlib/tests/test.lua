@@ -74,6 +74,16 @@ local function run()
     assert(zar.combine_archives { base = archive, overlay = overlay, destination = combined } == zar.null)
     assert(#assert(zar.list_archive { archive = combined }) == 1)
 
+    local encrypted = temporary(".zar")
+    assert(zar.create_archive { archive = encrypted, paths = { input }, password = "old" })
+    assert(zar.change_encryption_for_commits {
+        archive = encrypted, from_id = "00000001", to_id = "00000001",
+        password = "old", new_password = "new", strict = true,
+    } == zar.null)
+    assert(assert(zar.list_archive { archive = encrypted, password = "new" })[1].path == name)
+    local failure, message = zar.list_archive { archive = encrypted, password = "old" }
+    assert(failure == nil and type(message) == "string")
+
 end
 
 local function errors_and_streaming()

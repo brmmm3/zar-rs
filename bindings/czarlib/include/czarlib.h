@@ -15,7 +15,7 @@ extern "C" {
  *   create_archive, add_archive, remove_archive, rename_archive_entries,
  *   create_overlay_archive, save_overlay_archive, read_custom_metadata,
  *   update_custom_metadata, update_commit_details, join_archive, undo_archive, remove_archive_commits,
- *   encrypt_archive_commits, decrypt_archive_commits, check_archive,
+ *   encrypt_archive_commits, change_encryption_for_commits, decrypt_archive_commits, check_archive,
  *   info_archive, cross_commit_references, list_archive, diff_archive, grep_archive, extract_archive,
  *   extract_archive_to_memory
  *

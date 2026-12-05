@@ -8,6 +8,52 @@ import pytest
 import pyzarlib
 
 
+def test_encrypted_remove_and_join_with_binary_passwords(tmp_path: Path) -> None:
+    first, second = tmp_path / "first", tmp_path / "second"
+    archive = tmp_path / "archive.zar"
+    first.write_bytes(b"first")
+    second.write_bytes(b"second")
+    pyzarlib.create_archive(archive, [first], password=b"\xffold")
+    pyzarlib.add_archive(archive, [second], password=b"\xffold")
+    before = archive.read_bytes()
+    with pytest.raises(RuntimeError):
+        pyzarlib.remove_archive(archive, ["first"], password=b"wrong")
+    assert archive.read_bytes() == before
+    pyzarlib.remove_archive(
+        archive, ["first"], password=b"\xfecurrent",
+        passwords={"00000001": b"\xffold", "00000002": b"\xffold"},
+    )
+    passwords = {"00000001": b"\xffold", "00000002": b"\xffold", "00000003": b"\xfecurrent"}
+    assert [entry["path"] for entry in pyzarlib.list_archive(archive, passwords=passwords)] == ["second"]
+    pyzarlib.join_archive(archive, "00000001", "00000003", passwords=passwords, new_password=b"\xfdjoined")
+    assert pyzarlib.extract_archive_to_memory(archive, password=b"\xfdjoined") == {"second": b"second"}
+    with pytest.raises(RuntimeError):
+        pyzarlib.list_archive(archive, password=b"\xffold")
+
+
+def test_change_encryption_only_rewrites_encrypted_commits(tmp_path: Path) -> None:
+    first, second = tmp_path / "first", tmp_path / "second"
+    archive, output = tmp_path / "archive.zar", tmp_path / "output.zar"
+    first.write_bytes(b"first")
+    second.write_bytes(b"second")
+    pyzarlib.create_archive(archive, [first])
+    pyzarlib.add_archive(archive, [second], password=b"\xffold")
+    original = archive.read_bytes()
+    with pytest.raises(RuntimeError):
+        pyzarlib.change_encryption_for_commits(archive, "00000001", "00000002", b"\xfenew", strict=True)
+    assert archive.read_bytes() == original
+    pyzarlib.change_encryption_for_commits(
+        archive, "00000001", "00000002", b"\xfenew",
+        password=b"\xffold", output=output, strict=True,
+    )
+    assert archive.read_bytes() == original
+    info = pyzarlib.info_archive(output, password=b"\xfenew")
+    assert [commit["header_encrypted"] for commit in info] == [False, True]
+    assert pyzarlib.extract_archive_to_memory(output, password=b"\xfenew") == {
+        "first": b"first", "second": b"second",
+    }
+
+
 def test_overlay_workflow(tmp_path: Path) -> None:
     original = tmp_path / "original"
     added = tmp_path / "added"
