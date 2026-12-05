@@ -52,8 +52,8 @@ prerequisites and Flatpak runtimes; Windows may install Rust and Inno Setup.
 From the repository root, use Python 3.11 or newer:
 
 ```sh
-python3 scripts/update_version.py 0.19.0 --dry-run
-python3 scripts/update_version.py 0.19.0
+python3 scripts/update_version.py 0.20.0 --dry-run
+python3 scripts/update_version.py 0.20.0
 ```
 
 The script updates the Rust workspace and local dependency versions, Cargo and
@@ -66,8 +66,8 @@ Scoop, Chocolatey and winget checksums are deliberately left unchanged. After th
 release assets are published, update them before publishing or installing the packages:
 
 ```sh
-python3 scripts/update_checksums.py 0.19.0 --dry-run
-python3 scripts/update_checksums.py 0.19.0
+python3 scripts/update_checksums.py 0.20.0 --dry-run
+python3 scripts/update_checksums.py 0.20.0
 ```
 
 The checksum updater fetches SHA-256 digests from GitHub for Scoop, Chocolatey
@@ -80,7 +80,7 @@ manifest edits before writing files.
 
 ```powershell
 cargo build --release --bins
-iscc /DAppVersion=0.19.0 packaging\windows\zar-rs.iss
+iscc /DAppVersion=0.20.0 packaging\windows\zar-rs.iss
 ```
 
 Use `/DSourceDir=target\<triple>\release` when building with `--target`, and
@@ -100,7 +100,7 @@ Versioned winget manifests are in `packaging/windows/winget`. Install one
 locally with, for example:
 
 ```powershell
-winget install --manifest packaging\windows\winget\Brmmm3.ZarRs\0.19.0
+winget install --manifest packaging\windows\winget\Brmmm3.ZarRs\0.20.0
 ```
 
 Validate all manifest sets with `./packaging/windows/winget/validate.ps1`.
@@ -121,7 +121,7 @@ package locally, for example:
 Push-Location packaging\windows\chocolatey\zar-rs
 choco pack zarg.nuspec --output-directory "$env:TEMP"
 Pop-Location
-choco install zar-rs --version 0.19.0 --source "$env:TEMP" -y
+choco install zar-rs --version 0.20.0 --source "$env:TEMP" -y
 ```
 
 For the x86-64-v3 package, pack
