@@ -44,7 +44,7 @@ struct Cli {
     password_for: Vec<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 struct Request {
     archive: PathBuf,
     mountpoint: Option<PathBuf>,
@@ -179,9 +179,12 @@ impl ksni::Tray for Tray {
 }
 
 fn runtime_dir() -> Result<PathBuf, String> {
-    let root = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .ok_or("XDG_RUNTIME_DIR is not set; use --foreground without a desktop session")?;
+    runtime_dir_from(std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from))
+}
+
+fn runtime_dir_from(root: Option<PathBuf>) -> Result<PathBuf, String> {
+    let root =
+        root.ok_or("XDG_RUNTIME_DIR is not set; use --foreground without a desktop session")?;
     let root_meta = fs::symlink_metadata(&root).map_err(|error| error.to_string())?;
     if !root_meta.is_dir()
         || root_meta.uid() != unsafe { libc::geteuid() }
@@ -688,3 +691,7 @@ pub(crate) fn main() -> ExitCode {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "linux_daemon_tests.rs"]
+mod tests;

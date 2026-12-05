@@ -8,7 +8,7 @@ use zarlib::operations::{
     add_archive_with_encoding_progress_and_filters_and_encryption, create_archive_with_encoding,
     create_archive_with_password,
 };
-use zarlib::{ContentAead, EncryptionScope};
+use zarlib::{ContentAead, EncryptionScope, FileEntry};
 
 fn fixture() -> (tempfile::TempDir, PathBuf, Vec<u8>) {
     let dir = tempfile::tempdir().unwrap();
@@ -45,6 +45,8 @@ fn maps_directories_symlinks_and_reads_file_ranges() {
     assert_eq!(root.attr.kind, FileType::Directory);
     assert_eq!(root.attr.perm, 0o555);
     assert_eq!(root.attr.nlink, 3);
+    assert!(fs.node(INodeNo(0)).is_none());
+    assert!(fs.node(INodeNo(u64::MAX)).is_none());
     let input = fs.child(INodeNo(ROOT), OsStr::new("input")).unwrap();
     let nested = fs.child(input.attr.ino, OsStr::new("nested")).unwrap();
     let data = fs.child(nested.attr.ino, OsStr::new("data.bin")).unwrap();
@@ -201,6 +203,7 @@ fn password_files_and_invalid_specs() {
     let password = dir.path().join("password");
     fs::write(&password, b"secret\r\n").unwrap();
     assert_eq!(password_file(&password).unwrap(), b"secret");
+    assert!(password_file(&dir.path().join("missing")).is_err());
     let mut options = Options {
         archive: PathBuf::new(),
         mountpoint: PathBuf::new(),
@@ -310,6 +313,56 @@ fn rejects_unsupported_special_files_before_mounting() {
 }
 
 #[test]
+fn node_builder_rejects_invalid_links_and_file_ancestors() {
+    let invalid_link = vec![(
+        "link".to_owned(),
+        TocEntry::Symlink {
+            target: "bad\0target".into(),
+        },
+    )];
+    let error = ArchiveFs::build_nodes(
+        invalid_link
+            .iter()
+            .map(|(path, entry)| (path.as_str(), entry)),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("invalid link target for link"));
+
+    let file_ancestor = vec![
+        (
+            "parent".to_owned(),
+            TocEntry::File(FileEntry::new(0, vec![]).unwrap()),
+        ),
+        ("parent/child".to_owned(), TocEntry::Directory),
+    ];
+    let error = ArchiveFs::build_nodes(
+        file_ancestor
+            .iter()
+            .map(|(path, entry)| (path.as_str(), entry)),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("not a directory: parent"));
+}
+
+#[test]
+fn node_builder_rejects_conflicting_archive_entries() {
+    let entries = vec![
+        ("duplicate".to_owned(), TocEntry::Directory),
+        (
+            "duplicate".to_owned(),
+            TocEntry::File(FileEntry::new(0, vec![]).unwrap()),
+        ),
+    ];
+    let error = ArchiveFs::build_nodes(entries.iter().map(|(path, entry)| (path.as_str(), entry)))
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("conflicting archive entry: duplicate")
+    );
+}
+
+#[test]
 #[ignore = "requires a usable /dev/fuse and fusermount3"]
 fn kernel_mount_is_read_only_and_serves_random_reads() {
     let (dir, archive, content) = fixture();
@@ -325,8 +378,12 @@ fn kernel_mount_is_read_only_and_serves_random_reads() {
         fs::read_link(input.join("link")).unwrap(),
         PathBuf::from("small.txt")
     );
+    assert!(fs::read_link(input.join("small.txt")).is_err());
     assert_eq!(fs::read(input.join("small.txt")).unwrap(), b"small");
     assert_eq!(fs::read(input.join("link")).unwrap(), b"small");
+    assert!(fs::read(input.join("missing")).is_err());
+    assert!(fs::read_dir(input.join("small.txt")).is_err());
+    assert!(fs::read(&input).is_err());
     let mut file = fs::File::open(input.join("nested/data.bin")).unwrap();
     file.seek(SeekFrom::Start(65530)).unwrap();
     let mut bytes = [0; 30];

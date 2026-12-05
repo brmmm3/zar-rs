@@ -1206,7 +1206,8 @@ def test_encrypted_archive_operations_authenticate_password(
     locked = tmp_path / "locked"
     plan = pyzarlib.extract_archive(encrypted, locked)
     assert plan["files"] == []
-    assert pyzarlib.list_archive(encrypted) == []
+    with pytest.raises(RuntimeError, match="password required to list selected commit headers"):
+        pyzarlib.list_archive(encrypted)
     assert pyzarlib.extract_archive_to_memory(encrypted) == {}
     assert not (locked / "input" / "alpha.txt").exists()
 
