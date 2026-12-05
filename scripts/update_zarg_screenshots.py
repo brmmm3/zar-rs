@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
-"""Refresh zarg screenshots using AT-SPI on a private headless Wayland session.
+"""Refresh zarg screenshots through AT-SPI automation.
 
-Requires Linux, PyGObject with Atspi 2.0, Pillow, D-Bus, gdbus, Weston,
-weston-debug, weston-screenshooter, and built zarg and zarc binaries. Workspace
-release binaries are preferred; otherwise binaries are resolved from PATH.
+When a graphical session and a focused-window capture tool are available
+(spectacle on KDE, gnome-screenshot on GNOME, import with xdotool on X11),
+the zarg windows open on the current window manager and each capture grabs
+the focused window; do not change the window focus while captures run.
+AT-SPI is enabled on the session bus for the run and restored afterwards.
+Without a usable session, or with --weston, a private headless Weston
+compositor is used instead (requires Weston, weston-debug, and
+weston-screenshooter). Both paths need Linux, PyGObject with Atspi 2.0,
+Pillow, D-Bus, gdbus, and built zarg and zarc binaries. Workspace release
+binaries are preferred; otherwise binaries are resolved from PATH.
 The history fixture is copied to temporary storage; images are staged before
 replacement. The regenerated zarg-kernel.png depicts the history fixture.
 --check-wayland checks the isolated compositor without starting zarg.
@@ -12,7 +19,7 @@ Tab and Change commits action captures are added with lowercase suffixes.
 
 Example from the repository root:
     cargo build --bin zarg --bin zarc
-    /usr/bin/python3 scripts/update_zarg_screenshots.py
+    /usr/bin/python3 scripts/update_zarg_screenshots.py [--weston]
 """
 
 import json
@@ -102,6 +109,55 @@ def isolated_environment(work, runtime):
     return env
 
 
+def session_environment(work):
+    """Keep the current desktop session while isolating configuration."""
+    env = os.environ.copy()
+    for key in ("GNOME_KEYRING_CONTROL", "SSH_AUTH_SOCK"):
+        env.pop(key, None)
+    env.update(
+        HOME=str(work),
+        XDG_CONFIG_HOME=str(work / "config"),
+        XDG_DATA_HOME=str(work / "data"),
+        XDG_CACHE_HOME=str(work / "cache"),
+        GSETTINGS_BACKEND="memory",
+        PATH=executable_path(),
+    )
+    return env
+
+
+def session_capture_command(output):
+    """Return the command capturing the focused window on the current desktop."""
+    if not (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
+        return None
+    if shutil.which("spectacle"):
+        return [
+            "spectacle",
+            "--background",
+            "--activewindow",
+            "--nonotify",
+            "--output",
+            str(output),
+        ]
+    if shutil.which("gnome-screenshot"):
+        return ["gnome-screenshot", "--window", f"--file={output}"]
+    if os.environ.get("DISPLAY") and shutil.which("xdotool") and shutil.which("import"):
+        return [
+            "sh",
+            "-c",
+            'exec import -window "$(xdotool getactivewindow)" "$1"',
+            "capture",
+            str(output),
+        ]
+    return None
+
+
+def capture_backend(force_weston=False):
+    """Prefer the current window manager; fall back to headless Weston."""
+    if not force_weston and session_capture_command(Path("capture-probe.png")):
+        return "session"
+    return "weston"
+
+
 def start_session_bus(env):
     config = Path(env["HOME"]) / "session-bus.conf"
     config.write_text(
@@ -152,25 +208,78 @@ def start_session_bus(env):
                 bus.stderr.close()
 
 
+def atspi_property_call(env, method, *arguments):
+    return run(
+        "gdbus",
+        "call",
+        "--session",
+        "--dest",
+        "org.a11y.Bus",
+        "--object-path",
+        "/org/a11y/bus",
+        "--method",
+        f"org.freedesktop.DBus.Properties.{method}",
+        "org.a11y.Status",
+        *arguments,
+        env=env,
+        stdout=subprocess.PIPE,
+        timeout=10,
+    )
+
+
 def enable_atspi(env):
     for property_name in ("IsEnabled", "ScreenReaderEnabled"):
-        run(
-            "gdbus",
-            "call",
-            "--session",
-            "--dest",
-            "org.a11y.Bus",
-            "--object-path",
-            "/org/a11y/bus",
-            "--method",
-            "org.freedesktop.DBus.Properties.Set",
-            "org.a11y.Status",
-            property_name,
-            "<true>",
-            env=env,
-            stdout=subprocess.DEVNULL,
-            timeout=10,
-        )
+        atspi_property_call(env, "Set", property_name, "<true>")
+
+
+def session_atspi(env):
+    """Enable AT-SPI on the current session, returning properties to restore."""
+    previous = {
+        property_name: "true" in atspi_property_call(env, "Get", property_name).stdout
+        for property_name in ("IsEnabled", "ScreenReaderEnabled")
+    }
+    enable_atspi(env)
+    return previous
+
+
+def restore_atspi(env, previous):
+    for property_name, value in previous.items():
+        atspi_property_call(env, "Set", property_name, f"<{str(value).lower()}>")
+
+
+def session_atspi_bus_socket(env):
+    result = run(
+        "gdbus",
+        "call",
+        "--session",
+        "--dest",
+        "org.a11y.Bus",
+        "--object-path",
+        "/org/a11y/bus",
+        "--method",
+        "org.a11y.Bus.GetAddress",
+        env=env,
+        stdout=subprocess.PIPE,
+        timeout=10,
+    )
+    match = re.search(r"unix:path=([^,'\"]+)", result.stdout)
+    return Path(match.group(1)) if match else None
+
+
+def ensure_session_atspi_bus(env):
+    """Restart the accessibility launcher if its advertised socket is stale."""
+    path = session_atspi_bus_socket(env)
+    if path is None or path.is_socket():
+        return
+    if not shutil.which("systemctl"):
+        raise RuntimeError(f"The accessibility bus socket {path} is missing")
+    run("systemctl", "--user", "restart", "at-spi-dbus-bus.service", env=env, timeout=15)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if path.is_socket():
+            return
+        time.sleep(0.2)
+    raise RuntimeError(f"The accessibility bus socket {path} did not appear")
 
 
 def start_weston(work, runtime, env):
@@ -570,11 +679,31 @@ class Accessibility:
         self.click("Ask", 1)
 
     def select_combo(self, index, value):
-        combos = [node for node in self.walk(self.frame(1))
-                  if node.get_role_name() == "combo box"]
-        if len(combos) <= index or not combos[index].is_action() or not combos[index].do_action(0):
+        def combos():
+            return [node for node in self.walk(self.frame(1))
+                    if node.get_role_name() == "combo box"]
+
+        def popup_open():
+            return any(
+                node.get_role_name() == "toggle button"
+                and (node.get_name() or "") == value
+                for node in self.walk(self.frame(1))
+            )
+
+        boxes = combos()
+        if len(boxes) <= index or not boxes[index].is_action() or not boxes[index].do_action(0):
             raise RuntimeError(f"Could not open combo box {index}")
         self.click(value, 1)
+        # The accessibility action selects the value but leaves the egui
+        # popup open; toggle the combo box shut before capturing.
+        for _ in range(3):
+            if not popup_open():
+                return
+            boxes = combos()
+            if len(boxes) > index and boxes[index].is_action():
+                boxes[index].do_action(0)
+            time.sleep(0.2)
+        self.wait(lambda: not popup_open(), f"combo box {index} popup to close")
 
 
 def capture_window(work, staging, name, title, process, env):
@@ -615,6 +744,41 @@ def capture_window(work, staging, name, title, process, env):
             raise RuntimeError(f"Unexpected Weston capture size: {image.size}")
         image.crop(target).save(staging / f"zarg-{name}.png")
     captures[0].unlink()
+    print(f"Captured {name}", flush=True)
+
+
+def trim_transparent_border(image):
+    """Crop semi-transparent drop shadows added by desktop capture tools."""
+    if image.mode != "RGBA":
+        return image
+    opaque = image.getchannel("A").point(lambda alpha: 255 if alpha == 255 else 0)
+    box = opaque.getbbox()
+    return image if box is None else image.crop(box)
+
+
+def capture_active_window(work, staging, name, process, env):
+    time.sleep(0.4)
+    if process.poll() is not None:
+        raise RuntimeError(f"zarg exited with status {process.returncode}")
+    output = staging / f"zarg-{name}.png"
+    command = session_capture_command(output)
+    if command is None:
+        raise RuntimeError(
+            "No focused-window capture tool for the current desktop session"
+        )
+    run(*command, env=env, cwd=work, timeout=15)
+    if not output.is_file():
+        raise RuntimeError(f"The desktop capture produced no image for {name}")
+    from PIL import Image
+
+    with Image.open(output) as image:
+        image.load()
+        trimmed = trim_transparent_border(image)
+        if trimmed.size[0] < 50 or trimmed.size[1] < 50:
+            raise RuntimeError(
+                f"Desktop capture for {name} is unusably small: {trimmed.size}"
+            )
+        trimmed.save(output)
     print(f"Captured {name}", flush=True)
 
 
@@ -695,7 +859,7 @@ def encrypted_fixture(archive, output, env):
         os.close(master)
 
 
-def automate(work, staging, show_stderr=False):
+def automate(work, staging, mode="weston", show_stderr=False):
     archive = work / ARCHIVE.name
     env = os.environ.copy()
     process = None
@@ -714,7 +878,10 @@ def automate(work, staging, show_stderr=False):
             return Accessibility(process)
 
         def capture(name, title):
-            capture_window(work, staging, name, title, process, env)
+            if mode == "session":
+                capture_active_window(work, staging, name, process, env)
+            else:
+                capture_window(work, staging, name, title, process, env)
 
         driver = launch(archive)
         driver.find("New", role="button")
@@ -832,19 +999,53 @@ def automate(work, staging, show_stderr=False):
             stop_process(process)
 
 
-def main(output_dir=MEDIA):
+def prepare_fixtures(work, env):
+    archive = work / ARCHIVE.name
+    shutil.copyfile(ARCHIVE, archive)
+    broken = work / "broken.zar"
+    shutil.copyfile(archive, broken)
+    with broken.open("r+b") as file:
+        file.write(b"\0")
+    settings = work / "config" / "zarg"
+    settings.mkdir(parents=True)
+    encrypted_fixture(archive, work / "encrypted.zar", env)
+    (settings / "settings.conf").write_text(
+        f"theme=dark\nrecent={work / 'encrypted.zar'}\nrecent={broken}\n",
+        encoding="utf-8",
+    )
+
+
+def capture_and_install(work, env, mode, expected, output_dir):
+    with tempfile.TemporaryDirectory(
+        prefix=".zarg-screenshots-", dir=output_dir
+    ) as directory:
+        staging = Path(directory)
+        run(
+            sys.executable,
+            __file__,
+            "--automate",
+            str(work),
+            str(staging),
+            mode,
+            env=env,
+        )
+        actual = {path.name for path in staging.glob("zarg-*.png")}
+        if actual != expected:
+            raise RuntimeError(
+                f"Incomplete capture: missing={expected - actual}, extra={actual - expected}"
+            )
+        install_screenshots(staging, sorted(expected), output_dir)
+
+
+def main(output_dir=MEDIA, force_weston=False):
     if sys.platform != "linux":
         raise RuntimeError("Screenshot automation requires Linux")
     check_python_dependencies(atspi=True)
-    for program in (
-        "dbus-daemon",
-        "gdbus",
-        "weston",
-        "weston-debug",
-        "weston-screenshooter",
-        "zarc",
-        "zarg",
-    ):
+    mode = capture_backend(force_weston)
+    programs = ["gdbus", "zarc", "zarg"]
+    if mode == "weston":
+        programs += ["dbus-daemon", "weston", "weston-debug", "weston-screenshooter"]
+    for program in programs:
         if not shutil.which(program, path=executable_path()):
             raise RuntimeError(f"Missing required program: {program}")
     if not ARCHIVE.is_file():
@@ -852,72 +1053,66 @@ def main(output_dir=MEDIA):
     expected = check_screenshot_inventory(output_dir)
 
     with tempfile.TemporaryDirectory(prefix="zarg-screenshots-") as directory:
-        with tempfile.TemporaryDirectory(
-            prefix="zarg-weston-", dir="/tmp"
-        ) as runtime_dir:
-            work, runtime = Path(directory), Path(runtime_dir)
-            archive = work / ARCHIVE.name
-            shutil.copyfile(ARCHIVE, archive)
-            broken = work / "broken.zar"
-            shutil.copyfile(archive, broken)
-            with broken.open("r+b") as file:
-                file.write(b"\0")
-            settings = work / "config" / "zarg"
-            settings.mkdir(parents=True)
-            env = isolated_environment(work, runtime)
-            encrypted_fixture(archive, work / "encrypted.zar", env)
-            (settings / "settings.conf").write_text(
-                f"theme=dark\nrecent={work / 'encrypted.zar'}\nrecent={broken}\n",
+        work = Path(directory)
+        if mode == "session":
+            env = session_environment(work)
+            prepare_fixtures(work, env)
+            # Capture plain windows without the drop shadow or the pointer.
+            (work / "config" / "spectaclerc").write_text(
+                "[General]\nincludePointer=false\nincludeDecorations=true\n"
+                "includeShadow=false\n\n[GuiConfig]\nincludePointer=false\n"
+                "includeDecorations=true\nincludeShadow=false\n",
                 encoding="utf-8",
             )
-            bus = start_session_bus(env)
+            previous = session_atspi(env)
             try:
-                enable_atspi(env)
-                server = start_weston(work, runtime, env)
-                try:
-                    with tempfile.TemporaryDirectory(
-                        prefix=".zarg-screenshots-", dir=output_dir
-                    ) as directory:
-                        staging = Path(directory)
-                        run(
-                            sys.executable,
-                            __file__,
-                            "--automate",
-                            str(work),
-                            str(staging),
-                            env=env,
-                        )
-                        actual = {path.name for path in staging.glob("zarg-*.png")}
-                        if actual != expected:
-                            raise RuntimeError(
-                                f"Incomplete capture: missing={expected - actual}, extra={actual - expected}"
-                            )
-                        install_screenshots(staging, sorted(expected), output_dir)
-                finally:
-                    stop_process(server)
+                ensure_session_atspi_bus(env)
+                capture_and_install(work, env, mode, expected, output_dir)
             finally:
-                stop_process(bus)
-                if bus.stdout is not None:
-                    bus.stdout.close()
-                if bus.stderr is not None:
-                    bus.stderr.close()
-    print(f"Updated {len(expected)} screenshots in {output_dir}")
+                restore_atspi(env, previous)
+        else:
+            with tempfile.TemporaryDirectory(
+                prefix="zarg-weston-", dir="/tmp"
+            ) as runtime_dir:
+                runtime = Path(runtime_dir)
+                env = isolated_environment(work, runtime)
+                prepare_fixtures(work, env)
+                bus = start_session_bus(env)
+                try:
+                    enable_atspi(env)
+                    server = start_weston(work, runtime, env)
+                    try:
+                        capture_and_install(work, env, mode, expected, output_dir)
+                    finally:
+                        stop_process(server)
+                finally:
+                    stop_process(bus)
+                    if bus.stdout is not None:
+                        bus.stdout.close()
+                    if bus.stderr is not None:
+                        bus.stderr.close()
+    source = "the current desktop session" if mode == "session" else "headless Weston"
+    print(f"Updated {len(expected)} screenshots in {output_dir} using {source}")
 
 
 if __name__ == "__main__":
     try:
-        if sys.argv[1:] == ["--check-wayland"]:
+        arguments = sys.argv[1:]
+        if arguments == ["--check-wayland"]:
             check_wayland()
-        elif len(sys.argv) == 4 and sys.argv[1] == "--automate":
-            automate(Path(sys.argv[2]), Path(sys.argv[3]))
-        elif len(sys.argv) == 3 and sys.argv[1] == "--output-dir":
-            main(Path(sys.argv[2]))
-        elif len(sys.argv) == 1:
-            main()
+        elif len(arguments) == 4 and arguments[0] == "--automate":
+            automate(Path(arguments[1]), Path(arguments[2]), arguments[3])
         else:
-            raise ValueError(
-                "Usage: update_zarg_screenshots.py [--check-wayland | --output-dir DIR]"
-            )
+            force_weston = "--weston" in arguments
+            arguments = [item for item in arguments if item != "--weston"]
+            if len(arguments) == 2 and arguments[0] == "--output-dir":
+                main(Path(arguments[1]), force_weston)
+            elif not arguments:
+                main(force_weston=force_weston)
+            else:
+                raise ValueError(
+                    "Usage: update_zarg_screenshots.py [--check-wayland | --weston] [--output-dir DIR]"
+                )
     except (
         OSError,
         ValueError,
