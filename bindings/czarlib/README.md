@@ -96,6 +96,11 @@ limits, and protocol details.
 
 ## C ABI and error handling
 
+`czarlib_execute_json_with_callbacks` adds synchronous progress, cooperative
+cancellation, and overwrite confirmation to supported operations without
+changing the existing dispatcher. See the [header](./include/czarlib.h) for
+event kinds, supported operations, thread-safety, ownership, and error semantics.
+
 `remove_archive_commits` accepts `archive`, an array of commit IDs in `commits`,
 optional `output`, and optional `password`/`passwords`. It returns
 `{"replay_validated": true}` when all retained headers were replayed. Without
@@ -240,6 +245,19 @@ The output shapes follow the corresponding Python API:
 | `update_overlay_custom_metadata` | `base`, `overlay` | `set`, `remove` |
 | `combine_archives` | `base`, `overlay`, `destination` | — |
 | `join_archive` | `archive`, `from_id`, `to_id` | `block_size`, `compression_level`, `password`, `passwords`, `new_password`, `aead`, `encryption_scope` |
+| `join_archive_bytes` | `archive_bytes`, `from_id`, `to_id`, `limits` | `password`, `passwords`, `new_password`, `aead`, `encryption_scope` |
+| `remove_archive_bytes` | `archive_bytes`, `paths`, `limits` | `password`, `passwords`, `new_password`, `aead`, `encryption_scope` |
+| `rename_archive_bytes` | `archive_bytes`, `renames`, `limits` | `password`, `passwords`, `new_password`, `aead`, `encryption_scope` |
+| `update_custom_metadata_bytes` | `archive_bytes`, `limits` | `set`, `remove`, `password`, `passwords`, `new_password`, `aead`, `encryption_scope` |
+| `list_archive_bytes` | `archive_bytes`, `limits` | `from`, `to`, `commit_names`, `password`, `passwords` |
+| `read_custom_metadata_bytes` | `archive_bytes`, `limits` | `from`, `to`, `commit_names`, `password`, `passwords` |
+| `list_commit_ids_bytes` | `archive_bytes`, `limits` | |
+| `resolve_commit_name_bytes` | `archive_bytes`, `name`, `limits` | `password`, `passwords` |
+| `apply_selected_view_bytes` | `archive_bytes`, `target_bytes`, `limits` | `from`, `to`, `commit_names`, `password`, `passwords`, file/folder filters, `include_metadata`, `include_special_entries` |
+| `remove_archive_commits_bytes` | `archive_bytes`, `commits`, `limits` | `password`, `passwords` |
+| `update_commit_details_bytes` | `archive_bytes`, `commit`, `limits` | `name`, `description`, `password`, `passwords` |
+| `change_archive_encryption_bytes` | `archive_bytes`, `from_id`, `to_id`, `mode`, `limits` | `password`, `passwords`, `new_password`, `aead`, `encryption_scope` |
+| `append_archive_bytes` | `base_bytes`, `overlay_bytes`, `limits` | `password`, `passwords`, `new_password`, `aead` |
 | `undo_archive` | `archive`, `commits` | — |
 | `encrypt_archive_commits` | `archive`, `from_id`, `to_id`, `new_password` | `output`, `aead`, `encryption_scope`, `password`, `passwords`, `strict` |
 | `change_encryption_for_commits` | `archive`, `from_id`, `to_id`, `new_password` | `output`, `aead`, `encryption_scope`, `password`, `passwords`, `strict` |
@@ -251,8 +269,84 @@ The output shapes follow the corresponding Python API:
 | `diff_archive` | `archive`, `start`, `end` | `password`, `passwords` |
 | `update_commit_details` | `archive`, `commit` | `name`, `description`, `password`, `passwords` |
 | `grep_archive` | `archive`, `file_filter`, `pattern` | `before`, `after`, `to`, `password`, `passwords` |
-| `extract_archive` | `archive`, `destination` | `dry_run`, `from`, `to`, `commit_names`, `password`, `passwords`, `collision`, `existing`, `restore_metadata`, `restore_symlinks`, `restore_devices`, file/folder filters |
+| `extract_archive` | `archive`, `destination` | `dry_run`, `from`, `to`, `commit_names`, `password`, `passwords`, `collision`, `existing`, `restore_metadata`, `restore_symlinks`, `restore_devices`, `skip_unselected_frame_validation`, `validate_on_read`, file/folder filters |
 | `extract_archive_to_memory` | `archive` | `from`, `to`, `commit_names`, `password`, `passwords`, `size_limit`, `offset`, file/folder filters |
+| `extract_archive_bytes` | `archive_bytes`, `limits`, `max_total_size` | `from`, `to`, `commit_names`, `password`, `passwords`, file/folder filters |
+
+`join_archive_bytes` returns the joined archive as an array of byte values.
+`archive_bytes` is an array of integers from 0 to 255. Its required `limits`
+object must provide all of `max_archive_bytes`, `max_commits`,
+`max_total_header_size`, `max_frame_payload_size`, `max_uncompressed_block_size`,
+`max_blocks`, `max_logical_header_size`, `max_memory_kib`, `max_iterations`,
+`max_parallelism`, and `max_total_kib_iterations` as non-negative integers.
+The archive size limit also bounds cumulative expanded blocks and declared file
+sizes. The password-work limits constrain history key derivation; joining
+encrypted history requires `new_password` and an appropriate encryption scope.
+These limits apply to archive processing, not the memory used to parse or
+serialize JSON byte arrays.
+
+`extract_archive_bytes` uses the same byte-array input and required limits,
+and returns a JSON object mapping paths to byte arrays. Its required
+`max_total_size` caps the cumulative selected file size; extraction also
+limits cumulative expanded block work based on that value. Input size is
+limited by `max_archive_bytes`. Password-work limits are checked before
+decrypting history. JSON parsing and serialization are not covered by these
+limits.
+
+The other `*_bytes` operations use the same required limits and byte-array
+representation. Listing and metadata reads support commit selection and check
+password-work limits before decrypting history. Remove, rename and metadata
+update return new archive bytes and require `new_password` to encrypt the new
+commit when the history is encrypted. They do not modify their input; the
+archive-size limit also applies to their output.
+
+The callback-enabled JSON dispatcher supports progress and cancellation for
+`join_archive_bytes`, `extract_archive_bytes`, `list_archive_bytes`,
+`read_custom_metadata_bytes`, `list_commit_ids_bytes`,
+`resolve_commit_name_bytes`, `apply_selected_view_bytes`,
+`remove_archive_bytes`, `rename_archive_bytes`, `update_custom_metadata_bytes`,
+`remove_archive_commits_bytes`, `update_commit_details_bytes`,
+`change_archive_encryption_bytes`, and `append_archive_bytes`. Advance events
+count actual archive bytes read, including repeated reads; cancellation is
+cooperative at I/O boundaries and cannot interrupt CPU-bound work. Overwrite
+callbacks are rejected.
+
+`remove_archive_commits_bytes` and `update_commit_details_bytes` rewrite
+bounded snapshots, preserving encrypted commits and requiring passwords for
+the encrypted history. Password-work limits apply per traversal, and these
+rewrites can traverse the archive more than once.
+
+`change_archive_encryption_bytes` supports `mode` values `encrypt`,
+`reencrypt` (already-encrypted commits only), and `decrypt`. The first two
+require `new_password`; decrypt rejects it. All encrypted commits must be
+unlockable, and references may not cross the transformed range boundary.
+The archive-size limit also bounds expanded data and output.
+
+`append_archive_bytes` appends a single unencrypted, self-contained overlay
+commit to a bounded base snapshot, assigning a fresh commit ID. With
+`new_password`, it encrypts the appended commit and accepts history passwords;
+without it, both snapshots must be unencrypted. Both inputs and the output are
+bounded by `max_archive_bytes`; the encrypted append also bounds expanded data.
+
+`czarlib_execute_reader_json` performs bounded `list`, `metadata`, `extract`,
+`commit_ids`, `resolve_name`, or `materialize` directly on a caller-owned
+seekable stream. Its options match the corresponding byte-array operation
+without `archive_bytes`. Commit IDs are eight-character hexadecimal strings;
+name lookup requires a unique exact match. `commit_ids` does not decrypt
+headers or apply password-work limits.
+`czarlib_execute_reader_json_with_callbacks` additionally supports progress and
+cancellation. Advance events count bytes actually read, including repeated reads;
+they are not a completion percentage. Cancellation is cooperative at I/O
+boundaries and cannot interrupt CPU-bound work. Overwrite callbacks are rejected.
+
+Materialization adds the selected metadata and special entries to an
+unencrypted, single-commit `target_bytes` archive. The caller must put exactly
+the selected regular files and their intended contents in the target first;
+only file paths are checked, not content equality. `include_metadata` and
+`include_special_entries` default to true. Both input archives and output are
+subject to `max_archive_bytes`. The source must remain unchanged throughout
+reader calls and its position is not preserved. JSON parsing and response
+allocation are outside the archive-processing limits.
 
 These three operations accept an inclusive commit range using `from` and/or
 `to`, or `commit_names`, an array of fnmatch patterns (not combined with the
@@ -263,6 +357,14 @@ encrypted names require passwords until rewritten. Extraction still requires
 passwords for encrypted content and does not validate unselected, unreferenced data.
 These JSON fields are shared by the C++, Go,
 C#, Java, Lua, and WASI JSON interfaces.
+
+For `extract_archive`, `skip_unselected_frame_validation` defaults to false.
+When true, indexed unselected frames may not be checked; selected frames and
+the index are still validated, and archives without an index are scanned.
+`validate_on_read` defaults to true. Setting it to false disables the
+additional frame checksum check when reading output data, so changes to the
+archive after initial validation may go undetected. Keep the archive unchanged
+during extraction.
 
 `diff_archive` compares complete commit snapshots. It returns an object with
 `added`, `removed`, and `changed` objects keyed by archive path. Each value

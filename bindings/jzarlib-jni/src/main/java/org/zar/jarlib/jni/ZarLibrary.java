@@ -17,9 +17,35 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** JNI binding to the czarlib archive APIs. */
 public final class ZarLibrary {
+    public enum ProgressEvent {
+        MESSAGE, ADVANCE, TOTAL, START_PHASE, RESET_PHASE, INPUT_SUMMARY, EXTRACTION_SUMMARY, WARNING
+    }
+
+    public enum OverwriteDecision { YES, NO, ALWAYS, NEVER }
+
+    @FunctionalInterface
+    public interface ProgressCallback {
+        void onProgress(ProgressEvent event, String message, long value) throws Exception;
+    }
+
+    @FunctionalInterface
+    public interface CancellationCallback {
+        boolean isCancelled() throws Exception;
+    }
+
+    @FunctionalInterface
+    public interface OverwriteCallback {
+        OverwriteDecision confirm(String prompt) throws Exception;
+    }
+
+    /** Callbacks may run concurrently on native worker threads; any callback may be null. */
+    public record ArchiveCallbacks(ProgressCallback onProgress, CancellationCallback isCancelled,
+            OverwriteCallback confirmOverwrite) {}
+
     static {
         String configured = System.getProperty("zar.jni.library");
         String library = configured == null || configured.isBlank()
@@ -31,6 +57,8 @@ public final class ZarLibrary {
     private ZarLibrary() {}
 
     private static native String[] executeNative(byte[] operation, byte[] requestJson);
+    private static native String[] executeWithCallbacksNative(byte[] operation, byte[] requestJson,
+            CallbackBridge callbacks, boolean progress, boolean cancellation, boolean overwrite);
     private static native String removeCommitsNative(byte[] archive, byte[][] commits, byte[] output,
             byte[] password, byte[][] passwordCommits, byte[][] passwords, int[] validated);
     private static native String renameEntriesNative(byte[] archive, byte[][] from, byte[][] to,
@@ -41,6 +69,9 @@ public final class ZarLibrary {
             StreamBridge archive, byte[][] paths, StreamBridge[] inputs, byte[] options);
     private static native String extractToWriterNative(
             StreamBridge archive, byte[] path, StreamBridge output, byte[] options, long[] written);
+    private static native String[] inspectReaderNative(
+            StreamBridge archive, byte[] operation, byte[] options,
+            CallbackBridge callbacks, boolean progress, boolean cancellation);
     private static native long compressedNewNative(boolean read, boolean write, boolean legacy,
             byte[] nextWrite, byte[] nextRead) throws ZarException;
     private static native int compressedReadNative(long handle, StreamBridge bridge,
@@ -96,6 +127,32 @@ public final class ZarLibrary {
                 new StreamBridge(output), cString(optionsJson, "optionsJson"), written);
         if (error != null) throw new ZarException(error);
         return written[0];
+    }
+
+    /** Bounded archive operations on an unchanged, caller-owned channel.
+     * The channel position is not preserved; extraction requires max_total_size. */
+    public static String inspectArchiveStream(SeekableByteChannel archive, String operation,
+            String optionsJson) throws IOException, ZarException {
+        return inspectArchiveStream(archive, operation, optionsJson, null);
+    }
+
+    /** Reports archive bytes read, including repeated reads; cancellation is cooperative at I/O boundaries. */
+    public static String inspectArchiveStream(SeekableByteChannel archive, String operation,
+            String optionsJson, ArchiveCallbacks callbacks) throws IOException, ZarException {
+        Objects.requireNonNull(archive, "archive");
+        if (callbacks != null && callbacks.confirmOverwrite() != null)
+            throw new IllegalArgumentException("overwrite callbacks are not supported for bounded readers");
+        CallbackBridge bridge = callbacks == null ? null : new CallbackBridge(callbacks);
+        String[] result = inspectReaderNative(new StreamBridge(archive),
+                cString(operation, "operation"), cString(optionsJson, "optionsJson"), bridge,
+                callbacks != null && callbacks.onProgress() != null,
+                callbacks != null && callbacks.isCancelled() != null);
+        if (bridge != null && bridge.failure.get() != null)
+            throw new ZarException("archive callback failed", bridge.failure.get());
+        if (result == null || result.length != 2) throw new ZarException("JNI bridge returned an invalid result");
+        if (result[1] != null) throw new ZarException(result[1]);
+        if (result[0] == null) throw new ZarException("JNI bridge returned success without a response");
+        return result[0];
     }
 
     private static byte[] cString(String value, String name) {
@@ -495,6 +552,64 @@ public final class ZarLibrary {
             throw new ZarException("JNI bridge returned success without a response");
         }
         return result[0];
+    }
+
+    /** Executes an operation with progress, cooperative cancellation and overwrite callbacks. */
+    public static String executeJson(String operation, String requestJson, ArchiveCallbacks callbacks)
+            throws ZarException {
+        Objects.requireNonNull(operation, "operation");
+        Objects.requireNonNull(requestJson, "requestJson");
+        Objects.requireNonNull(callbacks, "callbacks");
+        if (operation.isEmpty() || operation.indexOf('\0') >= 0 || requestJson.indexOf('\0') >= 0)
+            throw new ZarException("operation and request must be non-empty C-compatible strings");
+        var bridge = new CallbackBridge(callbacks);
+        String[] result = executeWithCallbacksNative(operation.getBytes(StandardCharsets.UTF_8),
+                requestJson.getBytes(StandardCharsets.UTF_8), bridge, callbacks.onProgress() != null,
+                callbacks.isCancelled() != null, callbacks.confirmOverwrite() != null);
+        Throwable failure = bridge.failure.get();
+        if (failure != null) throw new ZarException("archive callback failed", failure);
+        if (result == null || result.length != 2) throw new ZarException("JNI bridge returned an invalid result");
+        if (result[1] != null) throw new ZarException(result[1]);
+        if (result[0] == null) throw new ZarException("JNI bridge returned success without a response");
+        return result[0];
+    }
+
+    private static final class CallbackBridge {
+        private final ArchiveCallbacks callbacks;
+        private final AtomicReference<Throwable> failure = new AtomicReference<>();
+        CallbackBridge(ArchiveCallbacks callbacks) { this.callbacks = callbacks; }
+
+        private int event(int kind, String message, long value) {
+            if (failure.get() != null) return 1;
+            try {
+                callbacks.onProgress().onProgress(ProgressEvent.values()[kind], message, value);
+                return 0;
+            } catch (Throwable e) {
+                failure.compareAndSet(null, e);
+                return 1;
+            }
+        }
+
+        private int cancelled() {
+            if (failure.get() != null) return -1;
+            try {
+                return callbacks.isCancelled().isCancelled() ? 1 : 0;
+            } catch (Throwable e) {
+                failure.compareAndSet(null, e);
+                return -1;
+            }
+        }
+
+        private int confirm(String prompt) {
+            if (failure.get() != null) return -1;
+            try {
+                return Objects.requireNonNull(callbacks.confirmOverwrite().confirm(prompt),
+                        "overwrite decision").ordinal();
+            } catch (Throwable e) {
+                failure.compareAndSet(null, e);
+                return -1;
+            }
+        }
     }
 
     public static String createArchive(String requestJson) throws ZarException {

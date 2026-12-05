@@ -15,6 +15,8 @@
 
 namespace cxxzarlib {
 
+struct ArchiveCallbacks;
+
 struct StreamInput {
     std::string path;
     std::reference_wrapper<std::istream> reader;
@@ -31,6 +33,13 @@ void create_archive_from_readers(
 std::uint64_t extract_single_file_to_writer(
     std::istream &archive, const std::string &path, std::ostream &output,
     const std::string &options_json = "{}");
+
+// Bounded archive operations; the source must remain unchanged.
+// The stream's position is not preserved. Returns the JSON response.
+std::string inspect_archive_stream(std::istream &archive, const std::string &operation,
+                                   const std::string &options_json);
+std::string inspect_archive_stream(std::istream &archive, const std::string &operation,
+                                   const std::string &options_json, const ArchiveCallbacks &callbacks);
 
 struct StreamBlockId {
     std::array<std::uint8_t, 16> stream_id;

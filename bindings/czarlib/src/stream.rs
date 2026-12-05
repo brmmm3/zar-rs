@@ -777,6 +777,111 @@ pub unsafe extern "C" fn czarlib_extract_single_file_to_writer(
     )
 }
 
+/// # Safety
+/// Pointers and stream callbacks must remain valid during the call, must not
+/// unwind, and output slots must not alias each other or the inputs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn czarlib_execute_reader_json(
+    archive: *const CStream,
+    operation: *const c_char,
+    options_json: *const c_char,
+    response_json: *mut *mut c_char,
+    error_message: *mut *mut c_char,
+) -> i32 {
+    if error_message.is_null()
+        || !error_message.is_aligned()
+        || response_json.is_null()
+        || !response_json.is_aligned()
+        || response_json == error_message
+    {
+        return 2;
+    }
+    unsafe {
+        *error_message = std::ptr::null_mut();
+        *response_json = std::ptr::null_mut();
+    }
+    if archive.is_null() || !archive.is_aligned() || operation.is_null() || options_json.is_null() {
+        return 2;
+    }
+    let archive = unsafe { *archive };
+    if archive.read.is_none() || archive.seek.is_none() {
+        return 2;
+    }
+    finish(
+        catch_unwind(AssertUnwindSafe(|| {
+            let request = unsafe { options(options_json) }?;
+            let operation = unsafe { text(operation, "operation") }?;
+            let response =
+                crate::bounded_reader_operation(&request, operation, &mut CallbackStream(archive))?;
+            let response = serde_json::to_string(&response).map_err(|error| error.to_string())?;
+            crate::write_string(response_json, response)
+                .map_err(|_| "could not allocate JSON response".to_owned())
+        })),
+        error_message,
+    )
+}
+
+/// # Safety
+/// Pointers follow `czarlib_execute_reader_json`; callbacks and their context
+/// must remain valid during the call and must not unwind.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn czarlib_execute_reader_json_with_callbacks(
+    archive: *const CStream,
+    operation: *const c_char,
+    options_json: *const c_char,
+    callbacks: *const crate::CProgressCallbacks,
+    response_json: *mut *mut c_char,
+    error_message: *mut *mut c_char,
+) -> i32 {
+    if error_message.is_null()
+        || !error_message.is_aligned()
+        || response_json.is_null()
+        || !response_json.is_aligned()
+        || response_json == error_message
+    {
+        return 2;
+    }
+    unsafe {
+        *error_message = std::ptr::null_mut();
+        *response_json = std::ptr::null_mut();
+    }
+    if archive.is_null()
+        || !archive.is_aligned()
+        || operation.is_null()
+        || options_json.is_null()
+        || callbacks.is_null()
+        || !callbacks.is_aligned()
+    {
+        return 2;
+    }
+    let archive = unsafe { *archive };
+    if archive.read.is_none() || archive.seek.is_none() {
+        return 2;
+    }
+    finish(
+        catch_unwind(AssertUnwindSafe(|| {
+            let operation = unsafe { text(operation, "operation") }?;
+            let options = unsafe { text(options_json, "options JSON") }?;
+            let progress = crate::CallbackProgress {
+                callbacks: unsafe { &*callbacks },
+                failed: std::sync::atomic::AtomicBool::new(false),
+            };
+            let result = crate::execute_reader_json_with_progress(
+                operation,
+                options,
+                &mut CallbackStream(archive),
+                Some(&progress),
+            );
+            if progress.failed.load(std::sync::atomic::Ordering::Acquire) {
+                return Err("progress callback failed".to_owned());
+            }
+            crate::write_string(response_json, result?)
+                .map_err(|_| "could not allocate JSON response".to_owned())
+        })),
+        error_message,
+    )
+}
+
 #[cfg(test)]
 mod recovery_tests {
     use super::*;
@@ -1122,6 +1227,30 @@ mod tests {
     use std::ffi::CString;
     use std::io::Cursor;
 
+    #[derive(Default)]
+    struct ReaderProgress {
+        bytes: u64,
+        cancel_after: Option<u64>,
+        fail: bool,
+    }
+
+    unsafe extern "C" fn reader_event(
+        context: *mut c_void,
+        kind: u32,
+        _message: *const c_char,
+        value: u64,
+    ) -> i32 {
+        let state = unsafe { &mut *context.cast::<ReaderProgress>() };
+        assert_eq!(kind, 1);
+        state.bytes += value;
+        i32::from(state.fail)
+    }
+
+    unsafe extern "C" fn reader_cancel(context: *mut c_void) -> i32 {
+        let state = unsafe { &*context.cast::<ReaderProgress>() };
+        i32::from(state.cancel_after.is_some_and(|limit| state.bytes >= limit))
+    }
+
     unsafe extern "C" fn read(
         context: *mut c_void,
         buffer: *mut u8,
@@ -1454,6 +1583,135 @@ mod tests {
         };
         assert_eq!(status, 0);
         assert!(error.is_null());
+
+        let limits = serde_json::json!({
+            "max_archive_bytes": 1000000, "max_commits": 20,
+            "max_total_header_size": 1000000, "max_frame_payload_size": 1000000,
+            "max_uncompressed_block_size": 1000000, "max_blocks": 100,
+            "max_logical_header_size": 1000000, "max_memory_kib": 0,
+            "max_iterations": 0, "max_parallelism": 0, "max_total_kib_iterations": 0
+        });
+        let request = CString::new(
+            serde_json::json!({
+                "limits": limits, "max_total_size": data.len()
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let operation = CString::new("extract").unwrap();
+        let mut response = std::ptr::null_mut();
+        let status = unsafe {
+            czarlib_execute_reader_json(
+                &archive_stream,
+                operation.as_ptr(),
+                request.as_ptr(),
+                &mut response,
+                &mut error,
+            )
+        };
+        assert_eq!(status, 0);
+        assert!(error.is_null());
+        let extracted: serde_json::Value =
+            serde_json::from_str(unsafe { CStr::from_ptr(response) }.to_str().unwrap()).unwrap();
+        assert_eq!(extracted["folder/data"], serde_json::json!(data));
+        unsafe { crate::czarlib_string_free(response) };
+
+        let mut state = ReaderProgress::default();
+        let callbacks = crate::CProgressCallbacks {
+            context: (&mut state as *mut ReaderProgress).cast(),
+            event: Some(reader_event),
+            is_cancelled: Some(reader_cancel),
+            confirm_overwrite: None,
+        };
+        let status = unsafe {
+            czarlib_execute_reader_json_with_callbacks(
+                &archive_stream,
+                operation.as_ptr(),
+                request.as_ptr(),
+                &callbacks,
+                &mut response,
+                &mut error,
+            )
+        };
+        assert_eq!(status, 0);
+        assert!(state.bytes > 0);
+        unsafe { crate::czarlib_string_free(response) };
+        state.bytes = 0;
+        state.cancel_after = Some(100);
+        assert_eq!((state.bytes, state.cancel_after), (0, Some(100)));
+        let status = unsafe {
+            czarlib_execute_reader_json_with_callbacks(
+                &archive_stream,
+                operation.as_ptr(),
+                request.as_ptr(),
+                &callbacks,
+                &mut response,
+                &mut error,
+            )
+        };
+        assert_eq!(status, 1);
+        assert!(response.is_null());
+        assert!(take_error(error).contains("cancel"));
+        state.cancel_after = None;
+        state.fail = true;
+        assert!(state.cancel_after.is_none() && state.fail);
+        let status = unsafe {
+            czarlib_execute_reader_json_with_callbacks(
+                &archive_stream,
+                operation.as_ptr(),
+                request.as_ptr(),
+                &callbacks,
+                &mut response,
+                &mut error,
+            )
+        };
+        assert_eq!(status, 1);
+        assert!(response.is_null());
+        assert!(take_error(error).contains("progress callback failed"));
+        error = std::ptr::null_mut();
+
+        let ids = CString::new("commit_ids").unwrap();
+        let status = unsafe {
+            czarlib_execute_reader_json(
+                &archive_stream,
+                ids.as_ptr(),
+                request.as_ptr(),
+                &mut response,
+                &mut error,
+            )
+        };
+        assert_eq!(status, 0);
+        assert_eq!(
+            unsafe { CStr::from_ptr(response) }.to_str().unwrap(),
+            r#"["00000001"]"#
+        );
+        unsafe { crate::czarlib_string_free(response) };
+
+        let request = CString::new(
+            serde_json::json!({
+                "limits": { "max_archive_bytes": 1, "max_commits": 20,
+                    "max_total_header_size": 1000000, "max_frame_payload_size": 1000000,
+                    "max_uncompressed_block_size": 1000000, "max_blocks": 100,
+                    "max_logical_header_size": 1000000, "max_memory_kib": 0,
+                    "max_iterations": 0, "max_parallelism": 0, "max_total_kib_iterations": 0 },
+                "max_total_size": data.len()
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let status = unsafe {
+            czarlib_execute_reader_json(
+                &archive_stream,
+                operation.as_ptr(),
+                request.as_ptr(),
+                &mut response,
+                &mut error,
+            )
+        };
+        assert_eq!(status, 1);
+        assert!(response.is_null());
+        assert!(take_error(error).contains("limit"));
+        error = std::ptr::null_mut();
 
         let mut output = Cursor::new(Vec::new());
         let output_stream = stream(&mut output);

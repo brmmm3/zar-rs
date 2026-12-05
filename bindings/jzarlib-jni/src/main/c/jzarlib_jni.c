@@ -153,6 +153,120 @@ Java_org_zar_jarlib_jni_ZarLibrary_executeNative(
 }
 
 typedef struct {
+    JavaVM *vm;
+    jobject bridge;
+    jmethodID event;
+    jmethodID cancelled;
+    jmethodID confirm;
+} control_bridge;
+
+static JNIEnv *control_env(control_bridge *bridge, int *attached) {
+    JNIEnv *env = NULL;
+    *attached = 0;
+    jint result = (*bridge->vm)->GetEnv(bridge->vm, (void **)&env, JNI_VERSION_1_6);
+    if (result == JNI_EDETACHED) {
+        if ((*bridge->vm)->AttachCurrentThread(bridge->vm, (void **)&env, NULL) != JNI_OK)
+            return NULL;
+        *attached = 1;
+    } else if (result != JNI_OK) {
+        return NULL;
+    }
+    return env;
+}
+
+static int control_call(control_bridge *bridge, jmethodID method, int kind,
+        const char *message, uint64_t value) {
+    int attached;
+    JNIEnv *env = control_env(bridge, &attached);
+    if (env == NULL) return -1;
+    jint result = -1;
+    jstring text = NULL;
+    if (message != NULL) {
+        text = new_java_string(env, message);
+        if (text == NULL) goto done;
+    }
+    if (method == bridge->event)
+        result = (*env)->CallIntMethod(env, bridge->bridge, method, (jint)kind, text, (jlong)value);
+    else if (method == bridge->confirm)
+        result = (*env)->CallIntMethod(env, bridge->bridge, method, text);
+    else
+        result = (*env)->CallIntMethod(env, bridge->bridge, method);
+done:
+    if (text != NULL) (*env)->DeleteLocalRef(env, text);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        result = -1;
+    }
+    if (attached) (*bridge->vm)->DetachCurrentThread(bridge->vm);
+    return (int)result;
+}
+
+static int control_event(void *context, uint32_t kind, const char *message, uint64_t value) {
+    control_bridge *bridge = context;
+    return control_call(bridge, bridge->event, (int)kind, message, value);
+}
+
+static int control_cancelled(void *context) {
+    control_bridge *bridge = context;
+    return control_call(bridge, bridge->cancelled, 0, NULL, 0);
+}
+
+static int control_confirm(void *context, const char *prompt) {
+    control_bridge *bridge = context;
+    return control_call(bridge, bridge->confirm, 0, prompt, 0);
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_org_zar_jarlib_jni_ZarLibrary_executeWithCallbacksNative(
+    JNIEnv *env, jclass class, jbyteArray operation_bytes, jbyteArray request_bytes,
+    jobject callbacks, jboolean progress, jboolean cancellation, jboolean overwrite) {
+    (void)class;
+    char *operation = copy_java_bytes(env, operation_bytes);
+    char *request = copy_java_bytes(env, request_bytes);
+    if ((*env)->ExceptionCheck(env)) {
+        free(operation);
+        free(request);
+        return NULL;
+    }
+    if (operation == NULL || request == NULL) {
+        free(operation);
+        free(request);
+        return make_result(env, NULL, "invalid or unallocatable JNI input");
+    }
+    control_bridge bridge = {0};
+    jclass bridge_class = (*env)->GetObjectClass(env, callbacks);
+    if (bridge_class == NULL || (*env)->GetJavaVM(env, &bridge.vm) != JNI_OK) goto setup_failed;
+    bridge.event = (*env)->GetMethodID(env, bridge_class, "event", "(ILjava/lang/String;J)I");
+    bridge.cancelled = (*env)->GetMethodID(env, bridge_class, "cancelled", "()I");
+    bridge.confirm = (*env)->GetMethodID(env, bridge_class, "confirm", "(Ljava/lang/String;)I");
+    if (bridge.event == NULL || bridge.cancelled == NULL || bridge.confirm == NULL) goto setup_failed;
+    bridge.bridge = (*env)->NewGlobalRef(env, callbacks);
+    if (bridge.bridge == NULL) goto setup_failed;
+    czarlib_progress_callbacks controls = {
+        &bridge, progress ? control_event : NULL,
+        cancellation ? control_cancelled : NULL, overwrite ? control_confirm : NULL
+    };
+    char *response = NULL;
+    char *error = NULL;
+    int status = czarlib_execute_json_with_callbacks(operation, request, &controls, &response, &error);
+    (*env)->DeleteGlobalRef(env, bridge.bridge);
+    (*env)->DeleteLocalRef(env, bridge_class);
+    free(operation);
+    free(request);
+    const char *message = error != NULL ? error : "czarlib operation failed without an error message";
+    jobjectArray result = make_result(env, status == 0 ? response : NULL, status == 0 ? NULL : message);
+    czarlib_string_free(response);
+    czarlib_string_free(error);
+    return result;
+setup_failed:
+    if (bridge_class != NULL) (*env)->DeleteLocalRef(env, bridge_class);
+    free(operation);
+    free(request);
+    if ((*env)->ExceptionCheck(env)) return NULL;
+    return make_result(env, NULL, "could not initialize JNI callback bridge");
+}
+
+typedef struct {
     JNIEnv *env;
     jmethodID read;
     jmethodID write;
@@ -701,6 +815,82 @@ Java_org_zar_jarlib_jni_ZarLibrary_extractToWriterNative(
         }
     }
     return stream_result(env, &call, status, error);
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_org_zar_jarlib_jni_ZarLibrary_inspectReaderNative(
+    JNIEnv *env, jclass type, jobject archive, jbyteArray operation_bytes, jbyteArray options_bytes,
+    jobject callbacks, jboolean progress, jboolean cancellation) {
+    (void)type;
+    stream_call call;
+    if (!init_stream_call(&call, env, archive)) return NULL;
+    char *operation = copy_java_bytes(env, operation_bytes);
+    char *options = (*env)->ExceptionCheck(env) ? NULL : copy_java_bytes(env, options_bytes);
+    if (operation == NULL || options == NULL) {
+        free(operation);
+        free(options);
+        if (!(*env)->ExceptionCheck(env))
+            throw_named(env, "java/lang/OutOfMemoryError", "could not allocate stream arguments");
+        return NULL;
+    }
+    stream_context context = {&call, archive};
+    czarlib_stream source = {&context, stream_read, NULL, stream_seek};
+    char *response = NULL;
+    char *error = NULL;
+    int status;
+    if (callbacks == NULL) {
+        status = czarlib_execute_reader_json(&source, operation, options, &response, &error);
+    } else {
+        control_bridge bridge = {0};
+        jclass bridge_class = (*env)->GetObjectClass(env, callbacks);
+        if (bridge_class == NULL || (*env)->GetJavaVM(env, &bridge.vm) != JNI_OK) {
+            if (bridge_class != NULL) (*env)->DeleteLocalRef(env, bridge_class);
+            free(operation);
+            free(options);
+            if (!(*env)->ExceptionCheck(env))
+                throw_named(env, "java/lang/IllegalStateException", "could not initialize JNI callback bridge");
+            return NULL;
+        }
+        bridge.event = (*env)->GetMethodID(env, bridge_class, "event", "(ILjava/lang/String;J)I");
+        bridge.cancelled = (*env)->GetMethodID(env, bridge_class, "cancelled", "()I");
+        (*env)->DeleteLocalRef(env, bridge_class);
+        if (bridge.event == NULL || bridge.cancelled == NULL) {
+            free(operation);
+            free(options);
+            return NULL;
+        }
+        bridge.bridge = callbacks;
+        czarlib_progress_callbacks controls = {
+            &bridge, progress ? control_event : NULL, cancellation ? control_cancelled : NULL, NULL
+        };
+        status = czarlib_execute_reader_json_with_callbacks(
+                &source, operation, options, &controls, &response, &error);
+    }
+    free(operation);
+    free(options);
+    jstring error_string = stream_result(env, &call, status, error);
+    jobjectArray result = NULL;
+    if (!(*env)->ExceptionCheck(env)) {
+        jclass string_class = (*env)->FindClass(env, "java/lang/String");
+        if (string_class != NULL) {
+            result = (*env)->NewObjectArray(env, 2, string_class, NULL);
+            if (result != NULL && status == 0 && response != NULL) {
+                jstring value = new_java_string(env, response);
+                if (value != NULL) {
+                    (*env)->SetObjectArrayElement(env, result, 0, value);
+                    (*env)->DeleteLocalRef(env, value);
+                } else if (!(*env)->ExceptionCheck(env)) {
+                    throw_named(env, "java/lang/OutOfMemoryError", "could not convert native response");
+                }
+            }
+            if (result != NULL && error_string != NULL)
+                (*env)->SetObjectArrayElement(env, result, 1, error_string);
+            (*env)->DeleteLocalRef(env, string_class);
+        }
+    }
+    if (error_string != NULL) (*env)->DeleteLocalRef(env, error_string);
+    czarlib_string_free(response);
+    return result;
 }
 
 typedef struct {

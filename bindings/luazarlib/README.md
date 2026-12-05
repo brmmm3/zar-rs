@@ -72,6 +72,46 @@ strings and returns `nil, error_message` on operation failure. Invalid argument
 types and strings containing NUL raise Lua errors. JSON inputs and paths must
 be UTF-8. Passwords in requests are plaintext: do not log them.
 
+The named operations, `execute`, and `execute_json` accept an optional final
+callbacks table with `on_progress(kind, message, value)`, `is_cancelled()`
+(returning a boolean), and `confirm_overwrite(prompt)` (returning `"yes"`,
+`"no"`, `"always"`, or `"never"`). Event kinds 0 through 7 match the
+`czarlib_progress_event` constants; summary messages contain JSON. Values are
+integers in operation-dependent units, usually bytes but paths for removal;
+values outside Lua's integer range produce an error. Callbacks run serially on
+the calling Lua thread and must not yield. Callback errors are returned as
+`nil, error`, preserving the error object. Cancellation is cooperative and
+partial output or changes can remain after an error.
+
+`join_archive_bytes` accepts an archive as a numeric byte array and returns
+the joined archive in the same form. Its required limits and encrypted-history
+requirements are described in the [C JSON schema](../czarlib/README.md).
+`extract_archive_bytes` uses the same limits and input representation, and
+requires `max_total_size` to bound the selected output.
+`list_archive_bytes`, `read_custom_metadata_bytes`, `remove_archive_bytes`,
+`rename_archive_bytes`, and `update_custom_metadata_bytes` use the same
+required limits; mutations return a new byte array.
+`remove_archive_commits_bytes` and `update_commit_details_bytes` rewrite
+snapshots while preserving encrypted history.
+`change_archive_encryption_bytes` accepts `encrypt`, `reencrypt`, or `decrypt`
+as its `mode` and requires the same limits.
+`append_archive_bytes` appends a single unencrypted overlay commit, optionally
+encrypting it.
+`inspect_archive_stream(stream, operation, options, callbacks)` performs bounded `list`,
+`metadata`, `extract`, `commit_ids`, `resolve_name`, or `materialize` directly
+on a seekable stream. Extraction requires
+`options.max_total_size`. Keep the source unchanged during the call; its
+position is not preserved.
+Optional `on_progress` and `is_cancelled` callbacks report actual bytes read,
+including repeated reads, and support cooperative cancellation at I/O
+boundaries. Overwrite callbacks are rejected.
+The same callback arguments are supported by `join_archive_bytes`,
+`extract_archive_bytes`, `list_archive_bytes`, `read_custom_metadata_bytes`,
+`list_commit_ids_bytes`, `resolve_commit_name_bytes`, `apply_selected_view_bytes`,
+`remove_archive_bytes`, `rename_archive_bytes`, `update_custom_metadata_bytes`,
+`remove_archive_commits_bytes`, `update_commit_details_bytes`,
+`change_archive_encryption_bytes`, and `append_archive_bytes`.
+
 `remove_archive_commits(archive, commits, options)` removes selected commit
 IDs. It returns a boolean indicating replay validation, or `nil, error` on
 failure. `options` may contain `output`, `password`, and `passwords`; without

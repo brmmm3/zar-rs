@@ -50,6 +50,27 @@ interface recoverable {
     receive: func(destination: u32, connector: u32, options: options) -> result<_, failure>;
 }
 
+/// Synchronous callbacks scoped to one controlled operation.
+interface archive-controls {
+    enum overwrite-decision { yes, no, always, never }
+    event: func(handle: u32, kind: u32, message: string, value: u64) -> result<_, string>;
+    is-cancelled: func(handle: u32) -> result<bool, string>;
+    confirm-overwrite: func(handle: u32, prompt: string) -> result<overwrite-decision, string>;
+}
+
+interface controlled-operations {
+    /// Callbacks are imported through archive-controls for this handle.
+    execute: func(operation: string, request-json: string, handle: u32, interactive: bool) -> result<string, string>;
+}
+
+interface bounded-operations {
+    /// Performs a bounded archive operation using a seekable host stream.
+    /// The source must remain unchanged, and its position is not preserved.
+    inspect-reader: func(archive: u32, operation: string, options-json: string) -> result<string, string>;
+    /// Progress and cancellation callbacks use a separate archive-controls handle.
+    inspect-reader-with-controls: func(archive: u32, operation: string, options-json: string, controls: u32) -> result<string, string>;
+}
+
 interface operations {
     record stream-input {
         path: string,
@@ -130,4 +151,18 @@ world wasizarlib-recovery {
     import recovery-streams;
     export operations;
     export recoverable;
+}
+
+world wasizarlib-controls {
+    include wasizarlib;
+    import archive-controls;
+    export controlled-operations;
+    export bounded-operations;
+}
+
+world wasizarlib-recovery-controls {
+    include wasizarlib-recovery;
+    import archive-controls;
+    export controlled-operations;
+    export bounded-operations;
 }

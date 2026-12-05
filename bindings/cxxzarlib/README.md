@@ -1,5 +1,11 @@
 # cxxzarlib
 
+Include `cxxzarlib/controls.hpp` to call `execute_json_with_callbacks` with
+progress, cancellation and overwrite callbacks. Callbacks may run concurrently;
+exceptions are rethrown after the operation returns. See the
+[C callback contract](../czarlib/include/czarlib.h) for supported operations,
+event meanings and partial-output caveats.
+
 `cxxzarlib` provides a C++ interface to `zarlib` using the
 [CXX bridge](https://cxx.rs/). It exposes the same JSON operation dispatcher as
 [`czarlib`](../czarlib/README.md), but uses `rust::Str`, `rust::String`, and
@@ -102,7 +108,7 @@ BRIDGE_INCLUDE=$(find target/debug/build/cxxzarlib-* \
 CXX_INCLUDE=$(find "$HOME/.cargo/registry/src" \
   -path '*/cxx-*/include' -type d -print -quit)
 c++ -std=c++17 -Wall -Wextra -Werror \
-  -I "$BRIDGE_INCLUDE" -I "$CXX_INCLUDE" \
+  -I bindings/cxxzarlib/include -I "$BRIDGE_INCLUDE" -I "$CXX_INCLUDE" \
   bindings/cxxzarlib/tests/test_cpp_api.cpp target/debug/libcxxzarlib.a \
   -ldl -lpthread -lm -o /tmp/cxxzarlib-test
 /tmp/cxxzarlib-test
@@ -238,6 +244,14 @@ The native wrapper in `include/cxxzarlib/stream.hpp` provides
 `extract_single_file_to_writer` using standard C++ streams. It uses the C
 streaming ABI in `czarlib`, is built into `libcxxzarlib.a`, and does not
 change the existing CXX bridge.
+
+`inspect_archive_stream` supports bounded `list`, `metadata`, `extract`,
+`commit_ids`, `resolve_name`, and `materialize`
+on a seekable input stream, using the C reader API's JSON options and limits.
+The source must remain unchanged, and its position is not preserved.
+The overload accepting `ArchiveCallbacks` supports progress and cancellation.
+Advance events count actual bytes read, including repeated reads; cancellation
+is cooperative at I/O boundaries. Overwrite callbacks are rejected.
 
 ```cpp
 #include "cxxzarlib/stream.hpp"

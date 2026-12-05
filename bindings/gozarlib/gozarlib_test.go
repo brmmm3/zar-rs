@@ -2,13 +2,74 @@ package gozarlib
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
+
+func TestProgressCallbacks(t *testing.T) {
+	dir := t.TempDir()
+	source, archive := filepath.Join(dir, "input"), filepath.Join(dir, "archive.zar")
+	destination := filepath.Join(dir, "out")
+	writeFixture(t, source, []byte("new"))
+	call(t, "create_archive", map[string]any{"archive": archive, "paths": []string{source}})
+	writeFixture(t, filepath.Join(destination, "input"), []byte("old"))
+	request := map[string]any{"archive": archive, "destination": destination, "existing": "ask"}
+	var events, prompts atomic.Int32
+	callbacks := ArchiveCallbacks{
+		OnProgress: func(_ ProgressEvent, _ string, _ uint64) error {
+			events.Add(1)
+			return nil
+		},
+		ConfirmOverwrite: func(_ string) (OverwriteDecision, error) {
+			prompts.Add(1)
+			return OverwriteNo, nil
+		},
+	}
+	if _, err := ExecuteWithCallbacks("extract_archive", request, callbacks); err != nil {
+		t.Fatal(err)
+	}
+	if events.Load() == 0 || prompts.Load() != 1 {
+		t.Fatalf("events=%d prompts=%d", events.Load(), prompts.Load())
+	}
+	data, err := os.ReadFile(filepath.Join(destination, "input"))
+	if err != nil || string(data) != "old" {
+		t.Fatalf("skipped output %q: %v", data, err)
+	}
+	callbacks.ConfirmOverwrite = func(string) (OverwriteDecision, error) { return OverwriteYes, nil }
+	if _, err := ExecuteWithCallbacks("extract_archive", request, callbacks); err != nil {
+		t.Fatal(err)
+	}
+	data, err = os.ReadFile(filepath.Join(destination, "input"))
+	if err != nil || string(data) != "new" {
+		t.Fatalf("replaced output %q: %v", data, err)
+	}
+	check := map[string]any{"archive": archive}
+	_, err = ExecuteWithCallbacks("check_archive", check, ArchiveCallbacks{
+		IsCancelled: func() (bool, error) { return true, nil },
+	})
+	if err == nil || !strings.Contains(err.Error(), "cancel") {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
+	marker := errors.New("callback error")
+	_, err = ExecuteWithCallbacks("check_archive", check, ArchiveCallbacks{
+		OnProgress: func(ProgressEvent, string, uint64) error { return marker },
+	})
+	if !errors.Is(err, marker) {
+		t.Fatalf("expected callback error, got %v", err)
+	}
+	_, err = ExecuteWithCallbacks("check_archive", check, ArchiveCallbacks{
+		OnProgress: func(ProgressEvent, string, uint64) error { panic("callback panic") },
+	})
+	if err == nil || !strings.Contains(err.Error(), "callback panic") {
+		t.Fatalf("expected callback panic error, got %v", err)
+	}
+}
 
 func call(t *testing.T, operation string, request any) string {
 	t.Helper()

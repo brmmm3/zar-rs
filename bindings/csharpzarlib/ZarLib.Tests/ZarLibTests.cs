@@ -61,6 +61,38 @@ public sealed partial class ZarLibTests : IDisposable
     }
 
     [Fact]
+    public void ProgressCancellationAndOverwriteCallbacks()
+    {
+        Write("input", "new");
+        ZarLibrary.CreateArchive(new { archive = "callbacks.zar", paths = new[] { "input" } });
+        Write("out/input", "old");
+        var events = 0;
+        var prompts = 0;
+        var request = new { archive = "callbacks.zar", destination = "out", existing = "ask" };
+        var callbacks = new ArchiveCallbacks
+        {
+            OnProgress = (_, _, _) => Interlocked.Increment(ref events),
+            ConfirmOverwrite = _ => { Interlocked.Increment(ref prompts); return OverwriteDecision.No; }
+        };
+        ZarLibrary.Execute("extract_archive", request, callbacks);
+        Assert.True(events > 0);
+        Assert.Equal(1, prompts);
+        Assert.Equal("old", File.ReadAllText("out/input"));
+        ZarLibrary.Execute("extract_archive", request, new ArchiveCallbacks {
+            ConfirmOverwrite = _ => OverwriteDecision.Yes
+        });
+        Assert.Equal("new", File.ReadAllText("out/input"));
+        ExpectError(
+            () => ZarLibrary.Execute("check_archive", new { archive = "callbacks.zar" },
+                new ArchiveCallbacks { IsCancelled = () => true }),
+            "cancel");
+        var error = Assert.Throws<InvalidOperationException>(
+            () => ZarLibrary.Execute("check_archive", new { archive = "callbacks.zar" },
+                new ArchiveCallbacks { OnProgress = (_, _, _) => throw new InvalidOperationException("callback failure") }));
+        Assert.Equal("callback failure", error.Message);
+    }
+
+    [Fact]
     public void ChangesEncryptionOfEncryptedCommits()
     {
         Write("first", "first");

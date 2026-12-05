@@ -14,9 +14,49 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 final class ZarLibraryTest {
+    @Test
+    void callbacksAndCancellation() throws Exception {
+        Path directory = Files.createTempDirectory("ffm-controls-");
+        try {
+            Path file = directory.resolve("first"), archive = directory.resolve("archive.zar");
+            Files.writeString(file, "first");
+            String create = "{\"archive\":" + quote(archive.toString()) + ",\"paths\":["
+                    + quote(file.toString()) + "]}";
+            AtomicInteger events = new AtomicInteger();
+            var callbacks = new ZarLibrary.ArchiveCallbacks((kind, message, value) -> events.incrementAndGet(),
+                    () -> false, null);
+            ZarLibrary.executeJson("create_archive", create, callbacks);
+            assertTrue(events.get() > 0);
+
+            Path destination = Files.createDirectory(directory.resolve("output"));
+            Files.writeString(destination.resolve("first"), "existing");
+            AtomicInteger confirmations = new AtomicInteger();
+            var overwrite = new ZarLibrary.ArchiveCallbacks(null, null, prompt -> {
+                confirmations.incrementAndGet();
+                return ZarLibrary.OverwriteDecision.NO;
+            });
+            ZarLibrary.executeJson("extract_archive", "{\"archive\":" + quote(archive.toString())
+                    + ",\"destination\":" + quote(destination.toString()) + ",\"existing\":\"ask\"}", overwrite);
+            assertEquals("existing", Files.readString(destination.resolve("first")));
+            assertEquals(1, confirmations.get());
+
+            var cancelled = new ZarLibrary.ArchiveCallbacks(null, () -> true, null);
+            assertThrows(ZarException.class, () -> ZarLibrary.executeJson("check_archive",
+                    "{\"archive\":" + quote(archive.toString()) + "}", cancelled));
+            RuntimeException failure = new RuntimeException("callback failure");
+            var failing = new ZarLibrary.ArchiveCallbacks((kind, message, value) -> { throw failure; }, null, null);
+            ZarException exception = assertThrows(ZarException.class, () -> ZarLibrary.executeJson("check_archive",
+                    "{\"archive\":" + quote(archive.toString()) + "}", failing));
+            assertEquals(failure, exception.getCause());
+        } finally {
+            deleteTree(directory);
+        }
+    }
+
     private static Path testDirectory() throws IOException {
         return Files.createTempDirectory(Path.of("").toAbsolutePath(), "ffm-test-");
     }

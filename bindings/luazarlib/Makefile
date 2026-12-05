@@ -11,7 +11,7 @@ all: build/_luazarlib.so
 
 build/_luazarlib.so: src/luazarlib.c ../czarlib/include/czarlib.h
 	@mkdir -p build
-	$(CC) $(CFLAGS) -std=c11 -Wall -Wextra -Werror -fPIC -shared \
+	$(CC) $(CFLAGS) -std=c11 -Wall -Wextra -Werror -pthread -fPIC -shared \
 		$(shell $(PKG_CONFIG) --cflags $(LUA_PKG)) -I../czarlib/include $< \
 		-L$(CZARLIB_DIR) -lczarlib $(shell $(PKG_CONFIG) --libs $(LUA_PKG)) -o $@
 

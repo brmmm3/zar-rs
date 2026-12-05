@@ -2,6 +2,7 @@ package gozarlib
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"strings"
@@ -95,6 +96,115 @@ func TestStreamingRoundTrip(t *testing.T) {
 	var dst bytes.Buffer
 	if _, err := ExtractSingleFileToWriter(bytes.NewReader(archive), "missing", &dst, nil); err == nil {
 		t.Fatal("missing member succeeded")
+	}
+}
+
+func TestBoundedStreamInspection(t *testing.T) {
+	archive := makeStreamArchive(t, nil)
+	limits := map[string]any{
+		"max_archive_bytes": 1000000, "max_commits": 20,
+		"max_total_header_size": 1000000, "max_frame_payload_size": 1000000,
+		"max_uncompressed_block_size": 1000000, "max_blocks": 100,
+		"max_logical_header_size": 1000000, "max_memory_kib": 0,
+		"max_iterations": 0, "max_parallelism": 0, "max_total_kib_iterations": 0,
+	}
+	options := map[string]any{"limits": limits}
+	reader := bytes.NewReader(archive)
+	ids, err := InspectArchiveStream(reader, "commit_ids", options)
+	if err != nil || string(ids) != `["00000001"]` {
+		t.Fatalf("commit ids: %s %v", ids, err)
+	}
+	list, err := InspectArchiveStream(reader, "list", options)
+	if err != nil || !bytes.Contains(list, []byte("nested/file.txt")) {
+		t.Fatalf("list: %s %v", list, err)
+	}
+	options["max_total_size"] = len("stream contents")
+	options["include_files"] = []string{"nested/file.txt"}
+	output, err := InspectArchiveStream(reader, "extract", options)
+	var files map[string][]int
+	if err != nil {
+		t.Fatalf("extract: %s %v", output, err)
+	}
+	if err := json.Unmarshal(output, &files); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, len(files["nested/file.txt"]))
+	for i, value := range files["nested/file.txt"] {
+		got[i] = byte(value)
+	}
+	if string(got) != "stream contents" {
+		t.Fatalf("incorrect extracted data: %q", got)
+	}
+	options["max_total_size"] = len("stream contents") - 1
+	if _, err := InspectArchiveStream(reader, "extract", options); err == nil {
+		t.Fatal("extraction exceeded limit")
+	}
+	if _, err := InspectArchiveStream(failingSeeker{bytes.NewReader(archive)}, "list", options); !errors.Is(err, errStreamTest) {
+		t.Fatalf("seek error not preserved: %v", err)
+	}
+	var advanced uint64
+	callbacks := ArchiveCallbacks{OnProgress: func(event ProgressEvent, _ string, value uint64) error {
+		if event == ProgressAdvance {
+			advanced += value
+		}
+		return nil
+	}}
+	if _, err := InspectArchiveStreamWithCallbacks(reader, "list", options, callbacks); err != nil || advanced == 0 {
+		t.Fatalf("reader progress: %d %v", advanced, err)
+	}
+	advanced = 0
+	callbacks.IsCancelled = func() (bool, error) { return advanced > 0, nil }
+	if _, err := InspectArchiveStreamWithCallbacks(reader, "list", options, callbacks); err == nil || !strings.Contains(err.Error(), "cancel") {
+		t.Fatalf("reader cancellation: %v", err)
+	}
+	if advanced == 0 {
+		t.Fatal("cancellation occurred before reading")
+	}
+	callbacks.IsCancelled = nil
+	callbacks.OnProgress = func(ProgressEvent, string, uint64) error { return errStreamTest }
+	if _, err := InspectArchiveStreamWithCallbacks(reader, "list", options, callbacks); !errors.Is(err, errStreamTest) {
+		t.Fatalf("reader progress error not preserved: %v", err)
+	}
+	callbacks.OnProgress = nil
+	callbacks.ConfirmOverwrite = func(string) (OverwriteDecision, error) { return OverwriteYes, nil }
+	if _, err := InspectArchiveStreamWithCallbacks(reader, "list", options, callbacks); err == nil || !strings.Contains(err.Error(), "overwrite") {
+		t.Fatalf("reader accepted overwrite callback: %v", err)
+	}
+	values := make([]int, len(archive))
+	for i, value := range archive {
+		values[i] = int(value)
+	}
+	byteRequest := map[string]any{"archive_bytes": values, "limits": limits}
+	advanced = 0
+	callbacks = ArchiveCallbacks{OnProgress: func(event ProgressEvent, _ string, value uint64) error {
+		if event == ProgressAdvance {
+			advanced += value
+		}
+		return nil
+	}}
+	if _, err := ExecuteWithCallbacks("list_archive_bytes", byteRequest, callbacks); err != nil || advanced == 0 {
+		t.Fatalf("byte progress: %d %v", advanced, err)
+	}
+	advanced = 0
+	callbacks.IsCancelled = func() (bool, error) { return advanced > 0, nil }
+	if _, err := ExecuteWithCallbacks("list_archive_bytes", byteRequest, callbacks); err == nil || advanced == 0 {
+		t.Fatalf("byte cancellation: %d %v", advanced, err)
+	}
+	byteRequest["paths"] = []string{"nested/file.txt"}
+	advanced = 0
+	callbacks.IsCancelled = nil
+	if _, err := ExecuteWithCallbacks("remove_archive_bytes", byteRequest, callbacks); err != nil || advanced == 0 {
+		t.Fatalf("mutation progress: %d %v", advanced, err)
+	}
+	advanced = 0
+	callbacks.IsCancelled = func() (bool, error) { return advanced > 0, nil }
+	if _, err := ExecuteWithCallbacks("remove_archive_bytes", byteRequest, callbacks); err == nil || advanced == 0 {
+		t.Fatalf("mutation cancellation: %d %v", advanced, err)
+	}
+	callbacks.IsCancelled = nil
+	callbacks.OnProgress = func(ProgressEvent, string, uint64) error { return errStreamTest }
+	if _, err := ExecuteWithCallbacks("remove_archive_bytes", byteRequest, callbacks); !errors.Is(err, errStreamTest) {
+		t.Fatalf("mutation progress error not preserved: %v", err)
 	}
 }
 

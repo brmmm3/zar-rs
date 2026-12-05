@@ -31,6 +31,10 @@ import (
 // JSON response. requestJSON must be UTF-8 encoded JSON. The operation must not
 // contain a NUL byte.
 func ExecuteJSON(operation string, requestJSON []byte) (json.RawMessage, error) {
+	return executeJSON(operation, requestJSON, nil)
+}
+
+func executeJSON(operation string, requestJSON []byte, callbacks *ArchiveCallbacks) (json.RawMessage, error) {
 	if operation == "" {
 		return nil, errors.New("operation must not be empty")
 	}
@@ -55,17 +59,21 @@ func ExecuteJSON(operation string, requestJSON []byte) (json.RawMessage, error) 
 
 	var response *C.char
 	var message *C.char
-	status := C.czarlib_execute_json(
-		cOperation,
-		cRequest,
-		&response,
-		&message,
-	)
+	var status C.int
+	var callbackError error
+	if callbacks == nil {
+		status = C.czarlib_execute_json(cOperation, cRequest, &response, &message)
+	} else {
+		status, callbackError = executeWithCallbacks(cOperation, cRequest, callbacks, &response, &message)
+	}
 	if response != nil {
 		defer C.czarlib_string_free(response)
 	}
 	if message != nil {
 		defer C.czarlib_string_free(message)
+	}
+	if callbackError != nil {
+		return nil, callbackError
 	}
 
 	switch status {

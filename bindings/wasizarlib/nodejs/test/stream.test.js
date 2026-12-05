@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { closeSync, fstatSync, openSync, readSync, writeSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -32,6 +32,61 @@ function seekableFile(fd) {
     },
   };
 }
+
+test("bounded reader inspection enforces limits and reports stream errors", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "wasizarlib-bounded-"));
+  const fd = openSync(path.join(directory, "stream.zar"), "w+");
+  try {
+    const zar = await createWasizarlib();
+    const archive = seekableFile(fd);
+    let done = false;
+    zar.createFromStreams(archive, [{ path: "file", reader: {
+      read() { if (done) return Buffer.alloc(0); done = true; return Buffer.from("hello"); },
+    } }]);
+    const limits = {
+      max_archive_bytes: 1000000, max_commits: 20, max_total_header_size: 1000000,
+      max_frame_payload_size: 1000000, max_uncompressed_block_size: 1000000,
+      max_blocks: 100, max_logical_header_size: 1000000, max_memory_kib: 0,
+      max_iterations: 0, max_parallelism: 0, max_total_kib_iterations: 0,
+    };
+    assert.equal(zar.inspectArchiveStream(archive, "list", { limits })[0].path, "file");
+    assert.deepEqual(zar.inspectArchiveStream(archive, "commit_ids", { limits }), ["00000001"]);
+    let advanced = 0n;
+    zar.inspectArchiveStream(archive, "list", { limits }, {
+      onProgress(kind, _message, value) { if (kind === "advance") advanced += value; },
+    });
+    assert.ok(advanced > 0n);
+    assert.throws(() => zar.inspectArchiveStream(archive, "list", { limits }, {
+      isCancelled: () => true,
+    }), /cancel/);
+    advanced = 0n;
+    assert.throws(() => zar.inspectArchiveStream(archive, "list", { limits }, {
+      onProgress(kind, _message, value) { if (kind === "advance") advanced += value; },
+      isCancelled: () => advanced > 0n,
+    }), /cancel/);
+    assert.ok(advanced > 0n);
+    assert.throws(() => zar.inspectArchiveStream(archive, "list", { limits }, {
+      confirmOverwrite: () => "yes",
+    }), /overwrite/);
+    const marker = new Error("progress failed");
+    assert.throws(() => zar.inspectArchiveStream(archive, "list", { limits }, {
+      onProgress() { throw marker; },
+    }), (error) => error === marker);
+    const extracted = zar.inspectArchiveStream(archive, "extract", { limits, max_total_size: 5 });
+    assert.equal(Buffer.from(extracted.file).toString(), "hello");
+    const target_bytes = [...await readFile(path.join(directory, "stream.zar"))];
+    const result = zar.inspectArchiveStream(archive, "materialize", { limits, target_bytes });
+    const entries = JSON.parse(zar.execute("list_archive_bytes", JSON.stringify({ limits, archive_bytes: result })));
+    assert.equal(entries[0].path, "file");
+    assert.throws(() => zar.inspectArchiveStream(archive, "extract", { limits, max_total_size: 4 }), /limit/);
+    assert.throws(() => zar.inspectArchiveStream({
+      seek() { throw new Error("seek failed"); }, read() { return Buffer.alloc(0); },
+    }, "list", { limits }), /seek failed/);
+  } finally {
+    closeSync(fd);
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 test("bounded streams round-trip encrypted data and propagate host errors", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "wasizarlib-stream-"));

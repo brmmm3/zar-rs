@@ -181,6 +181,32 @@ pub fn change_commit_encryption_from_bytes_with_limits(
     max_archive_bytes: u64,
     password_work: super::PasswordWorkLimits,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    change_commit_encryption_from_bytes_with_limits_and_progress(
+        bytes,
+        from_id,
+        to_id,
+        passwords,
+        change,
+        limits,
+        max_archive_bytes,
+        password_work,
+        None,
+    )
+}
+
+/// Changes encryption in a bounded archive with read progress and cancellation.
+#[allow(clippy::too_many_arguments)]
+pub fn change_commit_encryption_from_bytes_with_limits_and_progress(
+    bytes: &[u8],
+    from_id: &str,
+    to_id: &str,
+    passwords: &PasswordSet,
+    change: CommitEncryptionChange<'_>,
+    limits: super::ArchiveListingLimits,
+    max_archive_bytes: u64,
+    password_work: super::PasswordWorkLimits,
+    progress: Option<&dyn super::Progress>,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     if bytes.len() as u64 > max_archive_bytes {
         return Err("archive size limit exceeded".into());
     }
@@ -208,21 +234,23 @@ pub fn change_commit_encryption_from_bytes_with_limits(
         CommitEncryptionChange::Decrypt => Transform::Decrypt,
         _ => return Err("the new encryption password must not be empty".into()),
     };
-    let mut input = io::Cursor::new(bytes);
+    let mut cursor = io::Cursor::new(bytes);
+    let mut input = super::ProgressReader::new(&mut cursor, progress);
+    input.check_cancelled()?;
     super::validate_archive_password_work(
         &mut input,
         limits.validation,
         limits.max_commits,
         password_work,
     )?;
-    input.set_position(0);
+    input.seek(SeekFrom::Start(0))?;
     super::list_archive_reader_with_selection_and_limits(
         &mut input,
         super::CommitSelection::default(),
         passwords,
         limits,
     )?;
-    input.set_position(0);
+    input.seek(SeekFrom::Start(0))?;
     let mut offset = read_first_header_offset_from_reader(&mut input)?;
     let mut seen_offsets = HashSet::new();
     let mut indices = HashMap::new();
@@ -367,13 +395,15 @@ pub fn change_commit_encryption_from_bytes_with_limits(
         previous = Some(link);
         output.write_all(&header_offset.to_le_bytes())?;
         if selected[index] {
+            let mut validation_reader = super::ProgressReader::new(&mut output, progress);
             validate_written_commit(
-                &mut output,
+                &mut validation_reader,
                 header_offset,
                 data_size,
                 limits.validation,
                 key.as_deref(),
             )?;
+            validation_reader.check_cancelled()?;
             output.seek(SeekFrom::End(0))?;
         }
     }
@@ -384,12 +414,15 @@ pub fn change_commit_encryption_from_bytes_with_limits(
     output.write_all(&0u64.to_le_bytes())?;
     output.seek(SeekFrom::Start(position))?;
     let result = output.cursor.into_inner();
+    let mut result_cursor = io::Cursor::new(&result);
+    let mut result_reader = super::ProgressReader::new(&mut result_cursor, progress);
     super::list_archive_reader_with_selection_and_limits(
-        &mut io::Cursor::new(&result),
+        &mut result_reader,
         super::CommitSelection::default(),
         &output_passwords,
         limits,
     )?;
+    result_reader.check_cancelled()?;
     Ok(result)
 }
 
@@ -412,27 +445,55 @@ pub fn append_encrypted_archive_from_bytes_with_limits(
     max_archive_bytes: u64,
     password_work: super::PasswordWorkLimits,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    append_encrypted_archive_from_bytes_with_limits_and_progress(
+        base,
+        overlay,
+        passwords,
+        new_password,
+        algorithm,
+        limits,
+        max_archive_bytes,
+        password_work,
+        None,
+    )
+}
+
+/// Appends an encrypted bounded overlay with read progress and cancellation.
+#[allow(clippy::too_many_arguments)]
+pub fn append_encrypted_archive_from_bytes_with_limits_and_progress(
+    base: &[u8],
+    overlay: &[u8],
+    passwords: &PasswordSet,
+    new_password: &[u8],
+    algorithm: ContentAead,
+    limits: super::ArchiveListingLimits,
+    max_archive_bytes: u64,
+    password_work: super::PasswordWorkLimits,
+    progress: Option<&dyn super::Progress>,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     if base.len() as u64 > max_archive_bytes
         || overlay.len() as u64 > max_archive_bytes
         || new_password.is_empty()
     {
         return Err("invalid archive size or new password".into());
     }
-    let mut input = io::Cursor::new(base);
+    let mut cursor = io::Cursor::new(base);
+    let mut input = super::ProgressReader::new(&mut cursor, progress);
+    input.check_cancelled()?;
     super::validate_archive_password_work(
         &mut input,
         limits.validation,
         limits.max_commits,
         password_work,
     )?;
-    input.set_position(0);
+    input.seek(SeekFrom::Start(0))?;
     super::list_archive_reader_with_selection_and_limits(
         &mut input,
         super::CommitSelection::default(),
         passwords,
         limits,
     )?;
-    input.set_position(0);
+    input.seek(SeekFrom::Start(0))?;
     let mut offset = read_first_header_offset_from_reader(&mut input)?;
     let mut offsets = HashSet::new();
     let mut ids = HashSet::new();
@@ -489,14 +550,15 @@ pub fn append_encrypted_archive_from_bytes_with_limits(
         .checked_add(1)
         .ok_or("commit ID counter exhausted")?
         .to_le_bytes();
-    let mut overlay_reader = io::Cursor::new(overlay);
+    let mut overlay_cursor = io::Cursor::new(overlay);
+    let mut overlay_reader = super::ProgressReader::new(&mut overlay_cursor, progress);
     super::list_archive_reader_with_selection_and_limits(
         &mut overlay_reader,
         super::CommitSelection::default(),
         &PasswordSet::default(),
         limits,
     )?;
-    overlay_reader.set_position(0);
+    overlay_reader.seek(SeekFrom::Start(0))?;
     let header_offset = read_first_header_offset_from_reader(&mut overlay_reader)?;
     let (header, data_start, next) =
         read_commit_at_offset_from_reader(&mut overlay_reader, header_offset, limits.validation)?;
@@ -562,22 +624,27 @@ pub fn append_encrypted_archive_from_bytes_with_limits(
     output.write_all(&output_header.to_le_bytes())?;
     output.seek(SeekFrom::Start(last_link.ok_or("archive has no commits")?))?;
     output.write_all(&output_header.to_le_bytes())?;
+    let mut validation_reader = super::ProgressReader::new(&mut output, progress);
     validate_written_commit(
-        &mut output,
+        &mut validation_reader,
         output_header,
         data_size,
         limits.validation,
         key.as_deref(),
     )?;
+    validation_reader.check_cancelled()?;
     let bytes = output.cursor.into_inner();
     let mut output_passwords = passwords.clone();
     output_passwords.insert_for_commit(commit_id, new_password.to_vec());
+    let mut result_cursor = io::Cursor::new(&bytes);
+    let mut result_reader = super::ProgressReader::new(&mut result_cursor, progress);
     super::list_archive_reader_with_selection_and_limits(
-        &mut io::Cursor::new(&bytes),
+        &mut result_reader,
         super::CommitSelection::default(),
         &output_passwords,
         limits,
     )?;
+    result_reader.check_cancelled()?;
     Ok(bytes)
 }
 
@@ -591,12 +658,32 @@ pub fn append_archive_from_bytes_with_limits(
     limits: super::ArchiveListingLimits,
     max_archive_bytes: u64,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    append_archive_from_bytes_with_limits_and_progress(
+        base,
+        overlay,
+        limits,
+        max_archive_bytes,
+        None,
+    )
+}
+
+/// Appends a bounded overlay with read progress and cancellation.
+pub fn append_archive_from_bytes_with_limits_and_progress(
+    base: &[u8],
+    overlay: &[u8],
+    limits: super::ArchiveListingLimits,
+    max_archive_bytes: u64,
+    progress: Option<&dyn super::Progress>,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     if base.len() as u64 > max_archive_bytes || overlay.len() as u64 > max_archive_bytes {
         return Err("archive size limit exceeded".into());
     }
     let passwords = PasswordSet::default();
-    let mut base_reader = io::Cursor::new(base);
-    let mut overlay_reader = io::Cursor::new(overlay);
+    let mut base_cursor = io::Cursor::new(base);
+    let mut overlay_cursor = io::Cursor::new(overlay);
+    let mut base_reader = super::ProgressReader::new(&mut base_cursor, progress);
+    let mut overlay_reader = super::ProgressReader::new(&mut overlay_cursor, progress);
+    base_reader.check_cancelled()?;
     for reader in [&mut base_reader, &mut overlay_reader] {
         super::list_archive_reader_with_selection_and_limits(
             reader,
@@ -604,7 +691,7 @@ pub fn append_archive_from_bytes_with_limits(
             &passwords,
             limits,
         )?;
-        reader.set_position(0);
+        reader.seek(SeekFrom::Start(0))?;
     }
     let commits = collect_commits_from_reader(
         &mut base_reader,
@@ -731,12 +818,14 @@ pub fn append_archive_from_bytes_with_limits(
     ))?;
     output.write_all(&header_offset.to_le_bytes())?;
     output.set_position(0);
+    let mut result_reader = super::ProgressReader::new(&mut output, progress);
     super::list_archive_reader_with_selection_and_limits(
-        &mut output,
+        &mut result_reader,
         super::CommitSelection::default(),
         &passwords,
         limits,
     )?;
+    result_reader.check_cancelled()?;
     Ok(output.into_inner())
 }
 
@@ -777,6 +866,27 @@ pub fn remove_archive_commits_from_bytes_with_passwords_and_limits(
     max_archive_bytes: u64,
     password_work: super::PasswordWorkLimits,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    remove_archive_commits_from_bytes_with_passwords_limits_and_progress(
+        bytes,
+        commit_ids,
+        passwords,
+        limits,
+        max_archive_bytes,
+        password_work,
+        None,
+    )
+}
+
+/// Removes bounded archive commits with read progress and cancellation.
+pub fn remove_archive_commits_from_bytes_with_passwords_limits_and_progress(
+    bytes: &[u8],
+    commit_ids: &[String],
+    passwords: &PasswordSet,
+    limits: super::ArchiveListingLimits,
+    max_archive_bytes: u64,
+    password_work: super::PasswordWorkLimits,
+    progress: Option<&dyn super::Progress>,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     if bytes.len() as u64 > max_archive_bytes {
         return Err("archive size limit exceeded".into());
     }
@@ -789,21 +899,23 @@ pub fn remove_archive_commits_from_bytes_with_passwords_and_limits(
             return Err(format!("duplicate commit ID: {id}").into());
         }
     }
-    let mut input = io::Cursor::new(bytes);
+    let mut cursor = io::Cursor::new(bytes);
+    let mut input = super::ProgressReader::new(&mut cursor, progress);
+    input.check_cancelled()?;
     super::validate_archive_password_work(
         &mut input,
         limits.validation,
         limits.max_commits,
         password_work,
     )?;
-    input.set_position(0);
+    input.seek(SeekFrom::Start(0))?;
     super::list_archive_reader_with_selection_and_limits(
         &mut input,
         super::CommitSelection::default(),
         passwords,
         limits,
     )?;
-    input.set_position(0);
+    input.seek(SeekFrom::Start(0))?;
     let commits = collect_commits_from_reader(
         &mut input,
         bytes.len() as u64,
@@ -890,12 +1002,14 @@ pub fn remove_archive_commits_from_bytes_with_passwords_and_limits(
         return Err("archive size limit exceeded".into());
     }
     output.set_position(0);
+    let mut result_reader = super::ProgressReader::new(&mut output, progress);
     super::list_archive_reader_with_selection_and_limits(
-        &mut output,
+        &mut result_reader,
         super::CommitSelection::default(),
         passwords,
         limits,
     )?;
+    result_reader.check_cancelled()?;
     Ok(output.into_inner())
 }
 
@@ -939,6 +1053,30 @@ pub fn update_commit_details_from_bytes_with_passwords_and_limits(
     max_archive_bytes: u64,
     password_work: super::PasswordWorkLimits,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    update_commit_details_from_bytes_with_passwords_limits_and_progress(
+        bytes,
+        commit_id,
+        update,
+        passwords,
+        limits,
+        max_archive_bytes,
+        password_work,
+        None,
+    )
+}
+
+/// Updates bounded commit details with read progress and cancellation.
+#[allow(clippy::too_many_arguments)]
+pub fn update_commit_details_from_bytes_with_passwords_limits_and_progress(
+    bytes: &[u8],
+    commit_id: &str,
+    update: super::CommitDetailsUpdate<'_>,
+    passwords: &PasswordSet,
+    limits: super::ArchiveListingLimits,
+    max_archive_bytes: u64,
+    password_work: super::PasswordWorkLimits,
+    progress: Option<&dyn super::Progress>,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     if bytes.len() as u64 > max_archive_bytes {
         return Err("archive size limit exceeded".into());
     }
@@ -949,21 +1087,23 @@ pub fn update_commit_details_from_bytes_with_passwords_and_limits(
     }
     super::commit_details::apply_update(&mut HashMap::new(), update)?;
     let requested = parse_commit_id(commit_id)?;
-    let mut input = io::Cursor::new(bytes);
+    let mut cursor = io::Cursor::new(bytes);
+    let mut input = super::ProgressReader::new(&mut cursor, progress);
+    input.check_cancelled()?;
     super::validate_archive_password_work(
         &mut input,
         limits.validation,
         limits.max_commits,
         password_work,
     )?;
-    input.set_position(0);
+    input.seek(SeekFrom::Start(0))?;
     super::list_archive_reader_with_selection_and_limits(
         &mut input,
         super::CommitSelection::default(),
         passwords,
         limits,
     )?;
-    input.set_position(0);
+    input.seek(SeekFrom::Start(0))?;
     let commits = collect_commits_from_reader(
         &mut input,
         bytes.len() as u64,
@@ -1124,12 +1264,14 @@ pub fn update_commit_details_from_bytes_with_passwords_and_limits(
         previous_next = Some(next_position);
     }
     output.set_position(0);
+    let mut result_reader = super::ProgressReader::new(&mut output, progress);
     super::list_archive_reader_with_selection_and_limits(
-        &mut output,
+        &mut result_reader,
         super::CommitSelection::default(),
         passwords,
         limits,
     )?;
+    result_reader.check_cancelled()?;
     Ok(output.into_inner())
 }
 

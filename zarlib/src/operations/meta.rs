@@ -148,17 +148,45 @@ pub fn update_custom_metadata_from_bytes_with_passwords_and_limits(
     max_archive_bytes: u64,
     password_work: super::PasswordWorkLimits,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    update_custom_metadata_from_bytes_with_passwords_limits_and_progress(
+        bytes,
+        set,
+        remove,
+        passwords,
+        encryption,
+        limits,
+        max_archive_bytes,
+        password_work,
+        None,
+    )
+}
+
+/// Builds a bounded metadata update with read progress and cooperative cancellation.
+#[allow(clippy::too_many_arguments)]
+pub fn update_custom_metadata_from_bytes_with_passwords_limits_and_progress(
+    bytes: &[u8],
+    set: &[(String, MetadataType)],
+    remove: &[String],
+    passwords: &PasswordSet,
+    encryption: Option<(&[u8], crate::ContentAead, crate::EncryptionScope)>,
+    limits: super::ArchiveListingLimits,
+    max_archive_bytes: u64,
+    password_work: super::PasswordWorkLimits,
+    progress: Option<&dyn super::Progress>,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     if bytes.len() as u64 > max_archive_bytes {
         return Err("archive size limit exceeded".into());
     }
-    let mut reader = std::io::Cursor::new(bytes);
+    let mut cursor = std::io::Cursor::new(bytes);
+    let mut reader = super::ProgressReader::new(&mut cursor, progress);
+    reader.check_cancelled()?;
     super::validate_archive_password_work(
         &mut reader,
         limits.validation,
         limits.max_commits,
         password_work,
     )?;
-    reader.set_position(0);
+    reader.seek(std::io::SeekFrom::Start(0))?;
     let current = super::read_selected_custom_metadata_from_reader_with_limits(
         &mut reader,
         super::CommitSelection::default(),
@@ -167,13 +195,14 @@ pub fn update_custom_metadata_from_bytes_with_passwords_and_limits(
     )?;
     let metadata = build_custom_metadata_update(set, remove, &current)?;
     let logical = LogicalHeader::new(Vec::new()).with_metadata(metadata);
-    super::remove::append_header_to_bytes_with_passwords_and_limits(
+    super::remove::append_header_to_bytes_with_progress(
         bytes,
         logical,
         passwords,
         encryption,
         limits,
         max_archive_bytes,
+        progress,
     )
 }
 

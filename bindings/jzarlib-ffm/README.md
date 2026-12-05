@@ -1,5 +1,13 @@
 # jzarlib-ffm
 
+`inspectArchiveStream` supports bounded `list`, `metadata`, `extract`,
+`commit_ids`, `resolve_name`, and `materialize` on
+a seekable channel using the C reader API's JSON options and limits. The source
+must remain unchanged, and the channel position is not preserved.
+The `ArchiveCallbacks` overload reports actual bytes read, including repeated
+reads, and supports cooperative cancellation at I/O boundaries. Overwrite
+callbacks are rejected.
+
 Overlay methods `createOverlayArchive`, `saveOverlayArchive`, `combineArchives`,
 `addOverlay`, `removeOverlayEntries`, `listArchiveWithOverlay`,
 `readCustomMetadataWithOverlay`, and `updateOverlayCustomMetadata` take JSON
@@ -199,6 +207,15 @@ Success returns the JSON response string; request and archive failures throw
 `ZarException`. In-memory extraction returns a JSON object whose values are
 byte arrays. Password values in request JSON are plaintext secrets; obtain
 them securely and do not log those request strings.
+
+The `executeJson(operation, request, callbacks)` overload accepts
+`ZarLibrary.ArchiveCallbacks` for progress, cooperative cancellation, and
+interactive overwrite decisions. Individual callbacks may be null. Callbacks
+can run concurrently on native worker threads and must be thread-safe;
+exceptions are reported as the cause of `ZarException`. Cancellation and
+callback errors do not roll back changes already made. Progress values use
+the operation's units (usually bytes, paths for removal); `long` carries the
+unsigned 64-bit native value. Summary event messages contain JSON.
 
 Use `readCustomMetadata` to read the effective metadata map and
 `updateCustomMetadata` to set and/or remove keys:

@@ -1,9 +1,28 @@
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 
 namespace Zar;
+
+public enum ProgressEvent : uint
+{
+    Message, Advance, Total, StartPhase, ResetPhase, InputSummary, ExtractionSummary, Warning
+}
+
+public enum OverwriteDecision
+{
+    Yes, No, Always, Never
+}
+
+/// <summary>Callbacks may run concurrently on native worker threads.</summary>
+public sealed class ArchiveCallbacks
+{
+    public Action<ProgressEvent, string, ulong>? OnProgress { get; init; }
+    public Func<bool>? IsCancelled { get; init; }
+    public Func<string, OverwriteDecision>? ConfirmOverwrite { get; init; }
+}
 
 /// <summary>
 /// C# wrapper for the ZAR archive library. Generic operations use the
@@ -21,6 +40,27 @@ public static partial class ZarLibrary
 
     [DllImport(NativeName, CallingConvention = CallingConvention.Cdecl)]
     private static extern int czarlib_execute_json(byte[] operation, byte[] requestJson, out IntPtr responseJson, out IntPtr errorMessage);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int NativeProgressEvent(IntPtr context, uint kind, IntPtr message, ulong value);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int NativeIsCancelled(IntPtr context);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int NativeConfirmOverwrite(IntPtr context, IntPtr prompt);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeProgressCallbacks
+    {
+        public IntPtr Context;
+        public IntPtr Event;
+        public IntPtr IsCancelled;
+        public IntPtr ConfirmOverwrite;
+    }
+
+    [DllImport(NativeName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int czarlib_execute_json_with_callbacks(
+        byte[] operation, byte[] requestJson, in NativeProgressCallbacks callbacks,
+        out IntPtr responseJson, out IntPtr errorMessage);
 
     [DllImport(NativeName, CallingConvention = CallingConvention.Cdecl)]
     private static extern void czarlib_string_free(IntPtr value);
@@ -140,6 +180,75 @@ public static partial class ZarLibrary
         }
         return responseText ?? throw new ZarException(2, "czarlib returned no response");
     }
+
+    /// <summary>Executes a progress-enabled operation with synchronous callbacks.</summary>
+    public static string ExecuteJson(string operation, string requestJson, ArchiveCallbacks callbacks)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(requestJson);
+        ArgumentNullException.ThrowIfNull(callbacks);
+        if (operation.Length == 0) throw new ZarException(0, "operation must not be empty");
+        var gate = new object();
+        ExceptionDispatchInfo? failure = null;
+        void Record(Exception error)
+        {
+            lock (gate) failure ??= ExceptionDispatchInfo.Capture(error);
+        }
+        bool Failed()
+        {
+            lock (gate) return failure is not null;
+        }
+        NativeProgressEvent? progress = callbacks.OnProgress is null ? null : (_, kind, message, value) =>
+        {
+            if (Failed()) return 1;
+            try
+            {
+                callbacks.OnProgress((ProgressEvent)kind, Marshal.PtrToStringUTF8(message)
+                    ?? throw new InvalidOperationException("Native progress message is null."), value);
+                return 0;
+            }
+            catch (Exception error) { Record(error); return 1; }
+        };
+        NativeIsCancelled? cancelled = callbacks.IsCancelled is null ? null : _ =>
+        {
+            if (Failed()) return -1;
+            try { return callbacks.IsCancelled() ? 1 : 0; }
+            catch (Exception error) { Record(error); return -1; }
+        };
+        NativeConfirmOverwrite? confirm = callbacks.ConfirmOverwrite is null ? null : (_, prompt) =>
+        {
+            if (Failed()) return -1;
+            try
+            {
+                var decision = callbacks.ConfirmOverwrite(Marshal.PtrToStringUTF8(prompt)
+                    ?? throw new InvalidOperationException("Native overwrite prompt is null."));
+                return decision is >= OverwriteDecision.Yes and <= OverwriteDecision.Never
+                    ? (int)decision
+                    : throw new InvalidOperationException("Invalid overwrite decision.");
+            }
+            catch (Exception error) { Record(error); return -1; }
+        };
+        var native = new NativeProgressCallbacks
+        {
+            Event = progress is null ? IntPtr.Zero : Marshal.GetFunctionPointerForDelegate(progress),
+            IsCancelled = cancelled is null ? IntPtr.Zero : Marshal.GetFunctionPointerForDelegate(cancelled),
+            ConfirmOverwrite = confirm is null ? IntPtr.Zero : Marshal.GetFunctionPointerForDelegate(confirm),
+        };
+        var status = czarlib_execute_json_with_callbacks(
+            Utf8Z(operation), Utf8Z(requestJson), in native, out var response, out var error);
+        GC.KeepAlive(progress);
+        GC.KeepAlive(cancelled);
+        GC.KeepAlive(confirm);
+        var responseText = TakeString(response);
+        var errorText = TakeString(error);
+        failure?.Throw();
+        if (status != 0) throw new ZarException(status, errorText ?? $"czarlib failed with status {status}");
+        return responseText ?? throw new ZarException(2, "czarlib returned no response");
+    }
+
+    /// <summary>Executes a progress-enabled operation with a JSON string or serializable request.</summary>
+    public static string Execute(string operation, object request, ArchiveCallbacks callbacks) =>
+        ExecuteJson(operation, request as string ?? JsonSerializer.Serialize(request, JsonOptions), callbacks);
 
     /// <summary>Executes one operation. The request is a JSON string or an object serialized to JSON.</summary>
     public static string Execute(string operation, object request) =>

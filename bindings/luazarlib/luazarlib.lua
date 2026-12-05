@@ -60,15 +60,26 @@ function M.object(values)
     return result
 end
 
-function M.execute_json(operation, request)
-    return native.execute_json(operation, request)
+function M.execute_json(operation, request, callbacks)
+    return native.execute_json(operation, request, callbacks)
 end
 
-function M.execute(operation, request)
+function M.execute(operation, request, callbacks)
     local encoded, err = encode_object(request, "request")
     if not encoded then return nil, err end
     local response
-    response, err = native.execute_json(operation, encoded)
+    response, err = native.execute_json(operation, encoded, callbacks)
+    if not response then return nil, err end
+    local value, _, decode_error = json.decode(response, 1, json.null)
+    if decode_error then return nil, "invalid response JSON: " .. decode_error end
+    return value
+end
+
+function M.inspect_archive_stream(archive, operation, options, callbacks)
+    local encoded, err = encode_object(options, "options")
+    if not encoded then return nil, err end
+    local response
+    response, err = native.execute_reader_json(archive, operation, encoded, callbacks)
     if not response then return nil, err end
     local value, _, decode_error = json.decode(response, 1, json.null)
     if decode_error then return nil, "invalid response JSON: " .. decode_error end
@@ -80,13 +91,17 @@ local operations = {
     "create_overlay_archive", "save_overlay_archive", "combine_archives", "add_overlay",
     "remove_overlay_entries", "list_archive_with_overlay",
     "read_custom_metadata_with_overlay", "update_overlay_custom_metadata",
-    "update_custom_metadata", "update_commit_details", "join_archive", "undo_archive",
+    "update_custom_metadata", "update_commit_details", "join_archive", "join_archive_bytes", "undo_archive",
     "encrypt_archive_commits", "change_encryption_for_commits", "decrypt_archive_commits", "check_archive",
     "info_archive", "cross_commit_references", "list_archive", "diff_archive", "grep_archive",
-    "extract_archive", "extract_archive_to_memory",
+    "extract_archive", "extract_archive_to_memory", "extract_archive_bytes", "list_archive_bytes",
+    "read_custom_metadata_bytes", "remove_archive_bytes", "rename_archive_bytes",
+    "update_custom_metadata_bytes", "remove_archive_commits_bytes", "update_commit_details_bytes",
+    "change_archive_encryption_bytes", "append_archive_bytes", "list_commit_ids_bytes",
+    "resolve_commit_name_bytes", "apply_selected_view_bytes",
 }
 for _, operation in ipairs(operations) do
-    M[operation] = function(request) return M.execute(operation, request) end
+    M[operation] = function(request, callbacks) return M.execute(operation, request, callbacks) end
 end
 
 function M.remove_archive_commits(archive, commits, options)

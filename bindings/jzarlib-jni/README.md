@@ -1,5 +1,13 @@
 # jzarlib-jni
 
+`inspectArchiveStream` supports bounded `list`, `metadata`, `extract`,
+`commit_ids`, `resolve_name`, and `materialize` on
+a seekable channel using the C reader API's JSON options and limits. The source
+must remain unchanged, and the channel position is not preserved.
+The `ArchiveCallbacks` overload reports actual bytes read, including repeated
+reads, and supports cooperative cancellation at I/O boundaries. Overwrite
+callbacks are rejected.
+
 Overlay methods `createOverlayArchive`, `saveOverlayArchive`, `combineArchives`,
 `addOverlay`, `removeOverlayEntries`, `listArchiveWithOverlay`,
 `readCustomMetadataWithOverlay`, and `updateOverlayCustomMetadata` take JSON
@@ -36,6 +44,15 @@ reference inventory, and `infoArchive` reports per-commit reference counts.
 [C diff schema](../czarlib/README.md).
 `ZarLibrary.updateCommitDetails(requestJson)` edits commit details using the
 [C request schema](../czarlib/README.md).
+
+The `executeJson(operation, request, callbacks)` overload accepts
+`ZarLibrary.ArchiveCallbacks` for progress, cooperative cancellation, and
+interactive overwrite decisions. Individual callbacks may be null. Callbacks
+can run concurrently on native worker threads and must be thread-safe;
+exceptions are reported as the cause of `ZarException`. Cancellation and
+callback errors do not roll back changes already made. Progress values use
+the operation's units (usually bytes, paths for removal); `long` carries the
+unsigned 64-bit native value. Summary event messages contain JSON.
 
 The JNI wrapper provides `readCustomMetadata` and `updateCustomMetadata` for
 archive-level custom key/value metadata. Reading returns the effective values

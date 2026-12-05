@@ -1,3 +1,4 @@
+import io
 import sys
 import sysconfig
 from concurrent.futures import ThreadPoolExecutor
@@ -6,6 +7,447 @@ from pathlib import Path
 import pytest
 
 import pyzarlib
+
+
+def test_bounded_commit_rewrites(tmp_path: Path) -> None:
+    first, second, archive = tmp_path / "first", tmp_path / "second", tmp_path / "archive.zar"
+    third, overlay = tmp_path / "third", tmp_path / "overlay.zar"
+    first.write_bytes(b"first")
+    second.write_bytes(b"second")
+    third.write_bytes(b"third")
+    pyzarlib.create_archive(archive, [first])
+    pyzarlib.add_archive(archive, [second])
+    pyzarlib.create_archive(overlay, [third])
+    original = archive.read_bytes()
+    limits = {
+        "max_archive_bytes": 1_000_000, "max_commits": 20,
+        "max_total_header_size": 1_000_000, "max_frame_payload_size": 1_000_000,
+        "max_uncompressed_block_size": 1_000_000, "max_blocks": 100,
+        "max_logical_header_size": 1_000_000, "max_memory_kib": 0,
+        "max_iterations": 0, "max_parallelism": 0, "max_total_kib_iterations": 0,
+    }
+    assert {item["path"] for item in pyzarlib.list_archive_bytes(original, limits=limits)} == {
+        "first", "second"
+    }
+    assert [item["path"] for item in pyzarlib.list_archive_bytes(
+        original, limits=limits, to="00000001"
+    )] == ["first"]
+    assert pyzarlib.read_custom_metadata_bytes(original, limits=limits) == {}
+    source_stream = io.BytesIO(original)
+    assert {item["path"] for item in pyzarlib.inspect_archive_stream(
+        source_stream, "list", limits=limits
+    )} == {"first", "second"}
+    assert pyzarlib.inspect_archive_stream(source_stream, "metadata", limits=limits) == {}
+    assert pyzarlib.list_commit_ids_bytes(original, limits=limits) == ["00000001", "00000002"]
+    assert pyzarlib.inspect_archive_stream(source_stream, "commit_ids", limits=limits) == [
+        "00000001", "00000002"
+    ]
+    with pytest.raises(RuntimeError, match="limit"):
+        pyzarlib.list_commit_ids_bytes(original, limits={**limits, "max_commits": 1})
+    assert pyzarlib.inspect_archive_stream(
+        source_stream, "extract", limits=limits, max_total_size=5, include_files=["first"]
+    ) == {"first": b"first"}
+    with pytest.raises(RuntimeError, match="limit"):
+        pyzarlib.inspect_archive_stream(source_stream, "extract", limits=limits, max_total_size=10)
+    with pytest.raises(ValueError, match="max_total_size"):
+        pyzarlib.inspect_archive_stream(source_stream, "extract", limits=limits)
+
+    class BrokenSeek(io.BytesIO):
+        def seek(self, offset, whence=0):
+            raise OSError("seek deliberately failed")
+
+    with pytest.raises(OSError, match="seek deliberately failed"):
+        pyzarlib.inspect_archive_stream(BrokenSeek(original), "list", limits=limits)
+    events = []
+    assert pyzarlib.inspect_archive_stream(
+        source_stream, "list", limits=limits,
+        on_progress=lambda kind, message, value: events.append((kind, value))
+    )
+    assert sum(value for kind, value in events if kind == "advance") > 0
+    with pytest.raises(RuntimeError, match="cancel"):
+        pyzarlib.inspect_archive_stream(
+            source_stream, "list", limits=limits, is_cancelled=lambda: True
+        )
+    events.clear()
+    with pytest.raises(RuntimeError, match="cancel"):
+        pyzarlib.inspect_archive_stream(
+            source_stream, "list", limits=limits,
+            on_progress=lambda kind, message, value: events.append((kind, value)),
+            is_cancelled=lambda: any(kind == "advance" and value > 0 for kind, value in events),
+        )
+    assert any(kind == "advance" and value > 0 for kind, value in events)
+    marker = ValueError("progress failed")
+    def fail_progress(*args):
+        raise marker
+    with pytest.raises(ValueError) as failure:
+        pyzarlib.inspect_archive_stream(
+            source_stream, "list", limits=limits, on_progress=fail_progress
+        )
+    assert failure.value is marker
+    appended = pyzarlib.append_archive_bytes(original, overlay.read_bytes(), limits=limits)
+    assert {item["path"] for item in pyzarlib.list_archive_bytes(appended, limits=limits)} == {
+        "first", "second", "third"
+    }
+    with pytest.raises(ValueError, match="new_password"):
+        pyzarlib.append_archive_bytes(original, overlay.read_bytes(), limits=limits, password=b"old")
+    removed = pyzarlib.remove_archive_bytes(original, ["first"], limits=limits)
+    assert [item["path"] for item in pyzarlib.list_archive_bytes(removed, limits=limits)] == ["second"]
+    with pytest.raises(RuntimeError, match="limit"):
+        pyzarlib.remove_archive_bytes(
+            original, ["first"], limits={**limits, "max_archive_bytes": len(original)}
+        )
+    renamed_entries = pyzarlib.rename_archive_bytes(original, [("first", "moved")], limits=limits)
+    assert {item["path"] for item in pyzarlib.list_archive_bytes(
+        renamed_entries, limits=limits
+    )} == {"moved", "second"}
+    updated = pyzarlib.update_custom_metadata_bytes(
+        original, limits=limits, set={"project": "test"}
+    )
+    assert pyzarlib.read_custom_metadata_bytes(updated, limits=limits) == {"project": "test"}
+    trimmed = pyzarlib.remove_archive_commits_bytes(original, ["00000002"], limits=limits)
+    assert [entry["path"] for entry in pyzarlib.list_archive_bytes(trimmed, limits=limits)] == ["first"]
+    renamed = pyzarlib.update_commit_details_bytes(
+        original, "00000002", limits=limits, name="release"
+    )
+    assert [entry["path"] for entry in pyzarlib.list_archive_bytes(
+        renamed, limits=limits, commit_names=["release"]
+    )] == ["second"]
+    assert pyzarlib.resolve_commit_name_bytes(renamed, "release", limits=limits) == "00000002"
+    assert pyzarlib.inspect_archive_stream(
+        io.BytesIO(renamed), "resolve_name", name="release", limits=limits
+    ) == "00000002"
+    with pytest.raises(RuntimeError, match="not found"):
+        pyzarlib.resolve_commit_name_bytes(renamed, "missing", limits=limits)
+    duplicate = pyzarlib.update_commit_details_bytes(
+        renamed, "00000001", limits=limits, name="release"
+    )
+    with pytest.raises(RuntimeError, match="ambiguous"):
+        pyzarlib.resolve_commit_name_bytes(duplicate, "release", limits=limits)
+    with pytest.raises(ValueError, match="name"):
+        pyzarlib.inspect_archive_stream(io.BytesIO(renamed), "resolve_name", limits=limits)
+    target = tmp_path / "target.zar"
+    pyzarlib.create_archive(target, [first])
+    target_bytes = target.read_bytes()
+    options = dict(limits=limits, include_files=["first"])
+    materialized = pyzarlib.apply_selected_view_bytes(updated, target_bytes, **options)
+    assert pyzarlib.read_custom_metadata_bytes(materialized, limits=limits) == {"project": "test"}
+    assert pyzarlib.extract_archive_bytes(materialized, limits=limits, max_total_size=5) == {
+        "first": b"first"
+    }
+    byte_operations = [
+        lambda **cb: pyzarlib.list_archive_bytes(original, limits=limits, **cb),
+        lambda **cb: pyzarlib.read_custom_metadata_bytes(original, limits=limits, **cb),
+        lambda **cb: pyzarlib.extract_archive_bytes(original, limits=limits, max_total_size=11, **cb),
+        lambda **cb: pyzarlib.list_commit_ids_bytes(original, limits=limits, **cb),
+        lambda **cb: pyzarlib.resolve_commit_name_bytes(renamed, "release", limits=limits, **cb),
+        lambda **cb: pyzarlib.apply_selected_view_bytes(updated, target_bytes, **options, **cb),
+        lambda **cb: pyzarlib.join_archive_bytes(original, "00000001", "00000002", limits=limits, **cb),
+        lambda **cb: pyzarlib.remove_archive_bytes(original, ["first"], limits=limits, **cb),
+        lambda **cb: pyzarlib.rename_archive_bytes(original, [("first", "moved")], limits=limits, **cb),
+        lambda **cb: pyzarlib.update_custom_metadata_bytes(original, limits=limits, set={"project": "test"}, **cb),
+        lambda **cb: pyzarlib.remove_archive_commits_bytes(original, ["00000002"], limits=limits, **cb),
+        lambda **cb: pyzarlib.update_commit_details_bytes(original, "00000002", limits=limits, name="release", **cb),
+        lambda **cb: pyzarlib.change_archive_encryption_bytes(original, "00000001", "00000002", "decrypt", limits=limits, **cb),
+        lambda **cb: pyzarlib.append_archive_bytes(original, overlay.read_bytes(), limits=limits, **cb),
+    ]
+    for operation in byte_operations:
+        advances = []
+        operation(on_progress=lambda kind, _, value: advances.append(value) if kind == "advance" else None)
+        assert sum(advances) > 0
+        advances.clear()
+        with pytest.raises(RuntimeError, match="cancel"):
+            operation(
+                on_progress=lambda kind, _, value: advances.append(value) if kind == "advance" else None,
+                is_cancelled=lambda: bool(advances),
+            )
+        assert sum(advances) > 0
+        failure = ValueError("byte callback failed")
+        def fail_byte_progress(*args):
+            raise failure
+        with pytest.raises(ValueError) as raised:
+            operation(on_progress=fail_byte_progress)
+        assert raised.value is failure
+    without_metadata = pyzarlib.inspect_archive_stream(
+        io.BytesIO(updated), "materialize", target_bytes=target_bytes,
+        include_metadata=False, **options
+    )
+    assert pyzarlib.read_custom_metadata_bytes(without_metadata, limits=limits) == {}
+    with pytest.raises(RuntimeError, match="selected files"):
+        pyzarlib.apply_selected_view_bytes(updated, target_bytes, limits=limits)
+    with pytest.raises(RuntimeError, match="target archive size limit"):
+        pyzarlib.apply_selected_view_bytes(
+            updated, bytes(limits["max_archive_bytes"] + 1), **options
+        )
+    with pytest.raises(ValueError, match="target_bytes"):
+        pyzarlib.inspect_archive_stream(io.BytesIO(updated), "materialize", limits=limits)
+    with pytest.raises(ValueError, match="cannot set and remove"):
+        pyzarlib.update_commit_details_bytes(
+            original, "00000002", limits=limits, name="release", remove_name=True
+        )
+    with pytest.raises(ValueError, match="mode"):
+        pyzarlib.change_archive_encryption_bytes(
+            original, "00000001", "00000002", "invalid", limits=limits
+        )
+    with pytest.raises(ValueError, match="new_password"):
+        pyzarlib.change_archive_encryption_bytes(
+            original, "00000001", "00000002", "encrypt", limits=limits
+        )
+    assert archive.read_bytes() == original
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlink creation may require privileges")
+def test_bounded_materialization_preserves_selected_symlinks(tmp_path: Path) -> None:
+    source, link = tmp_path / "file", tmp_path / "link"
+    archive, target = tmp_path / "source.zar", tmp_path / "target.zar"
+    source.write_bytes(b"content")
+    link.symlink_to("file")
+    pyzarlib.create_archive(archive, [source, link])
+    pyzarlib.create_archive(target, [source])
+    limits = {
+        "max_archive_bytes": 1_000_000, "max_commits": 20,
+        "max_total_header_size": 1_000_000, "max_frame_payload_size": 1_000_000,
+        "max_uncompressed_block_size": 1_000_000, "max_blocks": 100,
+        "max_logical_header_size": 1_000_000, "max_memory_kib": 0,
+        "max_iterations": 0, "max_parallelism": 0, "max_total_kib_iterations": 0,
+    }
+    original, target_bytes = archive.read_bytes(), target.read_bytes()
+    result = pyzarlib.apply_selected_view_bytes(original, target_bytes, limits=limits)
+    entries = {entry["path"]: entry for entry in pyzarlib.list_archive_bytes(result, limits=limits)}
+    assert entries["link"]["type"] == "symlink"
+    assert entries["link"]["target"] == "file"
+    result = pyzarlib.apply_selected_view_bytes(
+        original, target_bytes, limits=limits, include_special_entries=False
+    )
+    assert [entry["path"] for entry in pyzarlib.list_archive_bytes(result, limits=limits)] == ["file"]
+
+
+def test_bounded_encryption_roundtrip(tmp_path: Path) -> None:
+    source, archive = tmp_path / "input", tmp_path / "archive.zar"
+    source.write_bytes(b"content")
+    pyzarlib.create_archive(archive, [source])
+    original = archive.read_bytes()
+    limits = {
+        "max_archive_bytes": 1_000_000, "max_commits": 20,
+        "max_total_header_size": 1_000_000, "max_frame_payload_size": 1_000_000,
+        "max_uncompressed_block_size": 1_000_000, "max_blocks": 100,
+        "max_logical_header_size": 1_000_000, "max_memory_kib": 1_000_000,
+        "max_iterations": 20, "max_parallelism": 20, "max_total_kib_iterations": 10_000_000,
+    }
+    advances = []
+    encrypted = pyzarlib.change_archive_encryption_bytes(
+        original, "00000001", "00000001", "encrypt", limits=limits, new_password=b"secret",
+        on_progress=lambda kind, _, value: advances.append(value) if kind == "advance" else None,
+    )
+    assert sum(advances) > 0
+    assert pyzarlib.list_commit_ids_bytes(
+        encrypted, limits={**limits, "max_memory_kib": 0}
+    ) == ["00000001"]
+    assert pyzarlib.inspect_archive_stream(
+        io.BytesIO(encrypted), "commit_ids", limits={**limits, "max_memory_kib": 0}
+    ) == ["00000001"]
+    assert [entry["path"] for entry in pyzarlib.list_archive_bytes(
+        encrypted, limits=limits, password=b"secret"
+    )] == ["input"]
+    assert pyzarlib.inspect_archive_stream(
+        io.BytesIO(encrypted), "extract", limits=limits, password=b"secret", max_total_size=7
+    ) == {"input": b"content"}
+    with pytest.raises(RuntimeError, match="limit"):
+        pyzarlib.inspect_archive_stream(
+            io.BytesIO(encrypted), "list",
+            limits={**limits, "max_memory_kib": 0}, password=b"secret"
+        )
+    decrypted = pyzarlib.change_archive_encryption_bytes(
+        encrypted, "00000001", "00000001", "decrypt", limits=limits, password=b"secret"
+    )
+    assert pyzarlib.extract_archive_bytes(decrypted, limits=limits, max_total_size=7) == {
+        "input": b"content"
+    }
+    assert archive.read_bytes() == original
+
+
+def test_join_archive_bytes_is_bounded_and_preserves_encryption(tmp_path: Path) -> None:
+    first, second, archive = tmp_path / "first", tmp_path / "second", tmp_path / "archive.zar"
+    first.write_bytes(b"first")
+    second.write_bytes(b"second")
+    pyzarlib.create_archive(archive, [first], password=b"old")
+    pyzarlib.add_archive(archive, [second], password=b"old")
+    original = archive.read_bytes()
+    limits = {
+        "max_archive_bytes": 10_000_000, "max_commits": 20,
+        "max_total_header_size": 1_000_000, "max_frame_payload_size": 1_000_000,
+        "max_uncompressed_block_size": 1_000_000, "max_blocks": 100,
+        "max_logical_header_size": 1_000_000, "max_memory_kib": 1_000_000,
+        "max_iterations": 20, "max_parallelism": 20, "max_total_kib_iterations": 10_000_000,
+    }
+    advances = []
+    removed = pyzarlib.remove_archive_bytes(
+        original, ["first"], limits=limits, password=b"old", new_password=b"new",
+        on_progress=lambda kind, _, value: advances.append(value) if kind == "advance" else None,
+    )
+    assert sum(advances) > 0
+    history = {"00000003": b"new"}
+    assert [item["path"] for item in pyzarlib.list_archive_bytes(
+        removed, limits=limits, password=b"old", passwords=history
+    )] == ["second"]
+    overlay_path = tmp_path / "overlay.zar"
+    pyzarlib.create_archive(overlay_path, [first])
+    advances.clear()
+    appended = pyzarlib.append_archive_bytes(
+        original, overlay_path.read_bytes(), limits=limits, password=b"old", new_password=b"new",
+        on_progress=lambda kind, _, value: advances.append(value) if kind == "advance" else None,
+    )
+    assert sum(advances) > 0
+    assert len(pyzarlib.list_commit_ids_bytes(appended, limits=limits)) == 3
+    advances = []
+    joined = pyzarlib.join_archive_bytes(
+        original, "00000001", "00000002", limits=limits, password=b"old", new_password=b"new",
+        on_progress=lambda kind, _, value: advances.append(value) if kind == "advance" else None,
+    )
+    assert sum(advances) > 0
+    assert isinstance(joined, bytes)
+    output = tmp_path / "joined.zar"
+    output.write_bytes(joined)
+    assert pyzarlib.extract_archive_to_memory(output, password=b"new") == {
+        "first": b"first", "second": b"second"
+    }
+    assert pyzarlib.extract_archive_bytes(
+        original, limits=limits, max_total_size=11, password=b"old"
+    ) == {"first": b"first", "second": b"second"}
+    assert pyzarlib.extract_archive_bytes(
+        original, limits=limits, max_total_size=5, password=b"old", include_files=["first"]
+    ) == {"first": b"first"}
+    with pytest.raises(RuntimeError, match="limit"):
+        pyzarlib.extract_archive_bytes(
+            original, limits=limits, max_total_size=10, password=b"old"
+        )
+    with pytest.raises(RuntimeError, match="limit"):
+        pyzarlib.extract_archive_bytes(
+            original, limits={**limits, "max_memory_kib": 0}, max_total_size=11, password=b"old"
+        )
+    with pytest.raises(RuntimeError, match="limit"):
+        pyzarlib.join_archive_bytes(
+            original, "00000001", "00000002", limits={**limits, "max_archive_bytes": 1}
+        )
+    with pytest.raises(RuntimeError, match="limit"):
+        pyzarlib.join_archive_bytes(
+            original, "00000001", "00000002",
+            limits={**limits, "max_memory_kib": 0}, password=b"old", new_password=b"new",
+        )
+    with pytest.raises(ValueError, match="max_blocks"):
+        pyzarlib.join_archive_bytes(original, "00000001", "00000002",
+                                    limits={k: v for k, v in limits.items() if k != "max_blocks"})
+    assert archive.read_bytes() == original
+
+
+def test_progress_cancellation_and_callback_errors(tmp_path: Path) -> None:
+    source, archive = tmp_path / "input", tmp_path / "archive.zar"
+    source.write_bytes(b"content")
+    events = []
+    pyzarlib.create_archive(archive, [source], on_progress=lambda *event: events.append(event))
+    assert any(event[0] in ("advance", "start_phase", "total") for event in events)
+    with pytest.raises(RuntimeError, match="cancel"):
+        pyzarlib.check_archive(archive, is_cancelled=lambda: True)
+    with pytest.raises(TypeError, match="must return a bool"):
+        pyzarlib.check_archive(archive, is_cancelled=lambda: 1)
+    before = archive.read_bytes()
+    with pytest.raises(RuntimeError, match="cancel"):
+        pyzarlib.add_archive(archive, [source], is_cancelled=lambda: True)
+    assert archive.read_bytes() == before
+
+    def fail(*args):
+        raise ValueError("callback failed intentionally")
+
+    with pytest.raises(ValueError, match="callback failed intentionally"):
+        pyzarlib.check_archive(archive, on_progress=fail)
+    with pytest.raises(TypeError, match="callable"):
+        pyzarlib.check_archive(archive, on_progress=42)
+
+
+def test_interactive_overwrite_callback(tmp_path: Path) -> None:
+    source, archive = tmp_path / "input", tmp_path / "archive.zar"
+    destination = tmp_path / "out"
+    destination.mkdir()
+    source.write_bytes(b"new")
+    (destination / "input").write_bytes(b"old")
+    pyzarlib.create_archive(archive, [source])
+    prompts = []
+
+    def decide(prompt):
+        prompts.append(prompt)
+        return "no"
+
+    pyzarlib.extract_archive(archive, destination, existing="ask", confirm_overwrite=decide)
+    assert prompts and (destination / "input").read_bytes() == b"old"
+    pyzarlib.extract_archive(
+        archive, destination, existing="ask", confirm_overwrite=lambda _: "yes",
+        from_commit="00000001",
+    )
+    assert (destination / "input").read_bytes() == b"new"
+    with pytest.raises(ValueError, match="yes, no, always, or never"):
+        pyzarlib.extract_archive(
+            archive, destination, existing="ask", confirm_overwrite=lambda _: "invalid"
+        )
+
+
+def test_cancel_remove_and_join_before_commit(tmp_path: Path) -> None:
+    first, second = tmp_path / "first", tmp_path / "second"
+    archive = tmp_path / "archive.zar"
+    first.write_bytes(b"first")
+    second.write_bytes(b"second")
+    pyzarlib.create_archive(archive, [first])
+    pyzarlib.add_archive(archive, [second])
+    before = archive.read_bytes()
+
+    for operation in ("remove", "join"):
+        cancelled = False
+
+        def progress(kind, _message, _value):
+            nonlocal cancelled
+            if kind == "advance":
+                cancelled = True
+
+        with pytest.raises(RuntimeError, match="cancel"):
+            if operation == "remove":
+                pyzarlib.remove_archive(
+                    archive, ["first"], on_progress=progress, is_cancelled=lambda: cancelled
+                )
+            else:
+                pyzarlib.join_archive(
+                    archive, "00000001", "00000002",
+                    on_progress=progress, is_cancelled=lambda: cancelled,
+                )
+        assert archive.read_bytes() == before
+
+
+def test_extract_frame_validation_options(tmp_path: Path) -> None:
+    first, second = tmp_path / "first", tmp_path / "second"
+    archive = tmp_path / "archive.zar"
+    first.write_bytes(b"a" * 70_000)
+    second.write_bytes(b"b" * 70_000)
+    pyzarlib.create_archive(archive, [first, second], block_size=64 * 1024)
+    data = bytearray(archive.read_bytes())
+    # The first block frame follows the container header and initial offset.
+    block_offset = 12 + 8
+    block_index = int.from_bytes(data[block_offset + 8:block_offset + 12], "little")
+    entries = pyzarlib.list_archive(archive)
+    selected_path = next(
+        entry["path"] for entry in entries if block_index not in entry["block_indices"]
+    )
+    data[block_offset + 6:block_offset + 8] = b"\x01\x00"
+    archive.write_bytes(data)
+    for selected_commits in (False, True):
+        destination = tmp_path / str(selected_commits)
+        options = {
+            "from_commit": "00000001" if selected_commits else None,
+            "include_files": [selected_path],
+        }
+        with pytest.raises(RuntimeError):
+            pyzarlib.extract_archive(archive, destination, **options)
+        pyzarlib.extract_archive(
+            archive, destination, **options,
+            skip_unselected_frame_validation=True, validate_on_read=False,
+        )
+        assert (destination / selected_path).read_bytes() == (tmp_path / selected_path).read_bytes()
 
 
 def test_detailed_inspection(tmp_path: Path) -> None:
