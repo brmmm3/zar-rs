@@ -10,10 +10,25 @@ until a version is released.
 ### Added
 
 - Added remote control support in zarg and zarmount via AT-SPI (accesskit).
+- Added the `CoreZAR` Swift package (`Package.swift`, sources in `bindings/swift/`) with
+  typed Swift bindings over the `czarlib` C ABI, built from source for macOS,
+  Linux (glibc and musl/Static Linux SDK), Windows, Android, WASI, iOS, tvOS,
+  watchOS, visionOS, and Mac Catalyst.
+- Added the manual `CoreZAR` workflow that builds and tests the Swift package
+  on every supported platform and architecture.
+- Added a DocC catalog for `CoreZAR` (`bindings/swift/Sources/CoreZAR/CoreZAR.docc`)
+  with a landing page that groups the API by task. Every public Swift type and
+  method now has reference documentation with examples and failure behavior.
+  Build it in Xcode with **Product > Build Documentation**.
 
 ### Changed
 
 - Updated dependencies.
+
+### Fixed
+
+- zarlib now compiles for Android: named pipes are created with `mknodat`,
+  because the libc crate has no `mkfifoat` binding for Android.
 
 ## 0.19.0 - 2026-12-02
 
