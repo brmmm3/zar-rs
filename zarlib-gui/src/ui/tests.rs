@@ -5583,7 +5583,7 @@ fn new_archive_preserves_commit_details_with_encrypted_header() {
 
     let locked = operations::info_archive(&app.read_archive, false).unwrap();
     assert!(locked[0].header_encrypted);
-    assert_eq!(locked[0].name, None);
+    assert_eq!(locked[0].name.as_deref(), Some("encrypted"));
     assert_eq!(locked[0].description, None);
     let passwords = PasswordSet::new(Some(b"secret".to_vec()));
     let unlocked =
@@ -6556,8 +6556,8 @@ fn opening_encrypted_archive_accepts_per_commit_passwords_and_cancel() {
     assert!(!dialog.rows[0].encrypted);
     assert!(dialog.rows[1].encrypted && dialog.rows[2].encrypted);
     assert_eq!(dialog.rows[0].name, None);
-    assert_eq!(dialog.rows[1].name, None);
-    assert_eq!(dialog.rows[2].name, None);
+    assert_eq!(dialog.rows[1].name.as_deref(), Some("first"));
+    assert_eq!(dialog.rows[2].name.as_deref(), Some("second"));
     dialog.answers.send(None).unwrap();
     wait_for_worker(&mut app);
     assert_eq!(app.archive, "previous.zar");
