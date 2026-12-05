@@ -12,7 +12,13 @@ import re
 import sys
 from urllib.request import Request, urlopen
 
-from update_version import ROOT, VERSION_PATTERN, json_text, replace_field
+from update_version import (
+    ROOT,
+    VERSION_PATTERN,
+    json_text,
+    replace_field,
+    winget_manifest_paths,
+)
 
 ASSETS = {
     "x86_64": "zar-rs-windows-x86_64.zip",
@@ -148,6 +154,36 @@ def plan_updates(
             if count != 1:
                 raise ValueError(f"{installer}: expected one checksum for {name}, found {count}")
         updated[installer] = text
+
+    winget_paths = winget_manifest_paths(root)
+    if winget_paths[0].parent.name != version:
+        raise ValueError(f"{winget_paths[0].parent}: winget version does not match {version}")
+    installer = winget_paths[1]
+    original = installer.read_bytes().decode("utf-8")
+    if re.findall(r"^PackageVersion: (.+?)\r?$", original, re.MULTILINE) != [version]:
+        raise ValueError(f"{installer}: package version does not match {version}")
+    blocks = re.split(r"(?=^- Architecture: )", original, flags=re.MULTILINE)
+    architectures = {"x64": "x86_64", "arm64": "aarch64"}
+    seen: set[str] = set()
+    for index in range(1, len(blocks)):
+        block = blocks[index]
+        match = re.match(r"- Architecture: ([^\r\n]+)\r?\n", block)
+        if match is None or match[1] not in architectures or match[1] in seen:
+            raise ValueError(f"{installer}: unexpected or duplicate winget architecture")
+        architecture = match[1]
+        seen.add(architecture)
+        asset = architectures[architecture]
+        urls = re.findall(r"^  InstallerUrl: (.+?)\r?$", block, re.MULTILINE)
+        if urls != [f"{RELEASE}/download/{version}/{ASSETS[asset]}"]:
+            raise ValueError(f"{installer}: unexpected release URL for {architecture}")
+        blocks[index] = replace_field(
+            block,
+            r"(^  InstallerSha256: )[0-9a-fA-F]{64}(\r?$)",
+            checksums[asset],
+        )
+    if seen != set(architectures):
+        raise ValueError(f"{installer}: missing winget architectures")
+    updated[installer] = "".join(blocks)
 
     arch = root / "packaging/linux/arch/PKGBUILD"
     original = arch.read_bytes().decode("utf-8")

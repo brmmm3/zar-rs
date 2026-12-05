@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import re
 import shutil
 import tempfile
 import tomllib
@@ -33,6 +34,7 @@ class VersionUpdateTests(unittest.TestCase):
 
     def test_updates_packages_without_changing_dependencies_or_hashes(self):
         before = self.snapshot()
+        old_winget_directory = update_version.winget_manifest_paths(self.root)[0].parent
         self.assertEqual(self.run_update("3.2.1")[0], 0)
         manifests = update_version.manifest_paths(self.root)
         workspace = tomllib.loads((self.root / "Cargo.toml").read_text())
@@ -106,7 +108,7 @@ class VersionUpdateTests(unittest.TestCase):
             self.assertIn(f"choco push {name}.3.2.1.nupkg", deploy_script)
 
         winget_directory = self.root / update_version.WINGET_PACKAGE / "3.2.1"
-        self.assertFalse((self.root / update_version.WINGET_PACKAGE / "0.17.0").exists())
+        self.assertFalse(old_winget_directory.exists())
         version_manifest = (winget_directory / "Brmmm3.ZarRs.yaml").read_text()
         installer_manifest = (
             winget_directory / "Brmmm3.ZarRs.installer.yaml"
@@ -117,13 +119,10 @@ class VersionUpdateTests(unittest.TestCase):
         for manifest in (version_manifest, installer_manifest, locale_manifest):
             self.assertIn("PackageVersion: 3.2.1", manifest)
         self.assertEqual(installer_manifest.count("/download/3.2.1/"), 2)
-        self.assertIn(
-            "044c811d287c8236e214eec3b0f7e310374a3af30cd4bcd846417333a10eedb9",
-            installer_manifest,
-        )
-        self.assertIn(
-            "9c47bb18bdcdb05762690ebe7a36dbdac73b24028cae50da88eaee23db764ec6",
-            installer_manifest,
+        old_installer = before[old_winget_directory / "Brmmm3.ZarRs.installer.yaml"].decode()
+        self.assertEqual(
+            re.findall(r"InstallerSha256: (\w+)", installer_manifest),
+            re.findall(r"InstallerSha256: (\w+)", old_installer),
         )
         self.assertIn("/releases/tag/3.2.1", locale_manifest)
         self.assertIn("/blob/3.2.1/LICENSE-MIT", locale_manifest)
@@ -147,6 +146,7 @@ class VersionUpdateTests(unittest.TestCase):
         original_packaging = packaging_readme.read_text(encoding="utf-8")
         targets = {
             self.root / "README.md",
+            self.root / "bindings/wasizarlib/README.md",
             packaging_readme,
             self.root / "deploy-nuget.sh",
             arch,
@@ -159,6 +159,8 @@ class VersionUpdateTests(unittest.TestCase):
         self.assertIn("/DAppVersion=3.2.1", root_readme)
         self.assertIn("ci-v3.yml -f tag=3.2.1", root_readme)
         self.assertIn("packaging-v3.yml -f tag=3.2.1", root_readme)
+        wasi_readme = (self.root / "bindings/wasizarlib/README.md").read_text(encoding="utf-8")
+        self.assertIn("npm install ./zar-rs-wasizarlib-node-3.2.1.tgz", wasi_readme)
 
         updated_packaging = packaging_readme.read_text(encoding="utf-8")
         for script in ("update_version.py", "update_checksums.py"):
@@ -166,9 +168,8 @@ class VersionUpdateTests(unittest.TestCase):
             self.assertIn(f"scripts/{script} 3.2.1\n", updated_packaging)
         self.assertIn("/DAppVersion=3.2.1", updated_packaging)
         self.assertIn("choco install zar-rs --version 3.2.1", updated_packaging)
+        self.assertIn("winget\\Brmmm3.ZarRs\\3.2.1", updated_packaging)
         for line in original_packaging.splitlines():
-            if "winget\\Brmmm3.Zcopy\\" in line or "ZIPs do not contain" in line:
-                self.assertIn(line, updated_packaging)
             if "development commit." in line:
                 self.assertIn(line, updated_packaging)
 
@@ -205,6 +206,7 @@ class VersionUpdateTests(unittest.TestCase):
             self.root / "packaging/windows/chocolatey/zar-rs/deploy-choco.ps1",
             self.root / "packaging/windows/chocolatey/zar-rs-v3/deploy-choco.ps1",
             self.root / "README.md",
+            self.root / "bindings/wasizarlib/README.md",
             self.root / "packaging/README.md",
             self.root / "deploy-nuget.sh",
             self.root / "packaging/linux/arch/PKGBUILD",

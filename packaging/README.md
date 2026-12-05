@@ -62,18 +62,19 @@ package versions, and current release examples in the READMEs.
 It preserves file line endings, third-party dependency versions, and changelog
 history, and updates the current `Brmmm3.ZarRs` winget manifests and version
 directory. It does not create Git tags or publish.
-Scoop and Chocolatey checksums are deliberately left unchanged. After the release
-assets are published, update them before publishing or installing the packages:
+Scoop, Chocolatey and winget checksums are deliberately left unchanged. After the
+release assets are published, update them before publishing or installing the packages:
 
 ```sh
 python3 scripts/update_checksums.py 0.19.0 --dry-run
 python3 scripts/update_checksums.py 0.19.0
 ```
 
-The checksum updater fetches SHA-256 digests from GitHub and defaults to the Scoop
-manifest version when no version is provided. It also resolves that release tag
-to its commit and refreshes the Arch PKGBUILD source archive checksum. Both
-scripts prepare and validate all manifest edits before writing files.
+The checksum updater fetches SHA-256 digests from GitHub for Scoop, Chocolatey
+and winget, and defaults to the Scoop manifest version when no version is
+provided. It also resolves that release tag to its commit and refreshes the
+Arch PKGBUILD source archive checksum. Both scripts prepare and validate all
+manifest edits before writing files.
 
 ## Windows (Inno Setup)
 
@@ -99,20 +100,16 @@ Versioned winget manifests are in `packaging/windows/winget`. Install one
 locally with, for example:
 
 ```powershell
-winget install --manifest packaging\windows\winget\Brmmm3.Zcopy\0.11.0
+winget install --manifest packaging\windows\winget\Brmmm3.ZarRs\0.19.0
 ```
 
 Validate all manifest sets with `./packaging/windows/winget/validate.ps1`.
 
-The `zarc` and `zarg` manifests install portable executables from the release
-ZIPs; the portable `zarg` does not register Explorer actions or create a Start
-menu shortcut. The 0.11.0 ZIPs do not contain `zcopy`, so its manifest uses
-the machine-wide Inno installer, requires administrator approval, and installs
-all three programs with `zarc` and `zcopy` on the system PATH. Uninstalling
-that package removes the whole installed suite. Installing the portable
-packages as well can result in duplicate executables on PATH. These manifests
-are local files and are not available through the winget community source until
-submitted and accepted. Update the version, URLs, and hashes for each release.
+The manifest installs the portable `zarc`, `zarg`, `zcopy`, and `zarmcp`
+executables from the release ZIPs. Portable `zarg` does not register Explorer
+actions or create a Start menu shortcut. The manifest is a local file and is not
+available through the winget community source until submitted and accepted.
+Update the version, URLs, and hashes for each release.
 
 ### Chocolatey
 
