@@ -487,6 +487,7 @@ def test_detailed_inspection_locked_header(tmp_path: Path) -> None:
     pyzarlib.create_archive(archive, [source], password=b"\xffsecret")
     info = pyzarlib.info_archive(archive, include_blocks=True)[0]
     assert info["header_changes"] is None
+    assert info["details"] is None
     assert info["created_unix_millis"] is None
     assert info["cross_commit_references"] is None
     assert info["blocks"][0]["file_count"] is None
@@ -494,6 +495,27 @@ def test_detailed_inspection_locked_header(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError):
         pyzarlib.list_archive(archive, details=True)
     assert pyzarlib.list_archive(archive, details=True, password=b"\xffsecret")[0]["details"]["compressed_size"] is not None
+
+
+def test_info_entry_metadata_counts(tmp_path: Path) -> None:
+    archive = tmp_path / "metadata.zar"
+    with archive.open("w+b") as output:
+        pyzarlib.create_archive_from_streams(
+            output, [("file", io.BytesIO(b"content"))], directories=["empty"],
+            entry_metadata=[
+                {"path": "file", "platform": "unix", "owner": 42, "permissions": 0o644,
+                 "modified_unix_millis": 1, "created_unix_millis": 2, "accessed_unix_millis": 3},
+                {"path": "empty", "platform": "unix", "group": 43, "permissions": 0o700,
+                 "modified_unix_millis": 4},
+            ],
+        )
+    expected = {
+        "owner": 1, "group": 1, "permissions": 2, "modification_times": 2,
+        "creation_times": 1, "access_times": 1,
+    }
+    assert pyzarlib.info_archive(archive)[0]["details"] is None
+    assert pyzarlib.info_archive(archive, verbose=True)[0]["details"]["entry_metadata"] == expected
+    assert pyzarlib.info_archive(archive, include_blocks=True)[0]["details"]["entry_metadata"] == expected
 
 
 def test_encrypted_remove_and_join_with_binary_passwords(tmp_path: Path) -> None:
@@ -704,6 +726,47 @@ def test_timestamp_keyword_options(tmp_path: Path) -> None:
         assert not created_archive.exists()
     else:
         pyzarlib.add_archive(created_archive, [second], save_creation_time=True)
+
+
+def test_save_user_for_create_add_and_overlay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("USER", "pyzarlib-test-user")
+    first, second, third = (tmp_path / name for name in ("first", "second", "third"))
+    for path in (first, second, third):
+        path.write_text(path.name, encoding="utf-8")
+    archive = tmp_path / "archive.zar"
+    default_archive = tmp_path / "default.zar"
+    pyzarlib.create_archive(default_archive, [first])
+    assert pyzarlib.info_archive(default_archive)[0]["user"] is None
+    pyzarlib.create_archive(archive, [first], save_user=True)
+    pyzarlib.add_archive(archive, [second])
+    pyzarlib.add_archive(archive, [third], save_user=True)
+    assert [commit["user"] for commit in pyzarlib.info_archive(archive)] == [
+        "pyzarlib-test-user", None, "pyzarlib-test-user"
+    ]
+    overlay = tmp_path / "overlay.zar"
+    pyzarlib.create_overlay_archive(archive, overlay)
+    pyzarlib.add_overlay(archive, overlay, [first], save_user=True)
+    assert pyzarlib.info_archive(overlay)[-1]["user"] == "pyzarlib-test-user"
+
+
+def test_extract_strip_top_level(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    archive = create_sample_archive(tmp_path, monkeypatch)
+    destination = tmp_path / "stripped"
+    plan = pyzarlib.extract_archive(archive, destination, dry_run=True, strip_top_level=True)
+    assert plan["dry_run"] is True
+    assert not destination.exists()
+    pyzarlib.extract_archive(archive, destination, strip_top_level=True)
+    assert (destination / "alpha.txt").read_bytes() == b"alpha contents"
+    assert (destination / "nested" / "beta.bin").read_bytes() == bytes(range(128))
+    assert not (destination / "input").exists()
+    selected = tmp_path / "selected"
+    pyzarlib.extract_archive(
+        archive, selected, strip_top_level=True, from_commit="00000001",
+        include_files=["input/nested/beta.bin"],
+    )
+    assert (selected / "nested" / "beta.bin").read_bytes() == bytes(range(128))
 
 
 def create_sample_archive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:

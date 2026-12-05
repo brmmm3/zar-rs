@@ -728,16 +728,18 @@ Timestamp options are opt-in. Creation- or access-time recording fails if the
 filesystem does not provide it for a stored entry. Access times depend on
 filesystem policies and may change during reads. Imported archives use
 staging-time filesystem timestamps, and extraction does not restore them.
+`save_user=True` records the current user in the commit; it is disabled by
+default for both creation and addition, including overlay additions.
 
 - `create_archive(archive, paths, *, strict=False, overwrite=False,`
-  `save_metadata=False, save_modification_time=False, save_creation_time=False, save_access_time=False,`
+  `save_metadata=False, save_modification_time=False, save_creation_time=False, save_access_time=False, save_user=False,`
   `include_special_files=False,`
   `verbose=False, block_size=8388608, compression_level=3, password=None,`
   `include_files=None, exclude_files=None, include_folders=None,`
   `exclude_folders=None)`
   creates an archive and returns its resolved block size and warnings.
 - `add_archive(archive, paths, *, strict=False, save_metadata=False,`
-  `save_modification_time=False, save_creation_time=False, save_access_time=False,`
+  `save_modification_time=False, save_creation_time=False, save_access_time=False, save_user=False,`
   `include_special_files=False, verbose=False,`
   `block_size=8388608, compression_level=3, include_files=None,`
   `exclude_files=None, include_folders=None, exclude_folders=None)`
@@ -766,7 +768,10 @@ staging-time filesystem timestamps, and extraction does not restore them.
   archive and returns commit/block/recovery counts.
 - `info_archive(archive, *, verbose=False, password=None, passwords=None,
   include_blocks=False)` returns commit size, compression,
-  and optional detailed statistics.
+  and optional detailed statistics. With `verbose=True` or `include_blocks=True`,
+  `details["entry_metadata"]` contains counts for `owner`, `group`,
+  `permissions`, `modification_times`, `creation_times`, and `access_times`.
+  Details are `None` when not requested or when the header is locked.
 - `list_archive(archive, *, from_commit=None, to=None, commit_names=None,
   password=None, passwords=None, details=False)` returns the
   effective TOC as dictionaries.
@@ -775,10 +780,11 @@ staging-time filesystem timestamps, and extraction does not restore them.
   grouped matching and context lines; see [Searching archive files](#searching-archive-files).
 - `extract_archive(archive, destination, *, dry_run=False, from_commit=None, to=None, commit_names=None,
   password=None, collision="rename", existing="error", restore_metadata=False,
-  restore_symlinks=False, restore_devices=False, include_files=None,
+  restore_symlinks=False, restore_devices=False, strip_top_level=False, include_files=None,
   exclude_files=None, include_folders=None, exclude_folders=None)` extracts
   selected entries and returns the resulting plan as dictionaries. Set
-  `dry_run=True` to plan without writing files.
+  `dry_run=True` to plan without writing files. `strip_top_level=True` removes
+  the first path component from nested entries; top-level files retain their names.
 - `read_custom_metadata(archive)` returns the effective archive-level custom
   metadata as a dictionary.
 - `update_custom_metadata(archive, *, set=None, remove=None)` sets and/or
