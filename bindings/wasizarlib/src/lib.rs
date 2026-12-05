@@ -632,20 +632,52 @@ mod component {
             options: exports::zar::wasizarlib::operations::CreateOptions,
             entries_json: String,
         ) -> Result<(), String> {
+            use exports::zar::wasizarlib::operations::{CreateOptionsBytes, EncryptionBytes};
+            Self::create_from_streams_bytes(
+                archive,
+                inputs,
+                CreateOptionsBytes {
+                    block_size: options.block_size,
+                    compression_level: options.compression_level,
+                    encryption: options.encryption.map(|value| EncryptionBytes {
+                        password: value.password.into_bytes(),
+                        algorithm: value.algorithm,
+                        scope: value.scope,
+                    }),
+                },
+                entries_json,
+            )
+        }
+
+        fn create_from_streams_bytes(
+            archive: u32,
+            inputs: Vec<exports::zar::wasizarlib::operations::StreamInput>,
+            options: exports::zar::wasizarlib::operations::CreateOptionsBytes,
+            entries_json: String,
+        ) -> Result<(), String> {
             use exports::zar::wasizarlib::operations::{Aead, EncryptionScope as Scope};
-            let (entries, metadata) = czarlib::parse_stream_entries_json(&entries_json)?;
-            let encryption = options.encryption.as_ref().map(|value| StreamEncryption {
-                password: value.password.as_bytes(),
-                algorithm: match value.algorithm {
-                    Aead::Aes256Gcm => ContentAead::Aes256Gcm,
-                    Aead::Chacha20Poly1305 => ContentAead::ChaCha20Poly1305,
-                },
-                scope: match value.scope {
-                    Scope::Data => EncryptionScope::Data,
-                    Scope::Header => EncryptionScope::Header,
-                    Scope::HeaderAndData => EncryptionScope::HeaderAndData,
-                },
+            let encryption_parts = options.encryption.map(|value| {
+                (
+                    Zeroizing::new(value.password),
+                    match value.algorithm {
+                        Aead::Aes256Gcm => ContentAead::Aes256Gcm,
+                        Aead::Chacha20Poly1305 => ContentAead::ChaCha20Poly1305,
+                    },
+                    match value.scope {
+                        Scope::Data => EncryptionScope::Data,
+                        Scope::Header => EncryptionScope::Header,
+                        Scope::HeaderAndData => EncryptionScope::HeaderAndData,
+                    },
+                )
             });
+            let (entries, metadata) = czarlib::parse_stream_entries_json(&entries_json)?;
+            let encryption = encryption_parts
+                .as_ref()
+                .map(|(password, algorithm, scope)| StreamEncryption {
+                    password: password.as_slice(),
+                    algorithm: *algorithm,
+                    scope: *scope,
+                });
             let mut readers: Vec<_> = inputs
                 .iter()
                 .map(|input| HostStream(input.handle))
@@ -680,10 +712,39 @@ mod component {
             passwords: Vec<exports::zar::wasizarlib::operations::CommitPassword>,
             to: Option<String>,
         ) -> Result<u64, String> {
-            let mut set = PasswordSet::new(password.map(String::into_bytes));
-            for entry in passwords {
-                let id = parse_commit_id(&entry.commit).map_err(|error| error.to_string())?;
-                set.insert_for_commit(id, entry.password.into_bytes());
+            use exports::zar::wasizarlib::operations::CommitPasswordBytes;
+            Self::extract_to_stream_bytes(
+                archive,
+                path,
+                output,
+                password.map(String::into_bytes),
+                passwords
+                    .into_iter()
+                    .map(|entry| CommitPasswordBytes {
+                        commit: entry.commit,
+                        password: entry.password.into_bytes(),
+                    })
+                    .collect(),
+                to,
+            )
+        }
+
+        fn extract_to_stream_bytes(
+            archive: u32,
+            path: String,
+            output: u32,
+            password: Option<Vec<u8>>,
+            passwords: Vec<exports::zar::wasizarlib::operations::CommitPasswordBytes>,
+            to: Option<String>,
+        ) -> Result<u64, String> {
+            let passwords: Vec<_> = passwords
+                .into_iter()
+                .map(|entry| (entry.commit, Zeroizing::new(entry.password)))
+                .collect();
+            let mut set = PasswordSet::new(password);
+            for (commit, password) in passwords {
+                let id = parse_commit_id(&commit).map_err(|error| error.to_string())?;
+                set.insert_for_commit(id, password.to_vec());
             }
             extract_single_file_to_writer(
                 &mut HostStream(archive),

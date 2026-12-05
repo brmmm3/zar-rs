@@ -66,6 +66,23 @@ final class ZarLibraryTest {
     }
 
     @Test
+    void jsonBinaryPasswords() throws Exception {
+        Path directory = Files.createTempDirectory("ffm-password-");
+        try {
+            Path file = directory.resolve("first"), archive = directory.resolve("archive.zar");
+            Files.writeString(file, "first");
+            String location = "\"archive\":" + quote(archive.toString());
+            ZarLibrary.createArchive("{" + location + ",\"paths\":[" + quote(file.toString())
+                    + "],\"password\":[255,0,128]}");
+            assertTrue(ZarLibrary.listArchive("{" + location
+                    + ",\"passwords\":{\"00000001\":[255,0,128]}}").contains("\"path\":\"first\""));
+            assertThrows(ZarException.class, () -> ZarLibrary.listArchive("{" + location + ",\"password\":[-1]}"));
+        } finally {
+            deleteTree(directory);
+        }
+    }
+
+    @Test
     void changeEncryptionForCommits() throws Exception {
         Path directory = Files.createTempDirectory("ffm-encryption-");
         try {

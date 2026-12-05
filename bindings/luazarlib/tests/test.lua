@@ -27,6 +27,14 @@ local function run()
     local name = input:match("([^/\\]+)$")
     local second_name = second:match("([^/\\]+)$")
 
+    local binary_archive = temporary(".zar")
+    local binary_password = zar.array { 255, 0, 128 }
+    assert(zar.create_archive { archive = binary_archive, paths = { input }, password = binary_password })
+    local binary_contents = assert(zar.extract_archive_to_memory {
+        archive = binary_archive, passwords = { ["00000001"] = binary_password },
+    })
+    assert(string.char(table.unpack(binary_contents[name])) == "hello\0Lua")
+
     local result = assert(zar.create_archive {
         archive = archive, paths = { input }, block_size = 65536,
     })

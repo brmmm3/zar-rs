@@ -377,6 +377,26 @@ public static partial class ZarLibrary
         return result.RootElement.GetProperty("replay_validated").GetBoolean();
     }
 
+    /// <summary>Converts password bytes to the JSON number-array representation.</summary>
+    public static int[] PasswordBytes(ReadOnlySpan<byte> password)
+    {
+        var result = new int[password.Length];
+        for (var i = 0; i < password.Length; i++)
+            result[i] = password[i];
+        return result;
+    }
+
+    /// <summary>Removes commits using arbitrary password bytes.</summary>
+    public static bool RemoveArchiveCommitsBytes(
+        string archive, IReadOnlyList<string> commits, string? output = null,
+        byte[]? password = null, IReadOnlyDictionary<string, byte[]>? passwords = null)
+    {
+        var entries = passwords?.ToDictionary(entry => entry.Key, entry => PasswordBytes(entry.Value));
+        using var result = JsonDocument.Parse(Execute("remove_archive_commits",
+            new { archive, commits, output, password = password == null ? null : PasswordBytes(password), passwords = entries }));
+        return result.RootElement.GetProperty("replay_validated").GetBoolean();
+    }
+
     public static string EncryptArchiveCommits(object request) => Execute("encrypt_archive_commits", request);
     public static string ChangeEncryptionForCommits(object request) => Execute("change_encryption_for_commits", request);
     public static string DecryptArchiveCommits(object request) => Execute("decrypt_archive_commits", request);

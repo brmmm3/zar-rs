@@ -120,6 +120,37 @@ test("stream creation includes special entries and metadata", async () => {
   }
 });
 
+test("stream creation and extraction accept binary passwords", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "wasizarlib-stream-password-"));
+  const fd = openSync(path.join(directory, "stream.zar"), "w+");
+  try {
+    const zar = await createWasizarlib();
+    const archive = seekableFile(fd);
+    const password = Buffer.from([255, 0, 128]);
+    let done = false;
+    zar.createFromStreams(archive, [{ path: "file", reader: {
+      read() { if (done) return Buffer.alloc(0); done = true; return Buffer.from("hello"); },
+    } }], { password });
+    const output = [];
+    assert.equal(zar.extractToStream(archive, "file", {
+      write(bytes) { output.push(Buffer.from(bytes)); return bytes.length; },
+    }, { passwords: { "00000001": password } }), 5n);
+    assert.equal(Buffer.concat(output).toString(), "hello");
+    const limits = {
+      max_archive_bytes: 1000000, max_commits: 20, max_total_header_size: 1000000,
+      max_frame_payload_size: 1000000, max_uncompressed_block_size: 1000000,
+      max_blocks: 100, max_logical_header_size: 1000000, max_memory_kib: 1000000,
+      max_iterations: 100, max_parallelism: 100, max_total_kib_iterations: 10000000,
+    };
+    assert.equal(zar.inspectArchiveStream(archive, "list", { limits, password })[0].path, "file");
+    assert.throws(() => zar.extractToStream(archive, "file", { write: () => 0 },
+      { password: Buffer.from([255, 0]) }));
+  } finally {
+    closeSync(fd);
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("bounded streams round-trip encrypted data and propagate host errors", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "wasizarlib-stream-"));
   const fd = openSync(path.join(directory, "stream.zar"), "w+");

@@ -23,6 +23,13 @@ or later. The adapter uses Jco-generated JavaScript and the
 `createFromStreams` accepts `directories`, `entries`, and `entry_metadata`
 options using the [C streaming schema](../../czarlib/README.md#streaming).
 Numeric metadata must be a JavaScript safe integer.
+Streaming passwords and per-commit passwords accept UTF-8 strings or
+`Uint8Array` (including `Buffer`). Request-object helpers and
+`inspectArchiveStream` also accept these byte values. For raw `execute` and
+`executeWithCallbacks` JSON, use integer arrays, e.g.
+`password: Array.from(passwordBytes)`, since JSON does not encode `Uint8Array`
+as an array automatically. See the
+[C JSON password contract](../../czarlib/README.md#c-abi-and-error-handling).
 
 The instance provides `createOverlayArchive`, `saveOverlayArchive`,
 `combineArchives`, `addOverlay`, `removeOverlayEntries`,

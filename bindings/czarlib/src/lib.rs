@@ -9,6 +9,7 @@ use zarlib::operations::{
     EncodingOptions, ExistingPolicy, ExtractionOptions, FilterSet, Progress,
 };
 use zarlib::{ArchivePath, ContentAead, EncryptionScope, MetadataType};
+use zeroize::Zeroizing;
 
 mod stream;
 
@@ -197,9 +198,34 @@ fn encoding_options(request: &Value) -> Result<EncodingOptions, String> {
     })
 }
 
-fn password(request: &Value) -> Result<Option<Vec<u8>>, String> {
-    optional_string(request, "password")
-        .map(|password| password.map(|value| value.as_bytes().to_vec()))
+fn password_value(value: &Value, key: &str) -> Result<Zeroizing<Vec<u8>>, String> {
+    let mut bytes = Zeroizing::new(Vec::new());
+    match value {
+        Value::String(value) => bytes.extend_from_slice(value.as_bytes()),
+        Value::Array(values) => {
+            for value in values {
+                bytes.push(
+                    value
+                        .as_u64()
+                        .and_then(|value| u8::try_from(value).ok())
+                        .ok_or_else(|| format!("'{key}' must contain only bytes (0-255)"))?,
+                );
+            }
+        }
+        _ => return Err(format!("'{key}' must be a string or an array of bytes")),
+    }
+    Ok(bytes)
+}
+
+fn optional_password(request: &Value, key: &str) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
+    match request.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => password_value(value, key).map(Some),
+    }
+}
+
+fn password(request: &Value) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
+    optional_password(request, "password")
 }
 
 fn passwords(request: &Value) -> Result<operations::PasswordSet, String> {
@@ -210,11 +236,7 @@ fn passwords(request: &Value) -> Result<operations::PasswordSet, String> {
             .as_object()
             .ok_or("'passwords' must be an object keyed by commit ID")?;
         for (commit_id, value) in entries {
-            let value = value
-                .as_str()
-                .ok_or("password values must be strings")?
-                .as_bytes()
-                .to_vec();
+            let value = password_value(value, "passwords value")?;
             if commit_id == "default" {
                 if default.is_some() {
                     return Err("specify the default password only once".to_owned());
@@ -227,9 +249,9 @@ fn passwords(request: &Value) -> Result<operations::PasswordSet, String> {
             }
         }
     }
-    let mut result = operations::PasswordSet::new(default);
+    let mut result = operations::PasswordSet::new(default.as_ref().map(|value| value.to_vec()));
     for (id, value) in entries_by_commit {
-        result.insert_for_commit(id, value);
+        result.insert_for_commit(id, value.to_vec());
     }
     Ok(result)
 }
@@ -286,7 +308,7 @@ fn create(request: &Value, progress: Option<&dyn Progress>) -> Result<Value, Str
         options,
         password(request)?
             .as_deref()
-            .map(|password| (password, aead, scope)),
+            .map(|password| (password.as_slice(), aead, scope)),
         progress,
         CreateFilterOptions {
             input: CreateInputOptions {
@@ -344,7 +366,9 @@ fn add(request: &Value, overlay: bool, progress: Option<&dyn Progress>) -> Resul
         name: optional_string(request, "commit_name")?,
         description: optional_string(request, "commit_description")?,
     };
-    let encryption = password.as_deref().map(|password| (password, aead, scope));
+    let encryption = password
+        .as_deref()
+        .map(|password| (password.as_slice(), aead, scope));
     if overlay {
         let base = required_string(request, "base")?;
         let folder = optional_string(request, "folder")?
@@ -411,13 +435,15 @@ fn remove(request: &Value, progress: Option<&dyn Progress>) -> Result<Value, Str
     optional_string(request, "encryption_scope")?;
     let aead = content_aead(request)?;
     let scope = encryption_scope(request)?;
-    let password = optional_string(request, "password")?;
+    let password = password(request)?;
     let passwords = passwords(request)?;
     operations::remove_archive_with_progress_and_encryption(
         required_string(request, "archive")?,
         &paths(request)?,
         progress,
-        password.map(|value| (value.as_bytes(), aead, scope)),
+        password
+            .as_deref()
+            .map(|value| (value.as_slice(), aead, scope)),
         &passwords,
     )
     .map_err(|error| error.to_string())?;
@@ -432,8 +458,10 @@ fn rename_archive_entries(request: &Value) -> Result<Value, String> {
     optional_string(request, "encryption_scope")?;
     let aead = content_aead(request)?;
     let scope = encryption_scope(request)?;
-    let encryption =
-        optional_string(request, "password")?.map(|password| (password.as_bytes(), aead, scope));
+    let password = password(request)?;
+    let encryption = password
+        .as_deref()
+        .map(|password| (password.as_slice(), aead, scope));
     let passwords = passwords(request)?;
     match base {
         Some(base) => operations::rename_overlay_entries_with_encryption(
@@ -512,7 +540,9 @@ fn remove_overlay_entries(
         required_string(request, "overlay")?,
         &entries,
         progress,
-        password.as_deref().map(|password| (password, aead, scope)),
+        password
+            .as_deref()
+            .map(|password| (password.as_slice(), aead, scope)),
         &passwords,
     )
     .map_err(|error| error.to_string())?;
@@ -530,8 +560,10 @@ fn save_overlay_archive(request: &Value) -> Result<Value, String> {
     optional_string(request, "encryption_scope")?;
     let aead = content_aead(request)?;
     let scope = encryption_scope(request)?;
-    let encryption =
-        optional_string(request, "password")?.map(|password| (password.as_bytes(), aead, scope));
+    let password = password(request)?;
+    let encryption = password
+        .as_deref()
+        .map(|password| (password.as_slice(), aead, scope));
     let passwords = passwords(request)?;
     let id = operations::save_overlay_archive(
         base,
@@ -626,7 +658,7 @@ fn join(request: &Value, progress: Option<&dyn Progress>) -> Result<Value, Strin
     optional_string(request, "encryption_scope")?;
     let algorithm = content_aead(request)?;
     let scope = encryption_scope(request)?;
-    let new_password = optional_string(request, "new_password")?;
+    let new_password = optional_password(request, "new_password")?;
     let passwords = passwords(request)?;
     operations::join_archive_with_encryption(
         required_string(request, "archive")?,
@@ -635,7 +667,9 @@ fn join(request: &Value, progress: Option<&dyn Progress>) -> Result<Value, Strin
         encoding_options(request)?,
         Some(&warnings),
         &passwords,
-        new_password.map(|value| (value.as_bytes(), algorithm, scope)),
+        new_password
+            .as_deref()
+            .map(|value| (value.as_slice(), algorithm, scope)),
     )
     .map_err(|error| error.to_string())?;
     Ok(json!({ "warnings": warnings.take() }))
@@ -863,14 +897,16 @@ fn join_archive_bytes(request: &Value, progress: Option<&dyn Progress>) -> Resul
     optional_string(request, "encryption_scope")?;
     let algorithm = content_aead(request)?;
     let scope = encryption_scope(request)?;
-    let new_password = optional_string(request, "new_password")?;
+    let new_password = optional_password(request, "new_password")?;
     let passwords = passwords(request)?;
     let output = operations::join_archive_from_bytes_with_passwords_limits_and_progress(
         &bytes,
         required_string(request, "from_id")?,
         required_string(request, "to_id")?,
         &passwords,
-        new_password.map(|value| (value.as_bytes(), algorithm, scope)),
+        new_password
+            .as_deref()
+            .map(|value| (value.as_slice(), algorithm, scope)),
         limits,
         max_archive_bytes,
         password_work,
@@ -919,8 +955,10 @@ fn mutate_archive_bytes(
     optional_string(request, "encryption_scope")?;
     let aead = content_aead(request)?;
     let scope = encryption_scope(request)?;
-    let encryption = optional_string(request, "new_password")?
-        .map(|password| (password.as_bytes(), aead, scope));
+    let new_password = optional_password(request, "new_password")?;
+    let encryption = new_password
+        .as_deref()
+        .map(|password| (password.as_slice(), aead, scope));
     let output = match operation {
         "remove_archive_bytes" => {
             let paths = string_list(request, "paths")?
@@ -1020,23 +1058,25 @@ fn change_archive_encryption_bytes(
     let bytes = bounded_bytes(request, max_archive_bytes)?;
     let passwords = passwords(request)?;
     let mode = required_string(request, "mode")?;
-    let new_password = optional_string(request, "new_password")?;
+    let new_password = optional_password(request, "new_password")?;
     let change = match mode {
         "encrypt" | "reencrypt" => {
-            let password = new_password.ok_or("'new_password' is required for encryption")?;
+            let password = new_password
+                .as_deref()
+                .ok_or("'new_password' is required for encryption")?;
             optional_string(request, "aead")?;
             optional_string(request, "encryption_scope")?;
             let algorithm = content_aead(request)?;
             let scope = encryption_scope(request)?;
             if mode == "encrypt" {
                 operations::CommitEncryptionChange::Encrypt {
-                    password: password.as_bytes(),
+                    password: password.as_slice(),
                     algorithm,
                     scope,
                 }
             } else {
                 operations::CommitEncryptionChange::Reencrypt {
-                    password: password.as_bytes(),
+                    password: password.as_slice(),
                     algorithm,
                     scope,
                 }
@@ -1066,14 +1106,14 @@ fn append_archive_bytes(request: &Value, progress: Option<&dyn Progress>) -> Res
     let (limits, password_work, max_archive_bytes) = bounded_limits(request)?;
     let base = bounded_input(request, "base_bytes", max_archive_bytes)?;
     let overlay = bounded_input(request, "overlay_bytes", max_archive_bytes)?;
-    let new_password = optional_string(request, "new_password")?;
+    let new_password = optional_password(request, "new_password")?;
     let output = if let Some(new_password) = new_password {
         optional_string(request, "aead")?;
         operations::append_encrypted_archive_from_bytes_with_limits_and_progress(
             &base,
             &overlay,
             &passwords(request)?,
-            new_password.as_bytes(),
+            new_password.as_slice(),
             content_aead(request)?,
             limits,
             max_archive_bytes,
@@ -1081,7 +1121,7 @@ fn append_archive_bytes(request: &Value, progress: Option<&dyn Progress>) -> Res
             progress,
         )
     } else {
-        if optional_string(request, "password")?.is_some() || request.get("passwords").is_some() {
+        if password(request)?.is_some() || request.get("passwords").is_some() {
             return Err(
                 "'new_password' is required when history passwords are supplied".to_owned(),
             );
@@ -1125,7 +1165,8 @@ fn encrypt_commits(request: &Value, reencrypt: bool) -> Result<Value, String> {
     let from_id = required_string(request, "from_id")?;
     let to_id = required_string(request, "to_id")?;
     let output = optional_string(request, "output")?;
-    let new_password = required_string(request, "new_password")?.as_bytes();
+    let new_password = optional_password(request, "new_password")?
+        .ok_or("'new_password' is required for encryption")?;
     let algorithm = content_aead(request)?;
     let scope = encryption_scope(request)?;
     let passwords = passwords(request)?;
@@ -1141,7 +1182,8 @@ fn encrypt_commits(request: &Value, reencrypt: bool) -> Result<Value, String> {
     } else {
         operations::encrypt_archive_commits
     };
-    operation(archive, range, new_password, algorithm, scope).map_err(|error| error.to_string())?;
+    operation(archive, range, &new_password, algorithm, scope)
+        .map_err(|error| error.to_string())?;
     Ok(Value::Null)
 }
 
@@ -2278,6 +2320,122 @@ mod tests {
     use serde_json::{Value, json};
     use std::io::{Seek, SeekFrom, Write};
     use zarlib::operations::Progress;
+
+    #[test]
+    fn binary_passwords_work_in_json_operations() {
+        let directory = tempfile::tempdir().unwrap();
+        let first = directory.path().join("first");
+        let second = directory.path().join("second");
+        let archive = directory.path().join("archive.zar");
+        let selected = directory.path().join("selected.zar");
+        std::fs::write(&first, b"first").unwrap();
+        std::fs::write(&second, b"second").unwrap();
+        let run = |operation: &str, request: Value| {
+            execute_json(operation, &request.to_string()).unwrap()
+        };
+        let old = json!([255, 0, 128, 1]);
+        let next = json!([254, 0, 129, 2]);
+        let output = json!([253, 0, 130, 3]);
+        run(
+            "create_archive",
+            json!({"archive": archive, "paths": [first], "password": old}),
+        );
+        run(
+            "add_archive",
+            json!({"archive": archive, "paths": [second], "password": next,
+            "passwords": {"00000001": old}}),
+        );
+        let history = json!({"00000001": old, "00000002": next});
+        run(
+            "remove_archive_commits",
+            json!({"archive": archive, "commits": ["00000002"],
+            "output": selected, "passwords": {"00000001": old}}),
+        );
+        let result: Value = serde_json::from_str(&run(
+            "extract_archive_to_memory",
+            json!({"archive": selected, "password": old}),
+        ))
+        .unwrap();
+        assert_eq!(result["first"], json!(b"first".to_vec()));
+        let limits = json!({
+            "max_archive_bytes": 10000000, "max_commits": 20,
+            "max_total_header_size": 1000000, "max_frame_payload_size": 1000000,
+            "max_uncompressed_block_size": 1000000, "max_blocks": 100,
+            "max_logical_header_size": 1000000, "max_memory_kib": 1000000,
+            "max_iterations": 100, "max_parallelism": 100,
+            "max_total_kib_iterations": 10000000
+        });
+        let changed: Value = serde_json::from_str(&run(
+            "change_archive_encryption_bytes",
+            json!({"archive_bytes": std::fs::read(&archive).unwrap(), "limits": limits,
+                "mode": "reencrypt", "from_id": "00000001", "to_id": "00000002",
+                "passwords": history, "new_password": output}),
+        ))
+        .unwrap();
+        let listing: Value = serde_json::from_str(&run(
+            "list_archive_bytes",
+            json!({"archive_bytes": changed, "limits": limits, "password": output}),
+        ))
+        .unwrap();
+        assert_eq!(listing.as_array().unwrap().len(), 2);
+        run(
+            "rename_archive_entries",
+            json!({"archive": archive, "renames": [{"from": "first", "to": "moved"}],
+            "password": output, "passwords": history}),
+        );
+        run(
+            "join_archive",
+            json!({"archive": archive, "from_id": "00000001", "to_id": "00000003",
+            "passwords": {"00000001": old, "00000002": next, "00000003": output},
+            "new_password": next}),
+        );
+        let info: Value =
+            serde_json::from_str(&run("info_archive", json!({"archive": archive}))).unwrap();
+        let joined_id = info[0]["id"].as_str().unwrap();
+        run(
+            "change_encryption_for_commits",
+            json!({"archive": archive, "from_id": joined_id,
+            "to_id": joined_id, "password": next, "new_password": output}),
+        );
+        let result: Value = serde_json::from_str(&run(
+            "extract_archive_to_memory",
+            json!({"archive": archive, "password": output}),
+        ))
+        .unwrap();
+        assert_eq!(result["moved"], json!(b"first".to_vec()));
+        assert_eq!(result["second"], json!(b"second".to_vec()));
+
+        for invalid in [
+            json!([-1]),
+            json!([256]),
+            json!([1.5]),
+            json!([null]),
+            json!({}),
+        ] {
+            assert!(
+                execute_json(
+                    "list_archive",
+                    &json!({"archive": archive, "password": invalid}).to_string()
+                )
+                .is_err()
+            );
+            assert!(
+                execute_json(
+                    "list_archive",
+                    &json!({"archive": archive, "passwords": {"00000001": invalid}}).to_string()
+                )
+                .is_err()
+            );
+        }
+        assert!(
+            execute_json(
+                "list_archive",
+                &json!({"archive": archive, "password": [], "passwords": {"default": []}})
+                    .to_string()
+            )
+            .is_err()
+        );
+    }
 
     #[test]
     fn bounded_byte_read_and_join_callbacks() {

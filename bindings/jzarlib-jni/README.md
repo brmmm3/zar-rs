@@ -1,5 +1,10 @@
 # jzarlib-jni
 
+JSON operations accept passwords as UTF-8 strings or arrays of unsigned byte
+integers for `password`, `new_password`, and `passwords` values. Convert Java
+signed bytes with `Byte.toUnsignedInt` when constructing JSON. See the
+[C JSON password contract](../czarlib/README.md#c-abi-and-error-handling).
+
 `inspectArchiveStream` supports bounded `list`, `metadata`, `extract`,
 `commit_ids`, `resolve_name`, and `materialize` on
 a seekable channel using the C reader API's JSON options and limits. The source

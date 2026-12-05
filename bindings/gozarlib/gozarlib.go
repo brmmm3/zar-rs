@@ -316,19 +316,50 @@ func UndoArchive(request any) (json.RawMessage, error) {
 
 // RemoveCommitsOptions supplies optional output and passwords for retained commits.
 type RemoveCommitsOptions struct {
-	Output    *string           `json:"output,omitempty"`
-	Password  *string           `json:"password,omitempty"`
-	Passwords map[string]string `json:"passwords,omitempty"`
+	Output         *string                  `json:"output,omitempty"`
+	Password       *string                  `json:"password,omitempty"`
+	Passwords      map[string]string        `json:"passwords,omitempty"`
+	PasswordBytes  PasswordBytes            `json:"-"`
+	PasswordsBytes map[string]PasswordBytes `json:"-"`
+}
+
+// PasswordBytes marshals arbitrary password bytes as a JSON number array.
+// Use it in password, new_password, and passwords fields of generic requests.
+type PasswordBytes []byte
+
+func (password PasswordBytes) MarshalJSON() ([]byte, error) {
+	values := make([]int, len(password))
+	for i, value := range password {
+		values[i] = int(value)
+	}
+	return json.Marshal(values)
 }
 
 // RemoveArchiveCommits removes selected commits and reports whether all retained
 // headers were replay-validated. A nil output replaces the source archive.
 func RemoveArchiveCommits(archive string, commits []string, options RemoveCommitsOptions) (bool, error) {
-	request := struct {
-		Archive string   `json:"archive"`
-		Commits []string `json:"commits"`
-		RemoveCommitsOptions
-	}{archive, commits, options}
+	if options.Password != nil && options.PasswordBytes != nil {
+		return false, errors.New("specify password or password bytes, not both")
+	}
+	request := map[string]any{"archive": archive, "commits": commits, "output": options.Output}
+	if options.Password != nil {
+		request["password"] = options.Password
+	} else if options.PasswordBytes != nil {
+		request["password"] = options.PasswordBytes
+	}
+	passwords := make(map[string]any, len(options.Passwords)+len(options.PasswordsBytes))
+	for id, value := range options.Passwords {
+		passwords[id] = value
+	}
+	for id, value := range options.PasswordsBytes {
+		if _, exists := passwords[id]; exists {
+			return false, fmt.Errorf("password for commit %s specified twice", id)
+		}
+		passwords[id] = value
+	}
+	if len(passwords) > 0 {
+		request["passwords"] = passwords
+	}
 	response, err := execute("remove_archive_commits", request)
 	if err != nil {
 		return false, err

@@ -141,8 +141,8 @@ error handling.
 Set `base` to rename against a base archive and overlay, with `archive` naming
 the overlay. `password` unlocks existing history and encrypts the new commit;
 `passwords` supplies per-commit history passwords. `aead` and
-`encryption_scope` select encryption for the new commit. JSON passwords are
-UTF-8 strings. The typed `czarlib_rename_archive_entries` ABI also accepts
+`encryption_scope` select encryption for the new commit. The typed
+`czarlib_rename_archive_entries` ABI also accepts
 arbitrary password bytes; see the header for its ownership and error contract.
 
 `create_overlay_archive` takes `base` and `overlay` paths and creates an empty
@@ -151,8 +151,8 @@ overlay without replacing an existing file. `save_overlay_archive` takes
 and returns `{"commit_id":"..."}`. It atomically replaces an existing
 destination. Optional `password` unlocks history and encrypts the saved
 commit; `passwords` supplies per-commit history passwords. Encrypted overlay
-commits require output encryption with at least the same scope. JSON passwords
-are UTF-8 strings. The output encryption password must not be empty. Preserved
+commits require output encryption with at least the same scope. The output
+encryption password must not be empty. Preserved
 references also require matching data-encryption modes and, for encrypted
 sources, the same password as the saved commit.
 
@@ -174,7 +174,7 @@ Overlay operations use JSON objects with `base` and `overlay` paths:
   both histories without compaction. The destination must not exist and commit
   IDs must be unique.
 
-All paths in these JSON requests and passwords are UTF-8 strings. The
+All paths in these JSON requests are UTF-8 strings. The
 underlying operations' platform and encrypted-history limitations apply.
 
 Call `czarlib_execute_json(operation, request_json, &response, &error)`. On
@@ -185,8 +185,13 @@ string with `czarlib_string_free`; do not call `free()` on it.
 
 The operation dispatcher does not retain pointers from the request and is safe
 to call concurrently from multiple threads. Input and output strings must be
-UTF-8. Passwords are UTF-8 strings in JSON; callers using non-UTF-8 password
-bytes should use the Rust or Python APIs. A request containing a password
+UTF-8. In all JSON operation, bounded-reader, and stream options, `password`,
+`new_password`, and each `passwords` value accept either a UTF-8 string or an
+array of integers from 0 to 255, for example
+`{"password":[255,0,128],"passwords":{"00000001":[254,0]}}`.
+An empty array is an empty password, not an omitted password. The `default`
+key in `passwords` is an alternative to `password`, not an additional default.
+A request containing a password
 contains plaintext credentials; avoid logging it and clear mutable request
 buffers after use.
 
