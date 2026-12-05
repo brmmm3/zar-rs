@@ -4,13 +4,12 @@
 It uses the same `zarlib` operations, so GUI-created archives use the same
 format and validation as archives created by the CLI.
 
-Tools > Cross-commit references opens Archive Information with per-commit
-counts and the referencing commit, source commit, and path for each reference.
-
 ## Illustrated guide
 
-The screenshots show the Windows build with the dark theme. Window appearance,
-file pickers, and available options can differ by platform and archive state.
+The screenshots show the dark theme. Window appearance, file pickers, and
+available options can differ by platform and archive state. Disabled actions
+become available when their requirements are met. Most dialogs have **Cancel**
+or **Close**; **Alt+C** activates that button when enabled.
 
 ### Main window
 
@@ -39,124 +38,352 @@ if it is a file. If no selected entries are visible, Enter uses the first
 selected path. Opening a file uses the same temporary-copy behavior as
 double-clicking it.
 
+The menus provide:
+
+- **File:** New archive, Open archive, Add to archive, Save archive,
+  Save as, Recent archives, and Quit. Recent archives retains up to 10 paths.
+- **Edit:** Undo, Find, Select all, Invert selection, and Clear selection.
+  Selection commands apply to the visible list.
+- **View:** Normal, Compact, Details, and Structured layouts; sort by name,
+  size, ratio, type, or available timestamps; and Refresh.
+- **Tools:** Custom metadata, Change commits, Join commits, Diff commits,
+  Remove commits, Unlock commits, Test archive, Benchmark, and Settings.
+- **Help:** Online Help and About zarg.
+
+The two commit selectors show an inclusive range. Select **Pattern** in the
+first selector to filter commits by name instead; enter a glob and press Enter
+or leave the field to apply it. Unnamed commits do not match. The toolbar
+filter narrows the displayed entries; **Aa** toggles case sensitivity and
+**`.*`** switches from wildcard to regular-expression matching. Filtering does not change the
+archive or status-bar totals.
+
 ### New archive
 
-![New archive dialog showing compression settings](../doc/media/zarg-new.png)
+Choose **New** to configure a new, empty archive session. Select **New**
+(**Alt+N**), add files, then use **Save** or **Save as** to write it.
+Options on these tabs also appear in Add to archive.
 
-Choose **New** to configure a new archive. General sets compression level and
-block size; Metadata sets an optional first-commit name and description;
-Advanced controls file metadata and input handling; Encryption chooses the
-algorithm, scope, and password; Filters restrict the included paths. Commit
-names allow up to 64 ASCII letters, digits, underscores, or periods;
-descriptions allow up to 8 lines of up to 128 characters each. The
-new archive starts as an unsaved session; add files and use **Save** or
-**Save as** to write it. Press **Alt+N** to activate New.
+#### General: compression
+
+![New archive General tab](../doc/media/zarg-new-general.png)
+
+- **Compression level:** Zstandard `-7` (fastest) through `22` (smallest);
+  higher levels generally use more CPU. The default is `3`.
+- **Block size:** `1`, `2`, `4`, `8`, `16`, or `32 MB`. Larger blocks can
+  improve compression but may require more memory and work when extracting.
+
+#### Metadata: commit name and description
+
+![New archive Metadata tab](../doc/media/zarg-new-metadata.png)
+
+**Name** and **Description** are optional labels for the first commit, not
+file metadata. Names contain at most 64 ASCII letters, digits, underscores, or
+periods; descriptions contain at most eight lines of 128 characters each.
+The remaining-character indicator and validation messages help correct input.
+
+#### Advanced: input and metadata
+
+![New archive Advanced tab](../doc/media/zarg-new-advanced.png)
+
+- **Preserve platform-specific metadata:** store supported ownership, group,
+  and permission information.
+- **Save modification times**, **Save creation times**, **Save access times:**
+  record the selected timestamps. Creation or access time must be available
+  for each stored entry when selected. Access times may be affected by
+  filesystem policy and reading the files. Timestamps can be displayed but
+  are not restored during extraction.
+- **Include named pipes and device nodes:** store supported special entries;
+  otherwise they are skipped with warnings.
+- **Strict input validation:** reject symbolic links and unsupported input
+  types, and fail on unreadable files instead of skipping them with warnings.
+- **Show symbolic-link warnings:** report when a symbolic link is stored.
+  Without strict validation, links are stored even when this warning is off.
+- **Save current OS username:** record the user in the first commit; this
+  option is available for New, not Add.
+
+#### Encryption
+
+![New archive Encryption tab](../doc/media/zarg-new-encryption.png)
+
+Enable **Encrypt this archive / new commit** to configure:
+
+- **Encryption algorithm:** AES-256-GCM or ChaCha20-Poly1305.
+- **Encryption scope:** **Header and data** protects both; **Data only** leaves
+  the header visible; **Header only** leaves file data unencrypted. Use both
+  when both filenames/metadata and contents need protection. Commit names in
+  the current format are public even when the header is encrypted.
+- **Enter password** and **Re-enter password:** provide the same nonempty
+  password. **Show password** reveals or masks the fields. Strength guidance
+  recommends at least 12 characters with uppercase and lowercase letters, a
+  digit, and a symbol; these are recommendations, not mandatory rules.
+
+A default password saved in Settings preselects encryption; it can still be
+turned off here.
+
+#### Filters
+
+![New archive Filters tab](../doc/media/zarg-new-filters.png)
+
+**Include files**, **Exclude files**, **Include folders**, and **Exclude
+folders** accept one fnmatch pattern per line. Patterns match archive-relative
+paths with `/` separators. `*`, `?`, and bracket expressions such as `[ab]`
+are supported; `*` can match across `/`. Folder matches include or exclude the
+entire subtree. When include rules are present, unmatched files are omitted;
+excludes override includes. For example, include `*.rs` and exclude
+`target/**` to select Rust files outside that folder. Empty fields impose no
+rule. Extraction has its own independent filters.
 
 ### Add to archive
 
-![Add to archive dialog with its file, compression, advanced, encryption, and filter tabs](../doc/media/zarg-add.png)
+Use **Add** or drop files into the main window. Adding stages changes as a new
+commit while retaining the existing history; save the session to persist them.
+Press **Alt+A** to activate Add when enabled.
 
-Use **Add** or drop files into the main window. Select inputs on the Files tab
-and use Metadata for the optional commit name and description. Review
-compression, file metadata, encryption, and filters on the other tabs.
-The Unlock tab is available when existing encrypted commits need passwords.
-Add records a new commit; the archive's existing history remains available.
-Press **Alt+A** to activate Add when it is enabled.
-When staged additions are saved together as one commit, its name and description
-are the latest nonempty values supplied for each field.
+#### Files
+
+![Add to archive Files tab](../doc/media/zarg-add-files.png)
+
+Use **Add folders/files** to choose inputs, **Remove items** to remove selected
+inputs from the list, and **Clear list** to remove all inputs. These controls
+do not delete the source files. At least one input is required. An archive
+folder is shown when adding into a selected folder. Supported input archives
+are imported as contents; see [Features](#features) for formats.
+
+#### Compression and Metadata
+
+![Add to archive Compression tab](../doc/media/zarg-add-compression.png)
+
+**Compression level** and **Block size** have the same choices as
+[New archive](#general-compression), but apply to the added data.
+
+![Add to archive Metadata tab](../doc/media/zarg-add-metadata.png)
+
+**Name** and **Description** label the new commit and follow the same limits
+as [New archive metadata](#metadata-commit-name-and-description). When staged
+additions are saved together as one commit, its name and description are the
+latest nonempty values supplied for each field.
+
+#### Advanced and Unlock
+
+![Add to archive Advanced tab](../doc/media/zarg-add-advanced.png)
+
+The metadata, timestamp, special-file, strict-validation, and symbolic-link
+warning controls match [New archive Advanced](#advanced-input-and-metadata);
+the username option is only in New.
+
+![Add to archive Unlock tab](../doc/media/zarg-add-unlock.png)
+
+**Unlock** appears when encrypted commits are present. Check **Unlock** beside
+each existing commit to unlock and enter its password. Each checked commit
+requires a password before Add is enabled. These fields unlock existing
+commits; they do not set the password of the new commit.
+
+#### Encryption and Filters
+
+![Add to archive Encryption tab](../doc/media/zarg-add-encryption.png)
+
+Enable **Encrypt this archive / new commit** and choose the algorithm, scope,
+and matching new passwords as described under [New archive Encryption](#encryption).
+This controls the new commit, not the existing ones.
+
+![Add to archive Filters tab](../doc/media/zarg-add-filters.png)
+
+The four file and folder include/exclude fields use the same
+[filter rules](#filters) as New. The first Add after New uses the New dialog's
+options; an opened archive starts with Settings defaults. Later Add dialogs
+remember their options for that archive, even after cancellation, but do not
+remember selected inputs or new-commit encryption passwords.
 
 ### Extract
 
-![Extract dialog showing destination, revision, and collision policies](../doc/media/zarg-extract.png)
+Choose **Extract**, configure the tabs, and select **Extract** (**Alt+E**).
+The destination and commit selection must be valid.
 
-Choose a destination and an inclusive first-to-last commit range, and decide
-how to handle case collisions and existing files. The first commit defaults to
-the beginning of the archive or the range selected in the main window.
-Alternatively, choose **Pattern** as the first commit and enter a glob to
-select matching commit names; unnamed commits do not match.
-General can restrict extraction to the current selection;
-Advanced contains metadata, special-file, dry-run, and validation options.
-Filter narrows the output, and Encryption appears for encrypted commits.
-Press **Alt+E** to activate Extract when it is enabled.
-Selected folders include their contents. The **Ask** policies display a
+#### General
+
+![Extract General tab](../doc/media/zarg-extract-general.png)
+
+- **Destination** and **Browse:** choose where files are written. The default
+  is the archive's containing folder, or the current directory for an unsaved
+  archive.
+- **First commit** and **Last commit:** choose an inclusive range; the initial
+  selection follows the main window. Alternatively select **Pattern** and
+  enter a commit-name glob instead of a range. Unnamed commits do not match.
+- **Case collision policy:** when archive paths collide after case-folding,
+  **Error** stops, **First** keeps the first, **Latest** replaces it with the
+  later entry, **Rename** gives the later entry a distinct path, and **Ask**
+  prompts whether to replace it.
+- **Existing file policy:** **Overwrite** replaces a destination file,
+  **Skip** leaves it, **Error** stops, and **Ask** prompts.
+- **Only extract selected items:** appears when entries were selected in the
+  main window. The selection is captured when the dialog opens; selected
+  folders include their contents and filters still apply.
+
+The **Ask** policies display a
 question with **Yes**, **No**, **Yes to all**, **No to all**, and **Cancel**
 options. **Cancel** stops the extraction; files already extracted remain in
 place.
 All-or-none choices apply to subsequent conflicts of the same kind during that
-extraction. Review the safety notes below before restoring links or devices or
-skipping validation of unselected frames.
+extraction.
 
 ![Confirmation dialog with Yes, No, Yes to all, No to all, and Cancel options](../doc/media/zarg-confirmation.png)
+
+#### Advanced
+
+![Extract Advanced tab](../doc/media/zarg-extract-advanced.png)
+
+- **Dry run:** plan extraction without writing files.
+- **Restore metadata:** restore supported owner, group, and permissions;
+  recorded timestamps are not restored.
+- **Restore symbolic links:** create stored links whose targets stay within
+  the extraction root. Only enable this for archives you trust.
+- **Restore device nodes:** create stored Unix character and block devices;
+  privileges may be required. Only enable this for trusted archives.
+- **Skip top-level folder:** remove the first component from each archive path
+  so the contents are extracted directly into the destination.
+- **Skip validation of unselected frames:** use the block index when available.
+  Selected frames are still validated, but corruption in unselected frames may
+  go undetected; archives without an index still scan all frames.
+
+#### Encryption and Filter
+
+![Extract Encryption tab](../doc/media/zarg-extract-encryption.png)
+
+The **Encryption** tab appears for archives with encrypted commits. Check
+**Unlock encrypted archive** to enter a masked password for extraction. If
+unchecked, extraction uses the previously remembered per-commit passwords.
+
+![Extract Filter tab](../doc/media/zarg-extract-filter.png)
+
+The four file and folder include/exclude fields use the
+[filter rules](#filters). They are independent of New/Add defaults and apply
+even when extracting only selected items.
 
 ### Archive information
 
 ![Archive information dialog showing archive statistics and commits](../doc/media/zarg-information.png)
 
-**Info** shows archive size, compression, metadata, and per-commit details.
-Expand the cross-commit reference section to see which paths refer to data in
-other commits. The displayed information depends on which encrypted commits
-have been unlocked. Commit headers show the ID, stored size, and—when present—
-the commit name.
+**Info** (**Alt+I**) shows a summary of archive path, commit and cross-commit
+reference counts, stored and uncompressed size, and ratio. Expand
+**Cross-commit references** to see the referencing commit, source commit, and
+path. **Custom metadata** lists archive-level keys and values.
+
+Expand a commit to see its ID, optional name and description, sizes, creation
+time, optional username, ratio, header compression, encryption algorithm and
+scope, and reference count. Details also include header change counts, file
+groups, deduplication, special entries, and counts of saved metadata. Expand
+**Blocks** for each block's ID, file count, compressed size, ratio, and groups.
+Available details depend on the commit and whether it is unlocked. Use
+**Unlock** beside an encrypted commit to enter its password; **Unlock all**
+tries that password on encrypted commits. **Hide** hides unlocked contents.
+Close returns to the main window.
 
 ### Custom metadata
 
 ![Custom metadata dialog for editing archive-level keys and values](../doc/media/zarg-metadata.png)
 
-**Tools > Custom metadata** adds, edits, or removes archive-level key/value
-pairs. Numbers are stored numerically and keys beginning with `zar.` are
-reserved. Applying a change appends a metadata-only commit; these values are
-separate from file ownership, permissions, and timestamps.
+**Tools > Custom metadata** edits archive-level key/value pairs:
+
+- Under **Existing entries**, edit a value or choose **Remove**; **Undo**
+  reverses a pending removal.
+- Under **New entries**, enter a key and value. **Add another entry** adds a
+  row; **Remove** deletes that row.
+- Keys are 1–64 ASCII letters, digits, underscores, or periods; `zar.` is
+  reserved. Values have at most 1024 characters; numbers are stored as numbers.
+- **Apply** requires valid changes and appends a metadata-only commit; **Cancel**
+  discards the edits. These values are separate from file metadata.
 
 ### Change commits
 
-![Change commits dialog with encryption algorithm and scope options](../doc/media/zarg-change-commits.png)
+**Tools > Change commits** has four actions. Choose an action and valid commit
+selection, then **Apply**; **Cancel** abandons the dialog.
 
-**Tools > Change commits** encrypts, decrypts, or changes encryption for an
-inclusive commit range. Select the action and range, provide existing passwords
-when needed, and choose the new encryption method and scope when applicable.
-An optional output path leaves the open archive unchanged.
+![Change commits Encrypt action](../doc/media/zarg-change-commits-encrypt.png)
+
+- **Encrypt:** encrypt the selected inclusive **From commit**–**To commit**
+  range. Supply an **Existing password** for encrypted commits in the range.
+- **Decrypt:** decrypt the selected range using the **Current password**.
+
+  ![Change commits Decrypt action](../doc/media/zarg-change-commits-decrypt.png)
+
+- **Change encryption:** change the encryption of already-encrypted commits in
+  the range, using the current password and the new encryption settings.
+
+  ![Change commits Change encryption action](../doc/media/zarg-change-commits-change-encryption.png)
+
+For Encrypt and Change encryption, choose **Encryption method** and
+**Encryption scope**, enter and confirm the new password, and optionally
+select **Show passwords**. The choices and security considerations are the
+same as [New archive Encryption](#encryption). **Fail if a selected encrypted
+commit lacks its password** requires the selected encrypted commits to be
+unlocked rather than allowing applicable commits to be skipped. The form
+requires a current password for Change encryption and for strict Decrypt.
+**Write to** and **Browse** optionally select a separate output archive;
+leaving it empty applies the change to the current session.
+
 When a selected commit references data in an earlier, unchanged commit, its
 referenced files are copied into the selected commit. Earlier copies remain
 unchanged and may still be readable with their original credentials (or without
 a password if they were unencrypted). Unlock referenced source commits first.
 
+![Change commits Change Name / Description action](../doc/media/zarg-change-commits-change-name-description.png)
+
+- **Change Name / Description:** select one **Commit** and edit its name or
+  description. The current values are shown above the fields; an empty field
+  removes that value. The same name and description limits apply as in New.
+  Unlock a locked commit before editing. Apply is disabled until something
+  valid changes.
+
 ### Join commits
 
 ![Join commits dialog showing a commit range and compression settings](../doc/media/zarg-join-commits.png)
 
-**Tools > Join commits** compacts a contiguous range into one commit. Choose
-the range, compression settings, and optionally a separate output archive.
-The state at the end of the range is retained, but its intermediate history
-is discarded. Keep a separate backup when those states matter.
+**Tools > Join commits** compacts a contiguous range of at least two commits:
+
+- **From commit** and **To commit:** choose an inclusive range.
+- **Block size** and **Compression level:** choose the encoding for the
+  resulting commit, using the same options as New.
+- **Commit name** and **Description:** edit the resulting commit's labels.
+  The name is initially taken from the first commit and descriptions are
+  combined from the range; the usual name and description limits apply.
+- **Write to** and **Browse:** optionally write a separate archive. Leave the
+  path empty to apply the change to the current session.
+
+**Join** retains the state at the end of the range but discards its intermediate
+history. Keep a separate backup when those states matter.
 
 ### Diff commits
 
 **Tools > Diff commits** compares an inclusive range of commits in the saved
-archive. Select the start and end commits, then choose **Compare** to list added,
+archive. Select **Start commit** and **End commit**, then choose **Compare** to list added,
 removed, and changed paths, with old/new sizes where applicable. The summary
 reports each change count and the net size change across the comparison. Commit
 names appear in the selectors even for encrypted commits created or rewritten
 with the current format. Legacy encrypted names require unlocking until their
 commits are rewritten; public names are not authenticated while locked.
 Remembered passwords are used to read encrypted headers. Equal start and end commits compare that commit with its predecessor,
-or with an empty snapshot when comparing the first commit.
+or with an empty snapshot when comparing the first commit. **Close** dismisses
+the dialog when the comparison is idle.
 
 ### Remove commits
 
 ![Remove commits dialog showing a selected range and optional output path](../doc/media/zarg-remove-commits.png)
 
-**Tools > Remove commits** removes an inclusive range while leaving at least
-one commit. Later history can change or become invalid when commits are
-removed. Encrypted headers that cannot be read prevent complete validation;
-the GUI reports a warning. A separate output path preserves the open archive.
+**Tools > Remove commits** removes the inclusive **First commit**–**Last
+commit** range while leaving at least one commit. Use **Write to** and
+**Browse** to create a separate archive, or leave the path empty to stage the
+change in the current session. Select **Remove** to proceed. Later history
+can change or become invalid when commits are removed. Encrypted headers that
+cannot be read prevent complete validation; the GUI reports a warning.
 
 ### Undo
 
 ![Undo dialog showing the number of unsaved steps to undo](../doc/media/zarg-undo.png)
 
-**Edit > Undo** reverses the requested number of unsaved session actions in
-order. It does not remove previously saved history, and saving clears the
-session's undo history.
+**Edit > Undo** reverses the requested **Steps to undo** of unsaved session
+actions in order. Select **Undo** to apply or **Cancel** to leave them intact.
+It does not remove previously saved history, and saving clears the session's
+undo history.
 
 ### Find
 
@@ -199,9 +426,12 @@ When leaving an archive with unsaved changes, choose **Save** to keep them,
 ![Password dialog with a separate field for each encrypted commit](../doc/media/zarg-passwords.png)
 
 Enter passwords for the commits to unlock, or leave individual fields empty
-to keep those commits locked. The first password can be copied to all encrypted
-commits. A locked header can make the displayed archive view incomplete;
-passwords are remembered in memory for the session, not saved to disk.
+to keep those commits locked. **Same password for all encrypted commits**
+copies the first encrypted commit's password to the other encrypted rows.
+Choose **Open** to continue or **Cancel** to keep the current archive. Errors
+are shown in the dialog. A locked header can make the displayed archive view
+incomplete; per-commit passwords are remembered in memory for the session,
+not saved to disk.
 
 ### Unlock commits
 
@@ -209,43 +439,146 @@ passwords are remembered in memory for the session, not saved to disk.
 
 Use **Tools > Unlock commits** to unlock additional commits after opening the
 archive. Enter passwords for the commits you need; leave the other fields blank
-to keep those commits locked.
+to keep those commits locked. **Same password for all encrypted commits**
+copies the first encrypted row's password. Choose **Unlock** to verify the
+entered passwords or **Cancel** to return; errors appear in the dialog.
 
 ### Test archive
 
 ![Test archive dialog with recovery and unlock options](../doc/media/zarg-test.png)
 
-**Tools > Test archive** checks an archive and can unlock encrypted commits.
-The recovery option scans past damaged framing; it reports damage rather than
-repairing the archive. Testing can be canceled.
+**Tools > Test archive** checks archive framing and readable data:
+
+- **Recover past damaged framing** scans for later valid commits after damage;
+  it reports problems but does not repair or change the archive.
+- **Unlock encrypted archive** reveals a masked password field to test
+  encrypted content. Without the required password, encrypted portions can
+  remain unverified.
+- **Test** starts the check; **Cancel** closes the form. A running operation
+  can be canceled from its progress display.
 
 ### Benchmark
 
 ![Benchmark dialog with block size, compression, and metadata options](../doc/media/zarg-benchmark.png)
 
-**Tools > Benchmark** tests compression settings on the current saved ZAR
-archive. It extracts to temporary storage, then times creation and extraction
-of a new, unencrypted archive; the original is unchanged. Results include size,
-ratio, time, and throughput. Allow space for the temporary files, and repeat
-runs for comparisons. See the [benchmark guide](../doc/benchmarks/README.md#benchmark-an-archive-in-zarg).
+**Tools > Benchmark** tests the current saved ZAR archive. It extracts to
+temporary storage, then times creation and extraction of a new, unencrypted
+archive; the original is unchanged.
+
+- **Block size:** `64K`, `256K`, `1M`, `2M`, `4M`, `8M`, `16M`, or `32M`.
+- **Compression level:** slider from `-7` to `22`.
+- **Save owner and permissions**, **Save modification times**, **Save creation
+  times**, and **Save access times:** include the chosen metadata in the
+  benchmark archive.
+- **Include symbolic links and special files:** include supported special
+  entries in the benchmark input.
+- **Start** begins the run; **Cancel** requests cancellation after the current
+  step; **Close** is available while idle. Results show file count, original
+  and archive sizes, ratio, creation and extraction times, and throughput.
+
+Allow space for temporary files and repeat runs for comparisons. See the
+[benchmark guide](../doc/benchmarks/README.md#benchmark-an-archive-in-zarg).
 
 ### Settings
 
-![Settings dialog with appearance, compression, advanced, encryption, and filter tabs](../doc/media/zarg-settings.png)
+Open **Tools > Settings** or press **Alt+S**. Changes apply as they are made;
+**Close** dismisses the dialog. New/Add defaults can be overridden in their
+operation dialogs; extraction filters are configured separately.
 
-**Tools > Settings** (or **Alt+S**) controls appearance, UI scale, compression defaults,
-input and extraction behavior, encryption defaults, and filters. These settings
-prefill the operation dialogs; extraction filters are configured separately.
-The **Performance** tab configures archive workers. CPU priority values lower
-priority relative to the inherited priority; the available range is platform
-dependent. On macOS, any negative value selects background scheduling.
-Max CPU count ranges from minus to plus the available logical CPU count: zero
-uses the available count, negative values reserve CPUs (at least one worker
-remains), and positive values request that many workers. Memory limits may
-reduce the actual count. **Environment** leaves the corresponding
-`ZARLIB_CPU_PRIORITY` or `ZARLIB_MAX_CPU_COUNT` setting in effect. Explicit
-choices override those variables without modifying the process environment.
-Changes affect new worker pools, not workers already running.
+#### Appearance
+
+![Settings Appearance tab](../doc/media/zarg-settings-appearance.png)
+
+- **Theme color:** System, Light, Dark, or Catppuccin Latte, Frappé,
+  Macchiato, or Mocha. System follows the operating system.
+- **Icon theme:** Crystal or Flat.
+- **Text and button size:** `1.0`, `1.25`, `1.5`, `1.75`, or `2.0`; also
+  scales icons.
+
+#### Compression
+
+![Settings Compression tab](../doc/media/zarg-settings-compression.png)
+
+**Default compression level** (`-7` through `22`) and **Default block size**
+(`1` through `32 MB` in the listed increments) prefill New and Add. See
+[compression](#general-compression) for the trade-off.
+
+#### Performance
+
+![Settings Performance tab](../doc/media/zarg-settings-performance.png)
+
+- **CPU priority:** negative values lower worker priority relative to the
+  inherited priority; the available range is platform dependent. On macOS,
+  any negative value selects background scheduling.
+- **Max CPU count:** ranges from minus to plus the available logical CPU count.
+  Zero uses the available count, negative values reserve CPUs (at least one
+  worker remains), and positive values request that many workers. Memory limits
+  may reduce the actual count.
+- **Environment** leaves the corresponding `ZARLIB_CPU_PRIORITY` or
+  `ZARLIB_MAX_CPU_COUNT` setting in effect. Explicit choices override those
+  variables without modifying the process environment. Changes affect new
+  worker pools, not workers already running.
+
+#### Advanced
+
+![Settings Advanced tab](../doc/media/zarg-settings-advanced.png)
+
+- **Validate selected blocks before extraction (slow):** revalidate every
+  block needed by selected files before writing. It also applies when opening
+  or dragging files.
+- **Auto / Always / Never recheck block checksums during extraction:** Auto
+  rechecks archives on network drives and older filesystems such as FAT or
+  exFAT, and when the filesystem cannot be identified; Always rechecks on
+  every filesystem; Never disables this second check. Without rechecking,
+  changes after validation may not be detected. File checksums and encrypted
+  data authentication still apply.
+- **Preserve platform-specific metadata**, **Save modification times**,
+  **Save creation times**, **Save access times**, **Include named pipes and
+  device nodes**, and **Strict input validation** set New/Add defaults.
+  **Save current OS username (new archives)** defaults the New-only setting.
+  Their effects are described under [New archive Advanced](#advanced-input-and-metadata).
+
+#### Encryption
+
+![Settings Encryption tab](../doc/media/zarg-settings-encryption.png)
+
+- **Default encryption method:** AES-256-GCM or ChaCha20-Poly1305 for new
+  encryption.
+- **Default password:** enter an optional password and select **Save to
+  password safe** to store it in the operating system password safe.
+  **Show password** reveals or masks the input. **Remove saved password**
+  deletes the stored default. Success or failure is reported in the dialog.
+  A saved default preselects encryption in New/Add, but the operation can
+  override it. This stored default is separate from in-memory passwords used
+  to unlock commits.
+
+#### Filters
+
+![Settings Filters tab](../doc/media/zarg-settings-filters.png)
+
+**Include files**, **Exclude files**, **Include folders**, and **Exclude
+folders** set the default [fnmatch filters](#filters) for New/Add. They do
+not set the Extract dialog's independent filters.
+
+### File selection, rename, and progress
+
+The Add file selector has a location/address field, navigation controls, places
+and bookmarks, a sortable file list, and a filename filter. Select files or
+folders, using Ctrl or Shift for multiple selections; **Clear** clears the
+filename filter, **Apply** adds the selected paths, and **Cancel** returns
+without applying them. Press Enter in the address field to navigate there.
+Archive-open, save, and destination pickers may instead use the operating
+system's native dialogs.
+
+To rename an archive entry, select it and press **F2**. Enter the new archive
+path and choose **Rename** or press **Enter**; **Cancel**, **Escape**, or
+**Alt+C** abandons the edit. Invalid archive paths are rejected. Renaming and
+moving entries require the full latest view and can be undone before saving.
+
+Long operations report progress and errors. A **Cancel** button requests
+cancellation when available; cancellation does not necessarily remove files
+already extracted. Standalone file-manager extraction and conversion use a
+progress window; standalone extraction also offers **Escape** to cancel.
 
 ### Errors and about
 
@@ -408,8 +741,8 @@ desktop entry.
   archive. Encryption offers AES-256-GCM or
   ChaCha20-Poly1305, with header/data scope selection.
 - Test archives, optionally recovering past damaged framing.
-- View commit information, including stored and uncompressed sizes, with
-  optional verbose statistics or JSON output.
+- View detailed commit information, including sizes, compression, metadata,
+  changes, and block statistics.
 - List the latest archive state or select a commit and unlock encrypted
   headers with a password.
 - Opening an archive with encrypted commits prompts for each commit's password.
@@ -457,8 +790,8 @@ desktop entry.
   Add dialogs remember their settings until another archive is created or opened
   or the application exits, including when the dialog is canceled. Selected
   input files and new-commit encryption passwords are not remembered.
-- Settings are grouped into Appearance, Compression, Advanced, Encryption,
-  and Filters tabs.
+- Settings are grouped into Appearance, Compression, Performance, Advanced,
+  Encryption, and Filters tabs.
 - New archive prompts to save unsaved changes only when the latest state is
   nonempty and the current archive's first commit contains entries.
   Add to archive groups its file list, compression, advanced, unlock,

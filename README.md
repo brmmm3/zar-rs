@@ -8,26 +8,31 @@
 
 **ZAR is a modern replacement for tar/zip/7z with fast parallel zstd compression, instant random access, commit-based history, deduplication, FUSE mounting (`zarmount`) and streaming support.**
 
-It is written in Rust and includes a command-line tool (`zarc`), a desktop GUI (`zarg`), a reusable library (`zarlib`), language bindings, a network copy tool (`zcopy`), FUSE mounting (`zarmount`), and an MCP server (`zarmcp`).
+It is written in Rust and includes a reusable library ([`zarlib`](./zarlib/README.md)) including several language bindings and following core apps:
+
+- **[`zarc`](./zarlib-cli/README.md)** a command-line application.
+- **[`zarg`](./zarlib-gui/README.md)** a desktop archive manager with GUI.
+- **[`zarmount`](./zarmount/README.md)** mounts ZAR archives as read-only:
+  - using FUSE filesystem on Linux.
+  - using ProjFS filesystem on Windows.
+- **[`zarmcp`](./zarmcp/README.md)** provides local MCP tools for AI clients to
+  inspect, read, and manage archives, with read-only and tool-allowlist modes.
+
+The Rust package names for `zarc` and `zarg` are `zarlib-cli` and
+`zarlib-gui`, respectively; the executable names remain unchanged.
+
+In addition to the core apps following additional apps are provided in this project:
+
+- **[`zcopy`](./apps/zcopy/README.md)** copies file trees between machines over the
+  network using compressed, optionally encrypted ZAR batches. It can update
+  missing or newer files on the destination or save a complete packed archive.
+- **[`zarserver`](./apps/zarserver/README.md)** is a server for authenticated
+  remote access to ZAR archives.
+- **[`zarclient`](./apps/zarclient/README.md)** is a client for `zarserver`.
 
 See the [changelog](./CHANGELOG.md) for recent project updates. See
 [CONTRIBUTING.md](./CONTRIBUTING.md) for development setup, checks, and pull
 request guidance.
-
-- **[`zarc`](./zarlib-cli/README.md)** is the command-line application.
-- **[`zarg`](./zarlib-gui/README.md)** is the egui desktop archive manager.
-- **[`zarlib`](./zarlib/README.md)** is the reusable archive
-  format and operations library.
-- **[`zcopy`](./apps/zcopy/README.md)** copies file trees between machines over the
-  network using compressed, optionally encrypted ZAR batches. It can update
-  missing or newer files on the destination or save a complete packed archive.
-- **[`zarmcp`](./zarmcp/README.md)** provides local MCP tools for AI clients to
-  inspect, read, and manage archives, with read-only and tool-allowlist modes.
-- **[`zarmount`](./zarmount/README.md)** mounts ZAR archives as read-only
-  FUSE filesystems on Linux.
-
-The Rust package names for `zarc` and `zarg` are `zarlib-cli` and
-`zarlib-gui`, respectively; the executable names remain unchanged.
 
 ## Choose your path
 

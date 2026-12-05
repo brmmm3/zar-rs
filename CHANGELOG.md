@@ -5,15 +5,56 @@ until a version is released.
 
 ## Unreleased
 
-## 0.19.1 - 2026-12-??
+## 0.20.0 - 2026-12-??
 
 ### Added
 
 - Added remote control support in zarg and zarmount via AT-SPI (accesskit).
+- Added `zarserver` and `zarclient` for authenticated remote archive access,
+  including bounded reads, downloads, uploads, and archive mutations. See their
+  documentation for supported operations, permissions, and limits.
+- Added TLS and username/password authentication helpers and opt-in
+  recoverable streaming transfers to zarlib. Streaming examples support TLS
+  and optional authentication.
+- Added TLS and optional named-user authentication to zcopy.
+- Added binding support for selected-commit removal, archive entry renaming,
+  base-aware overlay operations, metadata, and archive combining.
+- Added encrypted entry removal, joining, and selective re-encryption to the
+  language bindings.
+- Added detailed entry, commit, and block inspection to the language bindings,
+  including metadata counts and compression statistics.
+- Added progress, cooperative cancellation, overwrite confirmation, extraction
+  validation options, and bounded reader/byte-array operations to supported
+  binding APIs.
+- Added streaming creation with explicit directories, special entries, and
+  entry metadata to the language bindings.
+- Added arbitrary byte-password options across the bindings, including Go and
+  C# commit removal and WASI/Node streaming.
+- Added Python `save_user` and `strip_top_level` options for archive creation,
+  addition, and extraction.
+- Added the `zarg --context compress-to-zar` action for staging selected
+  inputs in a new archive.
 
 ### Changed
 
 - Updated dependencies.
+- New and rewritten encrypted commits expose their names for selection without
+  unlocking. Legacy encrypted names still require passwords until rewritten;
+  names read while locked are not authenticated.
+- The default WASI component now includes streaming and recoverable transfers
+  and requires their host imports. JSON-only hosts can use the separate
+  `wasizarlib-legacy.wasm` component; callback controls remain optional.
+- Moved language bindings into `bindings/` and zcopy into `apps/zcopy/`.
+- Expanded the illustrated zarg user guide and refreshed dialog screenshots.
+- Updated the version and checksum scripts to maintain the WASI npm example,
+  winget installation example, and winget release hashes.
+
+### Fixed
+
+- Corrected zarg password, unlock, benchmark, and extract dialog sizing and
+  scrollbar alignment; encrypted-archive prompts show commit names.
+- Fixed archive positioning when combining or saving WASI overlays.
+- Updated the winget rename test to check the actual source version directory.
 
 ## 0.19.0 - 2026-12-02
 
