@@ -18,7 +18,7 @@ globset.workspace = true
 xxhash-rust.workspace = true
 zeroize.workspace = true
 rayon.workspace = true
-fancy-regex = "0.20.2"
+fancy-regex = "0.21.0"
 flate2 = { version = "1.1", default-features = false, features = [
     "rust_backend",
 ] }
@@ -55,7 +55,11 @@ sevenz-rust2 = { version = "0.27", default-features = false, features = [
 crossbeam-channel = "0.5"
 memmap2 = "0.9"
 rayon.workspace = true
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = [
+    "ring",
+    "std",
+    "tls12",
+] }
 rustls-pemfile = "2"
 scandir = "4.0"
 
