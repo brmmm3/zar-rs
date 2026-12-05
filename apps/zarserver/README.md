@@ -3,7 +3,7 @@
 `zarserver` is a Rust server for authenticated remote access to ZAR archives.
 It builds on zarlib's archive, TLS, authentication, and streaming APIs. The
 streaming examples are useful starting points, not implementations of this
-application or its protocol. See [zarclient](./zarclient.md) for client behavior.
+application or its protocol. See [zarclient](../zarclient/README.md) for client behavior.
 
 **Implementation status:** The current server supports authenticated `info`,
 `list-archives`, `list-commits`, `list-entries`, `read-metadata`, and limited
