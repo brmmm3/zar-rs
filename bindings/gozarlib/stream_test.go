@@ -99,6 +99,51 @@ func TestStreamingRoundTrip(t *testing.T) {
 	}
 }
 
+func TestStreamingEntriesAndMetadata(t *testing.T) {
+	dst := &memoryArchive{}
+	options := map[string]any{
+		"directories": []string{"empty"},
+		"entries": []map[string]any{
+			{"type": "symlink", "path": "link", "target": "file"},
+			{"type": "named_pipe", "path": "pipe"},
+			{"type": "character_device", "path": "device", "major": 1, "minor": 2},
+		},
+		"entry_metadata": []map[string]any{{"path": "empty", "platform": "unix", "permissions": 448}},
+	}
+	if err := CreateArchiveFromReaders(dst, []StreamInput{{Path: "file", Reader: strings.NewReader("data")}}, options); err != nil {
+		t.Fatal(err)
+	}
+	limits := map[string]any{
+		"max_archive_bytes": 1000000, "max_commits": 20,
+		"max_total_header_size": 1000000, "max_frame_payload_size": 1000000,
+		"max_uncompressed_block_size": 1000000, "max_blocks": 100,
+		"max_logical_header_size": 1000000, "max_memory_kib": 0,
+		"max_iterations": 0, "max_parallelism": 0, "max_total_kib_iterations": 0,
+	}
+	list, err := InspectArchiveStream(bytes.NewReader(dst.data), "list", map[string]any{"limits": limits})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"file", "empty", "link", "pipe", "device"} {
+		if !bytes.Contains(list, []byte(`"path":"`+path+`"`)) {
+			t.Fatalf("missing %s: %s", path, list)
+		}
+	}
+	options["password"] = "secret"
+	encrypted := &memoryArchive{}
+	if err := CreateArchiveFromReaders(encrypted, []StreamInput{{Path: "file", Reader: strings.NewReader("data")}}, options); err != nil {
+		t.Fatal(err)
+	}
+	limits["max_memory_kib"] = 1000000
+	limits["max_iterations"] = 20
+	limits["max_parallelism"] = 20
+	limits["max_total_kib_iterations"] = 10000000
+	list, err = InspectArchiveStream(bytes.NewReader(encrypted.data), "list", map[string]any{"limits": limits, "password": "secret"})
+	if err != nil || !bytes.Contains(list, []byte(`"path":"empty"`)) {
+		t.Fatalf("encrypted entries: %s %v", list, err)
+	}
+}
+
 func TestBoundedStreamInspection(t *testing.T) {
 	archive := makeStreamArchive(t, nil)
 	limits := map[string]any{

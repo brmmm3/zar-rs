@@ -508,7 +508,23 @@ export async function createWasizarlib({ preopens = {} } = {}) {
       password,
       aead = "aes-256-gcm",
       encryption_scope = "header-and-data",
+      directories,
+      entries,
+      entry_metadata,
     } = {}) {
+      if (Array.isArray(entry_metadata)) {
+        for (const metadata of entry_metadata) {
+          if (metadata && typeof metadata === "object") {
+            for (const field of ["owner", "group", "permissions", "modified_unix_millis",
+              "created_unix_millis", "accessed_unix_millis"]) {
+              const value = metadata[field];
+              if (value != null && !Number.isSafeInteger(value)) {
+                throw new TypeError(`${field} must be a safe integer`);
+              }
+            }
+          }
+        }
+      }
       const streams = [archive, ...inputs.map((input) => input.reader)];
       const options = {
         blockSize: encoding.block_size ?? 8 * 1024 * 1024,
@@ -517,8 +533,9 @@ export async function createWasizarlib({ preopens = {} } = {}) {
           password, algorithm: aead, scope: encryption_scope,
         },
       };
-      return withStreams(streams, () => operations.createFromStreams(
+      return withStreams(streams, () => operations.createFromStreamsWithEntries(
         0, inputs.map(({ path }, index) => ({ path, handle: index + 1 })), options,
+        JSON.stringify({ directories, entries, entry_metadata }),
       ));
     },
     extractToStream(archive, path, output, { password, passwords = {}, to } = {}) {

@@ -85,6 +85,49 @@ def test_stream_creation_is_compatible_with_path_operations(tmp_path):
     assert pyzarlib.extract_archive_to_memory(archive_path)["folder/file"] == b"payload"
 
 
+def test_stream_creation_with_entries_and_metadata(tmp_path):
+    archive_path = tmp_path / "entries.zar"
+    with archive_path.open("w+b") as archive:
+        pyzarlib.create_archive_from_streams(
+            archive, [("file", io.BytesIO(b"payload"))],
+            directories=["empty"],
+            entries=[
+                {"type": "symlink", "path": "link", "target": "file"},
+                {"type": "named_pipe", "path": "pipe"},
+                {"type": "character_device", "path": "char", "major": 1, "minor": 2},
+                {"type": "block_device", "path": "block", "major": 3, "minor": 4},
+            ],
+            entry_metadata=[{
+                "path": "empty", "platform": "unix", "owner": 42, "group": 43,
+                "permissions": 0o700, "modified_unix_millis": -123,
+                "created_unix_millis": 456, "accessed_unix_millis": 789,
+            }],
+        )
+    items = {entry["path"]: entry for entry in pyzarlib.list_archive(archive_path, details=True)}
+    assert set(items) == {"file", "empty", "link", "pipe", "char", "block"}
+    assert items["link"]["target"] == "file"
+    assert items["char"]["major"] == 1 and items["block"]["minor"] == 4
+    details = items["empty"]["details"]
+    assert (details["owner"], details["group"], details["permissions"]) == (42, 43, 0o700)
+    assert (details["modified_unix_millis"], details["created_unix_millis"],
+            details["accessed_unix_millis"]) == (-123, 456, 789)
+    with pytest.raises(RuntimeError, match="duplicate"):
+        pyzarlib.create_archive_from_streams(io.BytesIO(), [], directories=["dup", "dup"])
+    with pytest.raises(ValueError, match="unexpected"):
+        pyzarlib.create_archive_from_streams(
+            io.BytesIO(), [], entries=[{"type": "named_pipe", "path": "pipe", "target": "bad"}]
+        )
+    with pytest.raises(RuntimeError, match="metadata"):
+        pyzarlib.create_archive_from_streams(
+            io.BytesIO(), [], entry_metadata=[{"path": "missing", "platform": "unix"}]
+        )
+    with pytest.raises(TypeError, match="integer"):
+        pyzarlib.create_archive_from_streams(
+            io.BytesIO(), [], directories=["empty"],
+            entry_metadata=[{"path": "empty", "platform": "unix", "owner": True}]
+        )
+
+
 class MarkerError(Exception):
     pass
 

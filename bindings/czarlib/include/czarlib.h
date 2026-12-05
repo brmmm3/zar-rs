@@ -188,6 +188,8 @@ typedef struct {
  * panic. error_message is a required writable slot, initialized to NULL and
  * freed with czarlib_string_free. On failure destinations may contain partial
  * data; callers own and must flush/close their streams.
+ * Creation options may include directories, entries, and entry_metadata;
+ * their JSON schema is documented in the streaming section of README.md.
  */
 int czarlib_create_archive_from_readers(const czarlib_stream *archive,
     const czarlib_stream_input *inputs, size_t input_count,

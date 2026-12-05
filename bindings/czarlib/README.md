@@ -53,7 +53,34 @@ and `compression_level` either at the top level or in `encoding_options`, plus
 `password`, `aead`, and `encryption_scope`. Block size must be 64 KiB to
 32 MiB; automatic sizing (`0`) is not supported. Extraction accepts `password`,
 per-commit `passwords`, and `to`. Creation does not deduplicate or preserve
-filesystem metadata. See the [Rust streaming guide](../../doc/zarlib-developer-guide.md#streaming-regular-files)
+filesystem metadata automatically. Optional `directories` is an array of
+archive paths; `entries` contains non-file objects:
+
+```json
+{
+  "directories": ["empty"],
+  "entries": [
+    {"type": "directory", "path": "other"},
+    {"type": "symlink", "path": "link", "target": "other"},
+    {"type": "named_pipe", "path": "pipe"},
+    {"type": "character_device", "path": "char", "major": 1, "minor": 2},
+    {"type": "block_device", "path": "block", "major": 3, "minor": 4}
+  ],
+  "entry_metadata": [
+    {"path": "empty", "platform": "unix", "owner": 1000, "group": 1000,
+     "permissions": 448, "modified_unix_millis": 1700000000000,
+     "created_unix_millis": null, "accessed_unix_millis": null}
+  ]
+}
+```
+
+Metadata requires `path` and `platform`; the other fields are optional.
+Owner, group and permissions are unsigned 32-bit integers; times are signed
+64-bit Unix milliseconds. Metadata can apply to files or non-file entries.
+Paths must be unique across readers, directories and entries; metadata paths
+must identify an input exactly once. Unknown fields in entries and metadata
+are rejected. These options work in the C-based bindings as well. See the
+[Rust streaming guide](../../doc/zarlib-developer-guide.md#streaming-regular-files)
 for format and integrity limitations.
 
 Build and run the [file-backed example](./examples/stream.c):

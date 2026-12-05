@@ -198,8 +198,10 @@ streams. Do not modify the archive during extraction.
 Options are the same as the C streaming API: `block_size`,
 `compression_level`, `password`, `aead`, and `encryption_scope` for creation,
 and `password`, `passwords`, and `to` for extraction. The nested
-`encoding_options` form is also accepted. Streaming does not deduplicate or
-preserve filesystem metadata. See the [C streaming guide](../czarlib/README.md#streaming)
+`encoding_options` form is also accepted. `directories`, `entries`, and
+`entry_metadata` use the [C streaming schema](../czarlib/README.md#streaming).
+Streaming does not deduplicate or capture filesystem metadata automatically.
+See the [C streaming guide](../czarlib/README.md#streaming)
 for block-size and integrity constraints.
 
 `zar.compressed_stream(transport, mode, options)` creates a compressed transport

@@ -302,11 +302,14 @@ Rust-only framing, crypto, and data-model tests are included.
 
 `create_archive_from_streams(archive, inputs, *, block_size=8388608,
 compression_level=3, password=None, aead="aes-256-gcm",
-encryption_scope="header-and-data")` writes a new single-commit archive to an
+encryption_scope="header-and-data", directories=None, entries=None,
+entry_metadata=None)` writes a new single-commit archive to an
 **empty**, seekable binary writer. `inputs` is a sequence of `(archive_path,
 binary_reader)` pairs. Each reader is consumed from its current position to EOF.
-Regular files only are supported; there is no deduplication or filesystem
-metadata. `block_size` is 64 KiB–32 MiB (automatic size `0` is not supported)
+Optional `directories`, `entries`, and `entry_metadata` accept the
+[C streaming schema](../czarlib/README.md#streaming) as Python lists and
+dictionaries. Filesystem metadata is not captured automatically, and there is
+no deduplication. `block_size` is 64 KiB–32 MiB (automatic size `0` is not supported)
 and `compression_level` is -7–22. A bytes password enables encryption;
 `aead` is `"aes-256-gcm"` or `"chacha20-poly1305"`, and `encryption_scope`
 is `"header"`, `"data"`, or `"header-and-data"`.

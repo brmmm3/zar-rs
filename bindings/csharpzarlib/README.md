@@ -110,6 +110,8 @@ application directory.
 
 The streaming methods use .NET streams directly, without buffering entire files
 or archives in the wrapper. They require a `czarlib` build with the streaming ABI.
+Creation options support `directories`, `entries`, and `entry_metadata` using
+the [C streaming schema](../czarlib/README.md#streaming).
 
 ```csharp
 using Zar;

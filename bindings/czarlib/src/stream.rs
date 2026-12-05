@@ -7,6 +7,128 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::Duration;
 use zarlib::operations::{self, StreamEncryption, StreamInput};
+use zarlib::{ArchivePath, DeviceKind, EntryMetadata, TocChange};
+
+/// Parses the non-file entries and metadata accepted by streaming creation.
+pub fn parse_stream_entries_json(
+    options_json: &str,
+) -> Result<(Vec<TocChange>, Vec<EntryMetadata>), String> {
+    let options: Value = serde_json::from_str(options_json).map_err(|error| error.to_string())?;
+    if !options.is_object() {
+        return Err("stream options must be an object".into());
+    }
+    let array = |key: &str| -> Result<&[Value], String> {
+        match options.get(key) {
+            None => Ok(&[]),
+            Some(value) => value
+                .as_array()
+                .map(Vec::as_slice)
+                .ok_or_else(|| format!("'{key}' must be an array")),
+        }
+    };
+    let path = |value: &Value| -> Result<ArchivePath, String> {
+        ArchivePath::new(crate::required_string(value, "path")?).map_err(|error| error.to_string())
+    };
+    let mut entries = Vec::new();
+    for directory in array("directories")? {
+        let directory = directory.as_str().ok_or("directory must be a string")?;
+        entries.push(TocChange::PutDirectory {
+            path: ArchivePath::new(directory).map_err(|error| error.to_string())?,
+        });
+    }
+    for value in array("entries")? {
+        let object = value.as_object().ok_or("stream entry must be an object")?;
+        let path = path(value)?;
+        let kind = crate::required_string(value, "type")?;
+        let allowed: &[&str] = match kind {
+            "directory" | "named_pipe" => &["path", "type"],
+            "symlink" => &["path", "type", "target"],
+            "character_device" | "block_device" => &["path", "type", "major", "minor"],
+            _ => return Err(format!("unknown stream entry type: {kind}")),
+        };
+        if let Some(key) = object.keys().find(|key| !allowed.contains(&key.as_str())) {
+            return Err(format!("unexpected stream entry field: {key}"));
+        }
+        let change = match kind {
+            "directory" => TocChange::PutDirectory { path },
+            "symlink" => TocChange::PutSymlink {
+                path,
+                target: crate::required_string(value, "target")?.to_owned(),
+            },
+            "named_pipe" => TocChange::PutNamedPipe { path },
+            "character_device" | "block_device" => {
+                let number = |key: &str| -> Result<u32, String> {
+                    value
+                        .get(key)
+                        .and_then(Value::as_u64)
+                        .and_then(|n| u32::try_from(n).ok())
+                        .ok_or_else(|| format!("'{key}' must be an unsigned 32-bit integer"))
+                };
+                TocChange::PutDevice {
+                    path,
+                    kind: if kind == "character_device" {
+                        DeviceKind::Character
+                    } else {
+                        DeviceKind::Block
+                    },
+                    major: number("major")?,
+                    minor: number("minor")?,
+                }
+            }
+            _ => return Err(format!("unknown stream entry type: {kind}")),
+        };
+        entries.push(change);
+    }
+    let mut metadata = Vec::new();
+    for value in array("entry_metadata")? {
+        let object = value
+            .as_object()
+            .ok_or("entry metadata must be an object")?;
+        let allowed = [
+            "path",
+            "platform",
+            "owner",
+            "group",
+            "permissions",
+            "modified_unix_millis",
+            "created_unix_millis",
+            "accessed_unix_millis",
+        ];
+        if let Some(key) = object.keys().find(|key| !allowed.contains(&key.as_str())) {
+            return Err(format!("unexpected entry metadata field: {key}"));
+        }
+        let uint = |key: &str| -> Result<Option<u32>, String> {
+            match value.get(key) {
+                None | Some(Value::Null) => Ok(None),
+                Some(value) => value
+                    .as_u64()
+                    .and_then(|n| u32::try_from(n).ok())
+                    .map(Some)
+                    .ok_or_else(|| format!("'{key}' must be an unsigned 32-bit integer")),
+            }
+        };
+        let timestamp = |key: &str| -> Result<Option<i64>, String> {
+            match value.get(key) {
+                None | Some(Value::Null) => Ok(None),
+                Some(value) => value
+                    .as_i64()
+                    .map(Some)
+                    .ok_or_else(|| format!("'{key}' must be a signed 64-bit integer")),
+            }
+        };
+        metadata.push(EntryMetadata {
+            path: path(value)?,
+            platform: crate::required_string(value, "platform")?.to_owned(),
+            owner: uint("owner")?,
+            group: uint("group")?,
+            permissions: uint("permissions")?,
+            modified_unix_millis: timestamp("modified_unix_millis")?,
+            created_unix_millis: timestamp("created_unix_millis")?,
+            accessed_unix_millis: timestamp("accessed_unix_millis")?,
+        });
+    }
+    Ok((entries, metadata))
+}
 
 type ReadCallback = unsafe extern "C" fn(*mut c_void, *mut u8, usize, *mut usize) -> i32;
 type WriteCallback = unsafe extern "C" fn(*mut c_void, *const u8, usize, *mut usize) -> i32;
@@ -663,6 +785,7 @@ pub unsafe extern "C" fn czarlib_create_archive_from_readers(
     finish(
         catch_unwind(AssertUnwindSafe(|| {
             let request = unsafe { options(options_json) }?;
+            let (entries, metadata) = parse_stream_entries_json(&request.to_string())?;
             let encoding_request = match request.get("encoding_options") {
                 Some(value) => {
                     if !value.is_object() {
@@ -704,9 +827,11 @@ pub unsafe extern "C" fn czarlib_create_archive_from_readers(
                 algorithm,
                 scope,
             });
-            operations::create_archive_from_readers(
+            operations::create_archive_from_readers_with_entries(
                 &mut CallbackStream(archive),
                 &mut stream_inputs,
+                &entries,
+                &metadata,
                 encoding,
                 encryption,
             )
@@ -1557,6 +1682,104 @@ mod tests {
             assert!(take_error(error).contains("resume on a new stream"));
             czarlib_compressed_stream_free(handle);
         }
+    }
+
+    #[test]
+    fn streaming_creation_accepts_explicit_entries_and_metadata() {
+        let options = CString::new(
+            r#"{
+            "directories":["empty"],
+            "entries":[
+                {"type":"symlink","path":"link","target":"file"},
+                {"type":"named_pipe","path":"pipe"},
+                {"type":"character_device","path":"char","major":1,"minor":2},
+                {"type":"block_device","path":"block","major":3,"minor":4}
+            ],
+            "entry_metadata":[{"path":"empty","platform":"unix","owner":42,
+                "group":43,"permissions":448,"modified_unix_millis":-123,
+                "created_unix_millis":456,"accessed_unix_millis":789}]
+        }"#,
+        )
+        .unwrap();
+        let mut archive = Cursor::new(Vec::new());
+        let archive_stream = stream(&mut archive);
+        let mut error = std::ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                czarlib_create_archive_from_readers(
+                    &archive_stream,
+                    std::ptr::null(),
+                    0,
+                    options.as_ptr(),
+                    &mut error,
+                )
+            },
+            0
+        );
+        assert!(error.is_null());
+        let offset = u64::from_le_bytes(archive.get_ref()[4..12].try_into().unwrap());
+        archive.set_position(offset);
+        let frame = zarlib::HeaderFrame::read_from(&mut archive, 4 * 1024 * 1024).unwrap();
+        let header =
+            zarlib::LogicalHeader::decode(&frame.uncompressed(4 * 1024 * 1024).unwrap()).unwrap();
+        assert_eq!(header.changes.len(), 5);
+        assert!(header.changes.iter().any(|entry| matches!(entry, zarlib::TocChange::PutSymlink { target, .. } if target == "file")));
+        assert!(header.changes.iter().any(|entry| matches!(
+            entry,
+            zarlib::TocChange::PutDevice {
+                kind: zarlib::DeviceKind::Character,
+                major: 1,
+                minor: 2,
+                ..
+            }
+        )));
+        assert!(header.changes.iter().any(|entry| matches!(
+            entry,
+            zarlib::TocChange::PutDevice {
+                kind: zarlib::DeviceKind::Block,
+                major: 3,
+                minor: 4,
+                ..
+            }
+        )));
+        let metadata = &header.entry_metadata[0];
+        assert_eq!(
+            (metadata.owner, metadata.group, metadata.permissions),
+            (Some(42), Some(43), Some(448))
+        );
+        assert_eq!(
+            (
+                metadata.modified_unix_millis,
+                metadata.created_unix_millis,
+                metadata.accessed_unix_millis
+            ),
+            (Some(-123), Some(456), Some(789))
+        );
+
+        for invalid in [
+            r#"{"entries":[{"type":"symlink","path":"bad"}]}"#,
+            r#"{"entries":[{"type":"named_pipe","path":"bad","target":"x"}]}"#,
+            r#"{"entry_metadata":[{"path":"empty","platform":"unix","owner":-1}]}"#,
+        ] {
+            assert!(parse_stream_entries_json(invalid).is_err());
+        }
+        let duplicate = CString::new(r#"{"directories":["dup","dup"]}"#).unwrap();
+        let mut empty = Cursor::new(Vec::new());
+        let output = stream(&mut empty);
+        assert_eq!(
+            unsafe {
+                czarlib_create_archive_from_readers(
+                    &output,
+                    std::ptr::null(),
+                    0,
+                    duplicate.as_ptr(),
+                    &mut error,
+                )
+            },
+            1
+        );
+        assert!(take_error(error).contains("duplicate"));
+        assert!(empty.get_ref().is_empty());
     }
 
     #[test]

@@ -76,9 +76,13 @@ int main() {
     {
         std::istringstream input("hello");
         std::stringstream source(std::ios::in | std::ios::out | std::ios::binary);
-        cxxzarlib::create_archive_from_readers(source, {{"file", input}});
+        cxxzarlib::create_archive_from_readers(source, {{"file", input}},
+            R"({"directories":["empty"],"entries":[{"type":"symlink","path":"link","target":"file"}],"entry_metadata":[{"path":"empty","platform":"unix","permissions":448}]})");
         const std::string options = R"({"limits":{"max_archive_bytes":1000000,"max_commits":20,"max_total_header_size":1000000,"max_frame_payload_size":1000000,"max_uncompressed_block_size":1000000,"max_blocks":100,"max_logical_header_size":1000000,"max_memory_kib":0,"max_iterations":0,"max_parallelism":0,"max_total_kib_iterations":0}})";
         assert(cxxzarlib::inspect_archive_stream(source, "commit_ids", options) == R"(["00000001"])");
+        const auto entries = cxxzarlib::inspect_archive_stream(source, "list", options);
+        assert(entries.find("\"empty\"") != std::string::npos);
+        assert(entries.find("\"link\"") != std::string::npos);
         std::uint64_t advanced = 0;
         cxxzarlib::ArchiveCallbacks callbacks;
         callbacks.on_progress = [&](cxxzarlib::ProgressEvent kind, const std::string &, std::uint64_t value) {

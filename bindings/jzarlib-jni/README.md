@@ -215,8 +215,10 @@ try (var archive = Files.newByteChannel(Path.of("new.zar"),
 The final argument is a JSON object. Creation supports `encoding_options`
 (including `block_size` and `compression_level`), `password`, `aead`, and
 `encryption_scope`; extraction supports `password`, per-commit `passwords`,
-and `to`. Streaming creation handles regular files, not filesystem metadata,
-and does not perform cross-file deduplication. Use a fixed block size (64 KiB
+and `to`. Creation supports `directories`, `entries`, and `entry_metadata`
+using the [C streaming schema](../czarlib/README.md#streaming). It does not
+capture filesystem metadata automatically or perform cross-file deduplication.
+Use a fixed block size (64 KiB
 to 32 MiB), not automatic sizing. Failures in the native operation throw
 `ZarException`; I/O callbacks can throw `IOException` or their original
 unchecked exception. Keep password-bearing options private.

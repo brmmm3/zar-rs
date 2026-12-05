@@ -229,6 +229,8 @@ jobs:
           cargo build --release --locked -p wasizarlib --features streaming --target wasm32-wasip2
           cp target/wasm32-wasip2/release/wasizarlib.wasm target/wasm32-wasip2/release/wasizarlib-streaming.wasm
           cargo build --release --locked -p wasizarlib --features recovery --target wasm32-wasip2
+          cp target/wasm32-wasip2/release/wasizarlib.wasm target/wasm32-wasip2/release/wasizarlib-recovery.wasm
+          cargo build --release --locked -p wasizarlib --features recovery,controls --target wasm32-wasip2
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # zizmor: ignore[cache-poisoning]
         with:
@@ -255,7 +257,8 @@ jobs:
           mkdir -p dist/wasizarlib/wit
           cp target/wasm32-wasip2/release/wasizarlib-legacy.wasm dist/wasizarlib/wasizarlib.wasm
           cp target/wasm32-wasip2/release/wasizarlib-streaming.wasm dist/wasizarlib/wasizarlib-streaming.wasm
-          cp target/wasm32-wasip2/release/wasizarlib.wasm dist/wasizarlib/wasizarlib-recovery.wasm
+          cp target/wasm32-wasip2/release/wasizarlib-recovery.wasm dist/wasizarlib/wasizarlib-recovery.wasm
+          cp target/wasm32-wasip2/release/wasizarlib.wasm dist/wasizarlib/wasizarlib-recovery-controls.wasm
           cp bindings/wasizarlib/README.md dist/wasizarlib/
           cp bindings/wasizarlib/wit/world.wit dist/wasizarlib/wit/
           mkdir -p dist/wasizarlib/wit/legacy

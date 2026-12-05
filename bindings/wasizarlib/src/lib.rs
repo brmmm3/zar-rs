@@ -12,7 +12,7 @@ mod component {
     use std::io::{self, Read, Seek, SeekFrom, Write};
     use zarlib::operations::{
         COMPRESSED_STREAM_BLOCK_SIZE, CompressedStream, EncodingOptions, PasswordSet,
-        StreamBlockId, StreamEncryption, StreamInput, create_archive_from_readers,
+        StreamBlockId, StreamEncryption, StreamInput, create_archive_from_readers_with_entries,
         extract_single_file_to_writer, parse_commit_id,
     };
     use zarlib::{ArchivePath, ContentAead, EncryptionScope};
@@ -623,7 +623,17 @@ mod component {
             inputs: Vec<exports::zar::wasizarlib::operations::StreamInput>,
             options: exports::zar::wasizarlib::operations::CreateOptions,
         ) -> Result<(), String> {
+            Self::create_from_streams_with_entries(archive, inputs, options, "{}".to_owned())
+        }
+
+        fn create_from_streams_with_entries(
+            archive: u32,
+            inputs: Vec<exports::zar::wasizarlib::operations::StreamInput>,
+            options: exports::zar::wasizarlib::operations::CreateOptions,
+            entries_json: String,
+        ) -> Result<(), String> {
             use exports::zar::wasizarlib::operations::{Aead, EncryptionScope as Scope};
+            let (entries, metadata) = czarlib::parse_stream_entries_json(&entries_json)?;
             let encryption = options.encryption.as_ref().map(|value| StreamEncryption {
                 password: value.password.as_bytes(),
                 algorithm: match value.algorithm {
@@ -648,9 +658,11 @@ mod component {
                     reader,
                 })
                 .collect();
-            create_archive_from_readers(
+            create_archive_from_readers_with_entries(
                 &mut HostStream(archive),
                 &mut streams,
+                &entries,
+                &metadata,
                 EncodingOptions {
                     block_size: options.block_size as usize,
                     compression_level: options.compression_level,

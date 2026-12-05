@@ -87,6 +87,27 @@ public sealed partial class ZarLibTests
     }
 
     [Fact]
+    public void StreamingCreationAcceptsEntriesAndMetadata()
+    {
+        using var archive = new MemoryStream();
+        ZarLibrary.CreateArchiveFromReaders(archive, [],
+            new {
+                directories = new[] { "empty" },
+                entries = new[] { new { type = "symlink", path = "link", target = "empty" } },
+                entry_metadata = new[] { new { path = "empty", platform = "unix", permissions = 448 } }
+            });
+        var limits = new {
+            max_archive_bytes = 1000000, max_commits = 20, max_total_header_size = 1000000,
+            max_frame_payload_size = 1000000, max_uncompressed_block_size = 1000000,
+            max_blocks = 100, max_logical_header_size = 1000000, max_memory_kib = 0,
+            max_iterations = 0, max_parallelism = 0, max_total_kib_iterations = 0,
+        };
+        var listing = ZarLibrary.InspectArchiveStream(archive, "list", new { limits });
+        Assert.Contains("\"empty\"", listing);
+        Assert.Contains("\"link\"", listing);
+    }
+
+    [Fact]
     public void BoundedStreamInspection()
     {
         using var source = new MemoryStream(Encoding.UTF8.GetBytes("hello"));

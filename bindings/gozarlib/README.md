@@ -226,7 +226,9 @@ n, err := gozarlib.ExtractSingleFileToWriter(archive, "hello.txt", destination, 
 
 For creation, options can include `encoding_options`, `password`, `aead`, and
 `encryption_scope`; extraction accepts `password`, `passwords`, and `to`.
-Pass `nil` for defaults. Paths are archive-relative regular-file paths. See
+`directories`, `entries`, and `entry_metadata` follow the
+[C streaming schema](../czarlib/README.md#streaming). Pass `nil` for defaults.
+Paths are archive-relative. See
 the [`czarlib` guide](../czarlib/README.md) for encryption and commit options.
 Inputs are consumed synchronously, and callers own and must close or flush
 their streams. Errors may leave partial output: the extraction count reports

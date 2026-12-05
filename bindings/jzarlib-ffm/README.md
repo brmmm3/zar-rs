@@ -118,6 +118,8 @@ one extracted entry is written to an `OutputStream`. The archive itself uses
 a `SeekableByteChannel` because ZAR needs random access. Creation requires an
 empty channel positioned at zero, opened for reading and writing; extraction
 requires a readable, seekable channel.
+Creation supports `directories`, `entries`, and `entry_metadata` through its
+JSON options, using the [C streaming schema](../czarlib/README.md#streaming).
 
 ```java
 import java.nio.file.Files;

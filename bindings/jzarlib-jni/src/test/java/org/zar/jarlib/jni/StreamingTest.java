@@ -50,6 +50,22 @@ final class StreamingTest {
     }
 
     @Test
+    void streamingEntriesAndMetadata() throws Exception {
+        Path file = Files.createTempFile(Path.of("."), "stream-entries-", ".zar");
+        try (SeekableByteChannel archive = channel(file)) {
+            ZarLibrary.createArchiveFromReaders(archive, List.of(),
+                    "{\"directories\":[\"empty\"],\"entries\":[{\"type\":\"symlink\","
+                    + "\"path\":\"link\",\"target\":\"empty\"}],\"entry_metadata\":["
+                    + "{\"path\":\"empty\",\"platform\":\"unix\",\"permissions\":448}]}");
+            String listing = ZarLibrary.inspectArchiveStream(archive, "list", "{" + LIMITS + "}");
+            assertTrue(listing.contains("\"empty\""));
+            assertTrue(listing.contains("\"link\""));
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    @Test
     void boundedStreamInspection() throws Exception {
         Path file = Files.createTempFile(Path.of("."), "bounded-stream-", ".zar");
         try (SeekableByteChannel archive = channel(file)) {

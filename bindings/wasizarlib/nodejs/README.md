@@ -20,6 +20,10 @@ Node.js adapter for the ZAR WASI Preview 2 component. Requires Node.js 22.20
 or later. The adapter uses Jco-generated JavaScript and the
 `@bytecodealliance/preview2-shim` runtime.
 
+`createFromStreams` accepts `directories`, `entries`, and `entry_metadata`
+options using the [C streaming schema](../../czarlib/README.md#streaming).
+Numeric metadata must be a JavaScript safe integer.
+
 The instance provides `createOverlayArchive`, `saveOverlayArchive`,
 `combineArchives`, `addOverlay`, `removeOverlayEntries`,
 `listArchiveWithOverlay`, `readCustomMetadataWithOverlay`, and

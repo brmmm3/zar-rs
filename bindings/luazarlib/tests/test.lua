@@ -102,6 +102,23 @@ local function errors_and_streaming()
     assert(not pcall(zar.extract_single_file_to_writer, {}, "bad\0path", {}))
     assert(require("dkjson").encode(zar.array({})) == "[]")
     assert(require("dkjson").encode(zar.object({})) == "{}")
+    local entries_archive = assert(io.tmpfile())
+    assert(zar.create_archive_from_readers(entries_archive, {}, {
+        directories = { "empty" },
+        entries = { { type = "symlink", path = "link", target = "empty" } },
+        entry_metadata = { { path = "empty", platform = "unix", permissions = 448 } },
+    }))
+    local limits = {
+        max_archive_bytes = 1000000, max_commits = 20, max_total_header_size = 1000000,
+        max_frame_payload_size = 1000000, max_uncompressed_block_size = 1000000,
+        max_blocks = 100, max_logical_header_size = 1000000, max_memory_kib = 0,
+        max_iterations = 0, max_parallelism = 0, max_total_kib_iterations = 0,
+    }
+    local listed = assert(zar.inspect_archive_stream(entries_archive, "list", { limits = limits }))
+    local names = {}
+    for _, entry in ipairs(listed) do names[entry.path] = true end
+    assert(names.empty and names.link)
+    assert(entries_archive:close())
     value, err = zar.create_archive_from_readers({}, {}, false)
     check_error(value, err, "options")
     value, err = zar.create_archive_from_readers({}, { [1] = {}, [3] = {} })
