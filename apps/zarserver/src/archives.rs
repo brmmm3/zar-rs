@@ -74,13 +74,18 @@ fn upload_staging_name(id: &str) -> io::Result<String> {
     Ok(format!(".zar-upload-{id}"))
 }
 
-pub fn stage_upload(directory: &Dir, id: &str, bytes: &[u8]) -> io::Result<()> {
+pub fn stage_upload(
+    directory: &Dir,
+    id: &str,
+    bytes: &[u8],
+    max_staging_bytes: u64,
+) -> io::Result<()> {
     let temporary = upload_staging_name(id)?;
     check_storage_limits(
         directory,
         bytes.len() as u64,
         MAX_USER_STORAGE_BYTES,
-        MAX_STAGING_BYTES,
+        max_staging_bytes.max(MAX_STAGING_BYTES),
     )?;
     let mut options = OpenOptions::new();
     options
@@ -387,17 +392,17 @@ mod tests {
         let root = Dir::open_ambient_dir(temp.path(), ambient_authority()).unwrap();
         let first = "11111111111111111111111111111111";
         let second = "22222222222222222222222222222222";
-        stage_upload(&root, first, b"first").unwrap();
-        assert!(stage_upload(&root, first, b"overwritten").is_err());
+        stage_upload(&root, first, b"first", MAX_STAGING_BYTES).unwrap();
+        assert!(stage_upload(&root, first, b"overwritten", MAX_STAGING_BYTES).is_err());
         publish_staged(&root, first, "data.zar").unwrap();
         remove_staging(&root, first).unwrap();
-        stage_upload(&root, second, b"second").unwrap();
+        stage_upload(&root, second, b"second", MAX_STAGING_BYTES).unwrap();
         assert!(publish_staged(&root, second, "data.zar").is_err());
         remove_staging(&root, second).unwrap();
         assert_eq!(fs::read(temp.path().join("data.zar")).unwrap(), b"first");
         assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
         assert!(publish_staged(&root, first, "../escape.zar").is_err());
-        assert!(stage_upload(&root, "../escape", b"bad").is_err());
+        assert!(stage_upload(&root, "../escape", b"bad", MAX_STAGING_BYTES).is_err());
     }
 
     #[test]
@@ -425,7 +430,7 @@ mod tests {
         let root = Dir::open_ambient_dir(temp.path(), ambient_authority()).unwrap();
         fs::write(temp.path().join("data.zar"), b"old").unwrap();
         let id = "33333333333333333333333333333333";
-        stage_upload(&root, id, b"new").unwrap();
+        stage_upload(&root, id, b"new", MAX_STAGING_BYTES).unwrap();
         assert_eq!(fs::read(temp.path().join("data.zar")).unwrap(), b"old");
         replace_with_staged(&root, id, "data.zar").unwrap();
         assert_eq!(fs::read(temp.path().join("data.zar")).unwrap(), b"new");
@@ -442,7 +447,7 @@ mod tests {
             let journal = crate::journal::Journal::default();
             let operation = journal.begin(&directory, "alice", ID).unwrap();
             operation.prepared().unwrap();
-            stage_upload(&directory, ID, b"complete archive").unwrap();
+            stage_upload(&directory, ID, b"complete archive", MAX_STAGING_BYTES).unwrap();
             if std::env::var(PHASE_VARIABLE).unwrap() == "published" {
                 operation.publishing().unwrap();
                 publish_staged(&directory, ID, "data.zar").unwrap();

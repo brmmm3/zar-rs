@@ -21,6 +21,10 @@ use zeroize::Zeroizing;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
+const DEFAULT_MAX_TRANSFER_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_CONFIGURED_TRANSFER_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+const MAX_TOTAL_HEADER_BYTES: u64 = 256 * 1024 * 1024;
+
 #[derive(Parser)]
 #[command(about = "Access ZAR archives over authenticated TLS")]
 struct Args {
@@ -371,6 +375,8 @@ struct Config {
     retry_count: usize,
     #[serde(default = "default_retry_delay_ms")]
     retry_delay_ms: u64,
+    #[serde(default = "default_max_transfer_bytes")]
+    max_transfer_bytes: u64,
 }
 
 fn default_timeout() -> u64 {
@@ -382,6 +388,9 @@ fn default_retry_count() -> usize {
 }
 fn default_retry_delay_ms() -> u64 {
     100
+}
+fn default_max_transfer_bytes() -> u64 {
+    DEFAULT_MAX_TRANSFER_BYTES
 }
 
 fn read_login_password(path: Option<&Path>) -> Result<Zeroizing<Vec<u8>>> {
@@ -530,8 +539,13 @@ fn run() -> Result<()> {
     if let Some(delay) = args.retry_delay_ms {
         config.retry_delay_ms = delay;
     }
-    if config.timeout_seconds == 0 || config.retry_count > 8 || config.retry_delay_ms > 60_000 {
-        return Err("invalid timeout or retry settings".into());
+    if config.timeout_seconds == 0
+        || config.retry_count > 8
+        || config.retry_delay_ms > 60_000
+        || config.max_transfer_bytes == 0
+        || config.max_transfer_bytes > MAX_CONFIGURED_TRANSFER_BYTES
+    {
+        return Err("invalid timeout, retry, or transfer-limit settings".into());
     }
     let timeout = Duration::from_secs(config.timeout_seconds);
     let address = config
@@ -846,6 +860,7 @@ fn run() -> Result<()> {
                     archive_password_file,
                     password_for,
                 },
+                config.max_transfer_bytes,
                 operations::StreamRecoveryOptions {
                     max_reconnects: config.retry_count,
                     reconnect_delay: Duration::from_millis(config.retry_delay_ms),
@@ -1375,6 +1390,7 @@ fn run() -> Result<()> {
                     })
                 },
                 uses_archive_passwords,
+                config.max_transfer_bytes,
                 operations::StreamRecoveryOptions {
                     max_reconnects: config.retry_count,
                     reconnect_delay: Duration::from_millis(config.retry_delay_ms),
@@ -1458,9 +1474,9 @@ fn snapshot_directory(
     source: &Path,
     patterns: &[String],
     include_metadata: bool,
+    max_transfer_bytes: u64,
 ) -> Result<Vec<u8>> {
-    const LIMIT: u64 = 32 * 1024 * 1024;
-    const MAX_ENTRIES: usize = 8192;
+    const MAX_ENTRIES: usize = 500_000;
     type SnapshotFile = (String, Vec<u8>, Option<zarlib::EntryMetadata>);
     type SnapshotDirectory = (String, Option<zarlib::EntryMetadata>);
     type SnapshotSpecial = (String, zarlib::TocChange, Option<zarlib::EntryMetadata>);
@@ -1532,12 +1548,14 @@ fn snapshot_directory(
                     let mut file = directory.open_with(&name, &options)?.into_std();
                     file.try_lock_shared()?;
                     let before = file.metadata()?;
-                    if !before.is_file() || before.len() > LIMIT.saturating_sub(total) {
+                    if !before.is_file()
+                        || before.len() > max_transfer_bytes.saturating_sub(total)
+                    {
                         return Err("upload size limit exceeded".into());
                     }
                     let mut bytes = Vec::new();
                     (&mut file)
-                        .take(LIMIT - total + 1)
+                        .take(max_transfer_bytes - total + 1)
                         .read_to_end(&mut bytes)?;
                     let after = file.metadata()?;
                     let changed = before.len() != after.len()
@@ -1556,7 +1574,7 @@ fn snapshot_directory(
                     total = total
                         .checked_add(bytes.len() as u64)
                         .ok_or("upload size overflow")?;
-                    if total > LIMIT {
+                    if total > max_transfer_bytes {
                         return Err("upload size limit exceeded".into());
                     }
                     let metadata = if include_metadata {
@@ -1689,7 +1707,7 @@ fn snapshot_directory(
         operations::EncodingOptions::default(),
         None,
     )?;
-    if archive.get_ref().len() as u64 > LIMIT {
+    if archive.get_ref().len() as u64 > max_transfer_bytes {
         return Err("upload size limit exceeded".into());
     }
     Ok(archive.into_inner())
@@ -1698,10 +1716,10 @@ fn snapshot_directory(
 fn upload_archive<T: Read + Write>(
     mut connection: T,
     options: UploadArchiveOptions,
+    max_transfer_bytes: u64,
     recovery: operations::StreamRecoveryOptions,
     mut reconnect: impl FnMut(&str) -> std::io::Result<T>,
 ) -> Result<()> {
-    const LIMIT: u64 = 32 * 1024 * 1024;
     let new_password = options
         .new_commit_password_file
         .as_deref()
@@ -1713,9 +1731,17 @@ fn upload_archive<T: Read + Write>(
     )?;
     let path_metadata = fs::symlink_metadata(&options.source)?;
     let bytes = if path_metadata.is_dir() {
-        snapshot_directory(&options.source, &options.patterns, options.include_metadata)?
+        snapshot_directory(
+            &options.source,
+            &options.patterns,
+            options.include_metadata,
+            max_transfer_bytes,
+        )?
     } else {
-        if !options.patterns.is_empty() || !path_metadata.is_file() || path_metadata.len() > LIMIT {
+        if !options.patterns.is_empty()
+            || !path_metadata.is_file()
+            || path_metadata.len() > max_transfer_bytes
+        {
             return Err("invalid upload source or size".into());
         }
         let parent = options
@@ -1741,7 +1767,9 @@ fn upload_archive<T: Read + Write>(
         file.try_lock_shared()?;
         let before = file.metadata()?;
         let mut bytes = Vec::new();
-        (&mut file).take(LIMIT + 1).read_to_end(&mut bytes)?;
+        (&mut file)
+            .take(max_transfer_bytes + 1)
+            .read_to_end(&mut bytes)?;
         let after = file.metadata()?;
         let path_after = fs::symlink_metadata(&options.source)?;
         let changed = !before.is_file()
@@ -1760,7 +1788,7 @@ fn upload_archive<T: Read + Write>(
                 || before.ctime() != after.ctime()
                 || before.ctime_nsec() != after.ctime_nsec()
         };
-        if changed || bytes.len() as u64 > LIMIT {
+        if changed || bytes.len() as u64 > max_transfer_bytes {
             return Err("upload source changed or exceeded the size limit".into());
         }
         bytes
@@ -1970,10 +1998,10 @@ fn download<T: Read + Write>(
     patterns: Vec<String>,
     destination: DownloadDestination<'_>,
     uses_archive_passwords: bool,
+    max_transfer_bytes: u64,
     recovery: operations::StreamRecoveryOptions,
     mut reconnect: impl FnMut(&str) -> std::io::Result<T>,
 ) -> Result<()> {
-    const MAX_DOWNLOAD_BYTES: u64 = 32 * 1024 * 1024;
     let Selection {
         namespace,
         archive,
@@ -1999,7 +2027,7 @@ fn download<T: Read + Write>(
     };
     let original = match &destination {
         DownloadDestination::Archive(archive) => match fs::symlink_metadata(archive.path) {
-            Ok(_) => Some(snapshot_local_archive(archive.path, MAX_DOWNLOAD_BYTES)?),
+            Ok(_) => Some(snapshot_local_archive(archive.path, max_transfer_bytes)?),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound && !archive.append => None,
             Err(error) => return Err(error.into()),
         },
@@ -2053,7 +2081,7 @@ fn download<T: Read + Write>(
     operations::receive_recoverable_stream(
         &mut LimitedWriter {
             output: temporary.as_file_mut(),
-            remaining: MAX_DOWNLOAD_BYTES,
+            remaining: max_transfer_bytes,
         },
         recovery,
         || {
@@ -2077,9 +2105,9 @@ fn download<T: Read + Write>(
         operations::ArchiveListingLimits {
             validation: zarlib::CommitValidationLimits::default(),
             max_commits: 1,
-            max_total_header_size: 16 * 1024 * 1024,
+            max_total_header_size: MAX_TOTAL_HEADER_BYTES,
         },
-        MAX_DOWNLOAD_BYTES,
+        max_transfer_bytes,
     )?;
     match destination {
         DownloadDestination::Archive(ArchiveDestination {
@@ -2111,9 +2139,9 @@ fn download<T: Read + Write>(
                     operations::ArchiveListingLimits {
                         validation: zarlib::CommitValidationLimits::default(),
                         max_commits: 1,
-                        max_total_header_size: 16 * 1024 * 1024,
+                        max_total_header_size: MAX_TOTAL_HEADER_BYTES,
                     },
-                    MAX_DOWNLOAD_BYTES,
+                    max_transfer_bytes,
                 )?;
                 temporary.as_file_mut().set_len(0)?;
                 temporary.as_file_mut().seek(SeekFrom::Start(0))?;
@@ -2126,7 +2154,7 @@ fn download<T: Read + Write>(
                 let limits = operations::ArchiveListingLimits {
                     validation: zarlib::CommitValidationLimits::default(),
                     max_commits: 1,
-                    max_total_header_size: 16 * 1024 * 1024,
+                    max_total_header_size: MAX_TOTAL_HEADER_BYTES,
                 };
                 let ids = operations::list_commit_ids_from_reader_with_limits(
                     &mut std::io::Cursor::new(&bytes),
@@ -2154,7 +2182,7 @@ fn download<T: Read + Write>(
                         None
                     }),
                     limits,
-                    MAX_DOWNLOAD_BYTES,
+                    max_transfer_bytes,
                     operations::PasswordWorkLimits {
                         max_memory_kib: 131_072,
                         max_iterations: 4,
@@ -2173,7 +2201,7 @@ fn download<T: Read + Write>(
                 let limits = operations::ArchiveListingLimits {
                     validation: zarlib::CommitValidationLimits::default(),
                     max_commits: 512,
-                    max_total_header_size: 16 * 1024 * 1024,
+                    max_total_header_size: MAX_TOTAL_HEADER_BYTES,
                 };
                 let local_passwords =
                     load_archive_passwords(local_password_file, local_password_for)?;
@@ -2191,7 +2219,7 @@ fn download<T: Read + Write>(
                         password,
                         zarlib::ContentAead::Aes256Gcm,
                         limits,
-                        MAX_DOWNLOAD_BYTES,
+                        max_transfer_bytes,
                         operations::PasswordWorkLimits {
                             max_memory_kib: 131_072,
                             max_iterations: 4,
@@ -2204,7 +2232,7 @@ fn download<T: Read + Write>(
                         &original,
                         &overlay,
                         limits,
-                        MAX_DOWNLOAD_BYTES,
+                        max_transfer_bytes,
                     )?
                 };
                 if let Some(password) = &password {
@@ -2224,13 +2252,13 @@ fn download<T: Read + Write>(
                     &output_passwords,
                     &operations::FilterSet::default(),
                     limits,
-                    MAX_DOWNLOAD_BYTES,
+                    max_transfer_bytes,
                 )?;
                 temporary.as_file_mut().set_len(0)?;
                 temporary.as_file_mut().seek(SeekFrom::Start(0))?;
                 temporary.as_file_mut().write_all(&appended)?;
                 temporary.as_file().sync_all()?;
-                if snapshot_local_archive(path, MAX_DOWNLOAD_BYTES)? != original {
+                if snapshot_local_archive(path, max_transfer_bytes)? != original {
                     return Err("local archive changed before publication".into());
                 }
                 temporary.persist(path).map_err(|error| error.error)?;
@@ -2250,7 +2278,7 @@ fn download<T: Read + Write>(
                 operations::ArchiveListingLimits {
                     validation: zarlib::CommitValidationLimits::default(),
                     max_commits: 1,
-                    max_total_header_size: 16 * 1024 * 1024,
+                    max_total_header_size: MAX_TOTAL_HEADER_BYTES,
                 },
             )?;
             directory::publish_view(path, files, &toc, overwrite)?;
@@ -2431,7 +2459,13 @@ mod tests {
         fs::create_dir(temp.path().join("nested")).unwrap();
         fs::write(temp.path().join("nested/keep.txt"), b"kept").unwrap();
         fs::write(temp.path().join("skip.bin"), b"skipped").unwrap();
-        let archive = snapshot_directory(temp.path(), &["*.txt".into()], false).unwrap();
+        let archive = snapshot_directory(
+            temp.path(),
+            &["*.txt".into()],
+            false,
+            DEFAULT_MAX_TRANSFER_BYTES,
+        )
+        .unwrap();
         let files = operations::extract_archive_reader_to_memory_with_limits(
             &mut std::io::Cursor::new(archive),
             operations::CommitSelection::default(),
@@ -2448,7 +2482,8 @@ mod tests {
         assert_eq!(files.len(), 1);
         assert_eq!(files["nested/keep.txt"], b"kept");
         fs::create_dir(temp.path().join("empty")).unwrap();
-        let archive = snapshot_directory(temp.path(), &[], false).unwrap();
+        let archive =
+            snapshot_directory(temp.path(), &[], false, DEFAULT_MAX_TRANSFER_BYTES).unwrap();
         let toc = operations::list_archive_reader_with_selection_and_limits(
             &mut std::io::Cursor::new(archive),
             operations::CommitSelection::default(),
@@ -2467,12 +2502,23 @@ mod tests {
     }
 
     #[test]
+    fn folder_snapshot_uses_configured_transfer_limit() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::write(temp.path().join("file.txt"), b"payload").unwrap();
+
+        let error = snapshot_directory(temp.path(), &[], false, 6).unwrap_err();
+
+        assert!(error.to_string().contains("upload size limit exceeded"));
+    }
+
+    #[test]
     fn folder_snapshot_preserves_requested_metadata_and_empty_directories() {
         use std::io::{Seek, SeekFrom};
         let temp = tempfile::tempdir().unwrap();
         fs::create_dir(temp.path().join("empty")).unwrap();
         fs::write(temp.path().join("file.txt"), b"content").unwrap();
-        let archive = snapshot_directory(temp.path(), &[], true).unwrap();
+        let archive =
+            snapshot_directory(temp.path(), &[], true, DEFAULT_MAX_TRANSFER_BYTES).unwrap();
         let offset = u64::from_le_bytes(archive[4..12].try_into().unwrap());
         let mut reader = std::io::Cursor::new(archive);
         reader.seek(SeekFrom::Start(offset)).unwrap();
@@ -2502,7 +2548,7 @@ mod tests {
         fs::write(&path, b"content").unwrap();
         let file = std::fs::File::open(path).unwrap();
         file.try_lock().unwrap();
-        assert!(snapshot_directory(temp.path(), &[], false).is_err());
+        assert!(snapshot_directory(temp.path(), &[], false, DEFAULT_MAX_TRANSFER_BYTES).is_err());
     }
 
     #[test]
@@ -2525,7 +2571,13 @@ mod tests {
             panic!("cannot create test symlink: {error}");
         }
         for include_metadata in [false, true] {
-            let archive = snapshot_directory(temp.path(), &[], include_metadata).unwrap();
+            let archive = snapshot_directory(
+                temp.path(),
+                &[],
+                include_metadata,
+                DEFAULT_MAX_TRANSFER_BYTES,
+            )
+            .unwrap();
             let offset = u64::from_le_bytes(archive[4..12].try_into().unwrap());
             let mut reader = std::io::Cursor::new(archive);
             reader.set_position(offset);
@@ -2542,7 +2594,13 @@ mod tests {
                 include_metadata
             );
         }
-        let archive = snapshot_directory(temp.path(), &["*.txt".into()], false).unwrap();
+        let archive = snapshot_directory(
+            temp.path(),
+            &["*.txt".into()],
+            false,
+            DEFAULT_MAX_TRANSFER_BYTES,
+        )
+        .unwrap();
         let toc = operations::list_archive_reader_with_selection(
             &mut std::io::Cursor::new(archive),
             operations::CommitSelection::default(),
@@ -2566,7 +2624,8 @@ mod tests {
                 .unwrap()
                 .success()
         );
-        let archive = snapshot_directory(temp.path(), &[], true).unwrap();
+        let archive =
+            snapshot_directory(temp.path(), &[], true, DEFAULT_MAX_TRANSFER_BYTES).unwrap();
         let offset = u64::from_le_bytes(archive[4..12].try_into().unwrap());
         let mut reader = std::io::Cursor::new(archive);
         reader.set_position(offset);
@@ -2590,7 +2649,9 @@ mod tests {
         fs::create_dir(temp.path().join("source")).unwrap();
         symlink("source", temp.path().join("link")).unwrap();
         let source = format!("{}/", temp.path().join("link").display());
-        assert!(snapshot_directory(Path::new(&source), &[], false).is_err());
+        assert!(
+            snapshot_directory(Path::new(&source), &[], false, DEFAULT_MAX_TRANSFER_BYTES).is_err()
+        );
     }
 
     #[test]
@@ -2708,6 +2769,7 @@ mod tests {
                 preserve_entries: false,
             }),
             false,
+            DEFAULT_MAX_TRANSFER_BYTES,
             operations::StreamRecoveryOptions {
                 max_reconnects: 2,
                 reconnect_delay: Duration::ZERO,
@@ -2877,6 +2939,7 @@ mod tests {
                     })
                 },
                 false,
+                DEFAULT_MAX_TRANSFER_BYTES,
                 operations::StreamRecoveryOptions {
                     max_reconnects: 0,
                     reconnect_delay: Duration::ZERO,

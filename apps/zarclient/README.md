@@ -143,6 +143,9 @@ username, connection and I/O timeouts, retry count, and retry delay through
 settings. Require verified TLS and username/password authentication; never
 fall back to plaintext or disable certificate or hostname verification. A
 recovery connection repeats TLS verification, authentication, and authorization.
+Configure `max_transfer_bytes` to bound encoded uploads/downloads and selected
+uncompressed content (default 32 MiB, maximum 2 GiB). Larger values may require
+substantially more memory.
 
 Read the login password from a protected file or an interactive prompt, not
 from command-line arguments or logs. Password-file bytes are used exactly,
@@ -183,8 +186,8 @@ local history, supply `--local-archive-password-file` or repeat
 `--local-password-for COMMIT_ID=FILE`, and use `--new-commit-password-file`
 for the new encrypted commit. Local archive passwords are not sent to the server. The
 client stages and validates the result before
-replacement. Retained blocks and the appended commit share a 32 MiB expanded
-data limit. The destination is compared with its original snapshot before
+replacement. Retained blocks and the appended commit share the configured
+`max_transfer_bytes` expanded-data limit. The destination is compared with its original snapshot before
 replacement, but an uncooperative writer can race that comparison. Metadata
 can be included in a local ZAR with `--metadata` (or `--include-metadata`),
 subject to `read-metadata` permission. See the server status

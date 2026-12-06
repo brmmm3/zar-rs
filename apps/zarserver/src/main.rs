@@ -21,7 +21,13 @@ use std::sync::{
 use std::time::{Duration, Instant};
 use zarlib::{TocEntry, auth, operations, tls};
 
-const MAX_SNAPSHOT_BYTES: u64 = 32 * 1024 * 1024;
+const DEFAULT_MAX_TRANSFER_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_CONFIGURED_TRANSFER_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+const MAX_ARCHIVE_BLOCKS: u64 = 1_000_000;
+const MAX_FRAME_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
+const MAX_LOGICAL_HEADER_BYTES: usize = 64 * 1024 * 1024;
+const MAX_UNCOMPRESSED_BLOCK_BYTES: usize = 32 * 1024 * 1024;
+const MAX_TOTAL_HEADER_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_SNAPSHOTS: usize = 2;
 const STAGING_CLEANUP_INTERVAL: Duration = Duration::from_secs(60 * 60);
 const CAPABILITIES: &[&str] = &[
@@ -93,6 +99,8 @@ struct Config {
     login_attempts: u32,
     #[serde(default = "default_login_interval")]
     login_interval_seconds: u64,
+    #[serde(default = "default_max_transfer_bytes")]
+    max_transfer_bytes: u64,
 }
 
 fn default_timeout() -> u64 {
@@ -103,6 +111,9 @@ fn default_login_attempts() -> u32 {
 }
 fn default_login_interval() -> u64 {
     60
+}
+fn default_max_transfer_bytes() -> u64 {
+    DEFAULT_MAX_TRANSFER_BYTES
 }
 
 #[derive(Deserialize)]
@@ -136,6 +147,7 @@ struct State {
     requests_per_minute: u32,
     requests: Mutex<(Instant, u32)>,
     max_connections: usize,
+    max_transfer_bytes: u64,
     connections: AtomicUsize,
     snapshots: AtomicUsize,
     transfers: recovery::Registry,
@@ -512,11 +524,11 @@ struct UploadArchive {
     passwords: Option<protocol::PasswordManifest>,
 }
 
-struct LimitedUpload(Vec<u8>);
+struct LimitedUpload(Vec<u8>, u64);
 
 impl Write for LimitedUpload {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if bytes.len() as u64 > MAX_SNAPSHOT_BYTES.saturating_sub(self.0.len() as u64) {
+        if bytes.len() as u64 > self.1.saturating_sub(self.0.len() as u64) {
             return Err(io::Error::other("upload size limit exceeded"));
         }
         self.0.extend_from_slice(bytes);
@@ -610,14 +622,14 @@ fn list_entries(
     .map_err(|_| ("invalid_request", "invalid file pattern"))?;
     let (snapshot, _slot) = snapshot_archive(state, username, request.namespace, request.archive)?;
     let validation = zarlib::CommitValidationLimits {
-        max_frame_payload_size: 4 * 1024 * 1024,
-        max_logical_header_size: 4 * 1024 * 1024,
+        max_frame_payload_size: MAX_FRAME_PAYLOAD_BYTES,
+        max_logical_header_size: MAX_LOGICAL_HEADER_BYTES,
         ..Default::default()
     };
     let limits = operations::ArchiveListingLimits {
         validation,
         max_commits: 512,
-        max_total_header_size: 16 * 1024 * 1024,
+        max_total_header_size: MAX_TOTAL_HEADER_BYTES,
     };
     let mut reader = std::io::Cursor::new(snapshot);
     if request.passwords.is_some() {
@@ -828,15 +840,15 @@ fn prepare_download<'a>(
         request.archive.clone(),
     )?;
     let validation = zarlib::CommitValidationLimits {
-        max_frame_payload_size: 4 * 1024 * 1024,
-        max_logical_header_size: 4 * 1024 * 1024,
-        max_uncompressed_block_size: 8 * 1024 * 1024,
-        max_blocks: 8192,
+        max_frame_payload_size: MAX_FRAME_PAYLOAD_BYTES,
+        max_logical_header_size: MAX_LOGICAL_HEADER_BYTES,
+        max_uncompressed_block_size: MAX_UNCOMPRESSED_BLOCK_BYTES,
+        max_blocks: MAX_ARCHIVE_BLOCKS,
     };
     let limits = operations::ArchiveListingLimits {
         validation,
         max_commits: 512,
-        max_total_header_size: 16 * 1024 * 1024,
+        max_total_header_size: MAX_TOTAL_HEADER_BYTES,
     };
     let mut reader = std::io::Cursor::new(&snapshot);
     if request.passwords.is_some() {
@@ -915,7 +927,7 @@ fn prepare_download<'a>(
         passwords,
         &filters,
         limits,
-        MAX_SNAPSHOT_BYTES,
+        state.max_transfer_bytes,
     )
     .map_err(|_| {
         (
@@ -953,7 +965,7 @@ fn prepare_download<'a>(
                 include_special_entries: request.directory,
             },
             limits,
-            MAX_SNAPSHOT_BYTES,
+            state.max_transfer_bytes,
         )
         .map_err(|_| {
             (
@@ -963,7 +975,7 @@ fn prepare_download<'a>(
         })?;
         output = std::io::Cursor::new(archive);
     }
-    if output.get_ref().len() as u64 > MAX_SNAPSHOT_BYTES {
+    if output.get_ref().len() as u64 > state.max_transfer_bytes {
         return Err(("resource_limit", "selected archive is too large"));
     }
     Ok(PreparedDownload {
@@ -1002,13 +1014,13 @@ fn snapshot_from_source(
                 let name = archive
                     .as_deref()
                     .ok_or(("invalid_request", "archive name is required"))?;
-                archives::snapshot(directory, name, MAX_SNAPSHOT_BYTES)
+                archives::snapshot(directory, name, state.max_transfer_bytes)
             }
             Some(PublicSource::File { directory, name }) => {
                 if archive.is_some() {
                     return Err(("invalid_request", "archive name is not allowed"));
                 }
-                archives::snapshot(directory, name, MAX_SNAPSHOT_BYTES)
+                archives::snapshot(directory, name, state.max_transfer_bytes)
             }
             None => return Err(("not_found", "archive not found")),
         },
@@ -1021,7 +1033,7 @@ fn snapshot_from_source(
                 .open_dir_nofollow(format!("user_{username}"))
                 .map_err(|_| ("not_found", "archive not found"))?;
             let name = archive.unwrap_or_else(|| format!("{username}.zar"));
-            archives::snapshot(&directory, &name, MAX_SNAPSHOT_BYTES)
+            archives::snapshot(&directory, &name, state.max_transfer_bytes)
         }
     }
     .map_err(|error| match error.kind() {
@@ -1043,7 +1055,7 @@ fn list_commits(
     }
     let (snapshot, _slot) = snapshot_archive(state, username, request.namespace, request.archive)?;
     let validation = zarlib::CommitValidationLimits {
-        max_frame_payload_size: 4 * 1024 * 1024,
+        max_frame_payload_size: MAX_FRAME_PAYLOAD_BYTES,
         ..Default::default()
     };
     let ids = operations::list_commit_ids_from_reader_with_limits(
@@ -1106,6 +1118,9 @@ fn portable_username(name: &str) -> bool {
 fn build_state(config: Config) -> Result<(String, Arc<State>)> {
     if config.name.is_empty() || config.timeout_seconds == 0 {
         return Err("server name and timeout must be nonempty".into());
+    }
+    if config.max_transfer_bytes == 0 || config.max_transfer_bytes > MAX_CONFIGURED_TRANSFER_BYTES {
+        return Err("max_transfer_bytes must be between 1 byte and 2 GiB".into());
     }
     if config.data.is_none() && config.user_data.is_none() {
         return Err("at least one data source is required".into());
@@ -1198,6 +1213,7 @@ fn build_state(config: Config) -> Result<(String, Arc<State>)> {
             requests_per_minute: config.requests_per_minute,
             requests: Mutex::new((Instant::now(), 0)),
             max_connections: config.max_connections,
+            max_transfer_bytes: config.max_transfer_bytes,
             connections: AtomicUsize::new(0),
             snapshots: AtomicUsize::new(0),
             transfers: recovery::Registry::default(),
@@ -1248,11 +1264,11 @@ fn delete_archive(
     let directory = root
         .open_dir_nofollow(format!("user_{username}"))
         .map_err(|_| ("not_found", "archive not found"))?;
-    archives::snapshot(&directory, &name, MAX_SNAPSHOT_BYTES).map_err(|error| {
-        match error.kind() {
-            std::io::ErrorKind::NotFound => ("not_found", "archive not found"),
-            _ => ("invalid_archive", "archive unavailable or changed"),
-        }
+    archives::snapshot(&directory, &name, state.max_transfer_bytes).map_err(|error| match error
+        .kind()
+    {
+        std::io::ErrorKind::NotFound => ("not_found", "archive not found"),
+        _ => ("invalid_archive", "archive unavailable or changed"),
     })?;
     journal::sync_directory(&directory)
         .map_err(|_| ("unsupported", "durable publication unavailable"))?;
@@ -1339,7 +1355,7 @@ fn rename_archive(
     let directory = root
         .open_dir_nofollow(format!("user_{username}"))
         .map_err(|_| ("not_found", "archive not found"))?;
-    let original = archives::snapshot(&directory, &source, MAX_SNAPSHOT_BYTES)
+    let original = archives::snapshot(&directory, &source, state.max_transfer_bytes)
         .map_err(|_| ("invalid_archive", "archive unavailable or changed"))?;
     if list_archives(state, username, Namespace::Public)
         .map_err(|_| ("internal", "archive listing unavailable"))?
@@ -1361,7 +1377,7 @@ fn rename_archive(
     operation
         .prepared()
         .map_err(|_| ("internal", "operation journal unavailable"))?;
-    if !archives::snapshot(&directory, &source, MAX_SNAPSHOT_BYTES)
+    if !archives::snapshot(&directory, &source, state.max_transfer_bytes)
         .is_ok_and(|current| current == original)
     {
         operation
@@ -1374,9 +1390,9 @@ fn rename_archive(
         .map_err(|_| ("unknown", "operation outcome is unknown"))?;
     archives::link_archive(&directory, &source, &request.destination)
         .map_err(|_| ("unknown", "operation outcome is unknown"))?;
-    if !archives::snapshot(&directory, &request.destination, MAX_SNAPSHOT_BYTES)
+    if !archives::snapshot(&directory, &request.destination, state.max_transfer_bytes)
         .is_ok_and(|current| current == original)
-        || !archives::snapshot(&directory, &source, MAX_SNAPSHOT_BYTES)
+        || !archives::snapshot(&directory, &source, state.max_transfer_bytes)
             .is_ok_and(|current| current == original)
     {
         return Err(("unknown", "operation outcome is unknown"));
@@ -1679,7 +1695,7 @@ fn mutate_entries(
     let directory = root
         .open_dir_nofollow(format!("user_{username}"))
         .map_err(|_| ("not_found", "archive not found"))?;
-    let original = archives::snapshot(&directory, name, MAX_SNAPSHOT_BYTES)
+    let original = archives::snapshot(&directory, name, state.max_transfer_bytes)
         .map_err(|_| ("invalid_archive", "archive unavailable or changed"))?;
     journal::sync_directory(&directory)
         .map_err(|_| ("unsupported", "durable publication unavailable"))?;
@@ -1697,13 +1713,13 @@ fn mutate_entries(
     let prepare = || -> std::result::Result<(), (&'static str, &'static str)> {
         let limits = operations::ArchiveListingLimits {
             validation: zarlib::CommitValidationLimits {
-                max_frame_payload_size: 4 * 1024 * 1024,
-                max_logical_header_size: 4 * 1024 * 1024,
-                max_uncompressed_block_size: 8 * 1024 * 1024,
-                max_blocks: 8192,
+                max_frame_payload_size: MAX_FRAME_PAYLOAD_BYTES,
+                max_logical_header_size: MAX_LOGICAL_HEADER_BYTES,
+                max_uncompressed_block_size: MAX_UNCOMPRESSED_BLOCK_BYTES,
+                max_blocks: MAX_ARCHIVE_BLOCKS,
             },
             max_commits: 512,
-            max_total_header_size: 16 * 1024 * 1024,
+            max_total_header_size: MAX_TOTAL_HEADER_BYTES,
         };
         let passwords = match &mutation {
             EntryMutation::CommitDetails { passwords, .. }
@@ -1734,7 +1750,7 @@ fn mutate_entries(
             passwords,
             &operations::FilterSet::default(),
             limits,
-            MAX_SNAPSHOT_BYTES,
+            state.max_transfer_bytes,
         )
         .map_err(|_| ("invalid_archive", "archive cannot be validated"))?;
         let updated = match &mutation {
@@ -1743,7 +1759,7 @@ fn mutate_entries(
                     &original,
                     paths,
                     limits,
-                    MAX_SNAPSHOT_BYTES,
+                    state.max_transfer_bytes,
                 )
             }
             EntryMutation::Rename(paths) => {
@@ -1751,7 +1767,7 @@ fn mutate_entries(
                     &original,
                     paths,
                     limits,
-                    MAX_SNAPSHOT_BYTES,
+                    state.max_transfer_bytes,
                 )
             }
             EntryMutation::EncryptedDelete {
@@ -1768,7 +1784,7 @@ fn mutate_entries(
                     zarlib::EncryptionScope::HeaderAndData,
                 )),
                 limits,
-                MAX_SNAPSHOT_BYTES,
+                state.max_transfer_bytes,
                 work,
             ),
             EntryMutation::EncryptedRename {
@@ -1785,7 +1801,7 @@ fn mutate_entries(
                     zarlib::EncryptionScope::HeaderAndData,
                 )),
                 limits,
-                MAX_SNAPSHOT_BYTES,
+                state.max_transfer_bytes,
                 work,
             ),
             EntryMutation::RemoveCommits {
@@ -1796,7 +1812,7 @@ fn mutate_entries(
                 commit_ids,
                 passwords,
                 limits,
-                MAX_SNAPSHOT_BYTES,
+                state.max_transfer_bytes,
                 work,
             ),
             EntryMutation::JoinCommits { from, to } => {
@@ -1805,7 +1821,7 @@ fn mutate_entries(
                     from,
                     to,
                     limits,
-                    MAX_SNAPSHOT_BYTES,
+                    state.max_transfer_bytes,
                 )
             }
             EntryMutation::EncryptedJoin {
@@ -1824,7 +1840,7 @@ fn mutate_entries(
                     zarlib::EncryptionScope::HeaderAndData,
                 )),
                 limits,
-                MAX_SNAPSHOT_BYTES,
+                state.max_transfer_bytes,
                 work,
             ),
             EntryMutation::ChangeEncryption {
@@ -1858,7 +1874,7 @@ fn mutate_entries(
                     passwords,
                     change,
                     limits,
-                    MAX_SNAPSHOT_BYTES,
+                    state.max_transfer_bytes,
                     work,
                 )
             }
@@ -1868,7 +1884,7 @@ fn mutate_entries(
                     set,
                     remove,
                     limits,
-                    MAX_SNAPSHOT_BYTES,
+                    state.max_transfer_bytes,
                 )
             }
             EntryMutation::EncryptedMetadata {
@@ -1887,7 +1903,7 @@ fn mutate_entries(
                     zarlib::EncryptionScope::HeaderAndData,
                 )),
                 limits,
-                MAX_SNAPSHOT_BYTES,
+                state.max_transfer_bytes,
                 work,
             ),
             EntryMutation::CommitDetails {
@@ -1920,20 +1936,21 @@ fn mutate_entries(
                     operations::CommitDetailsUpdate { name, description },
                     passwords,
                     limits,
-                    MAX_SNAPSHOT_BYTES,
+                    state.max_transfer_bytes,
                     work,
                 )
             }
         }
         .map_err(|_| ("invalid_request", "archive or paths cannot be updated"))?;
-        archives::stage_upload(&directory, operation_id, &updated).map_err(|error| {
-            if error.kind() == std::io::ErrorKind::StorageFull {
-                ("resource_limit", "user storage limit exceeded")
-            } else {
-                ("internal", "staging unavailable")
-            }
-        })?;
-        if !archives::snapshot(&directory, name, MAX_SNAPSHOT_BYTES)
+        archives::stage_upload(&directory, operation_id, &updated, state.max_transfer_bytes)
+            .map_err(|error| {
+                if error.kind() == std::io::ErrorKind::StorageFull {
+                    ("resource_limit", "user storage limit exceeded")
+                } else {
+                    ("internal", "staging unavailable")
+                }
+            })?;
+        if !archives::snapshot(&directory, name, state.max_transfer_bytes)
             .is_ok_and(|current| current == original)
         {
             let _ = archives::remove_staging(&directory, operation_id);
@@ -1997,16 +2014,17 @@ fn validate_upload(
     bytes: Vec<u8>,
     include_metadata: bool,
     new_password: Option<&[u8]>,
+    max_transfer_bytes: u64,
 ) -> std::result::Result<Vec<u8>, (&'static str, &'static str)> {
     let limits = operations::ArchiveListingLimits {
         validation: zarlib::CommitValidationLimits {
-            max_frame_payload_size: 4 * 1024 * 1024,
-            max_logical_header_size: 4 * 1024 * 1024,
-            max_uncompressed_block_size: 8 * 1024 * 1024,
-            max_blocks: 8192,
+            max_frame_payload_size: MAX_FRAME_PAYLOAD_BYTES,
+            max_logical_header_size: MAX_LOGICAL_HEADER_BYTES,
+            max_uncompressed_block_size: MAX_UNCOMPRESSED_BLOCK_BYTES,
+            max_blocks: MAX_ARCHIVE_BLOCKS,
         },
         max_commits: 1,
-        max_total_header_size: 4 * 1024 * 1024,
+        max_total_header_size: MAX_TOTAL_HEADER_BYTES,
     };
     let mut reader = std::io::Cursor::new(&bytes);
     let files = operations::extract_archive_reader_to_memory_with_limits(
@@ -2015,7 +2033,7 @@ fn validate_upload(
         &operations::PasswordSet::default(),
         &operations::FilterSet::default(),
         limits,
-        MAX_SNAPSHOT_BYTES,
+        max_transfer_bytes,
     )
     .map_err(|_| ("invalid_archive", "uploaded archive cannot be validated"))?;
     if include_metadata {
@@ -2026,7 +2044,7 @@ fn validate_upload(
                 zarlib::ContentAead::Aes256Gcm,
                 zarlib::EncryptionScope::HeaderAndData,
                 limits,
-                MAX_SNAPSHOT_BYTES,
+                max_transfer_bytes,
             )
             .map_err(|_| ("invalid_archive", "uploaded archive cannot be encrypted")),
             None => Ok(bytes),
@@ -2085,7 +2103,7 @@ fn validate_upload(
         }),
     )
     .map_err(|_| ("invalid_archive", "uploaded archive cannot be rebuilt"))?;
-    if archive.get_ref().len() as u64 > MAX_SNAPSHOT_BYTES {
+    if archive.get_ref().len() as u64 > max_transfer_bytes {
         return Err(("resource_limit", "upload size limit exceeded"));
     }
     Ok(archive.into_inner())
@@ -2193,7 +2211,7 @@ fn upload_archive(
             .map_err(|_| ("internal", "upload staging unavailable"))?;
         let original = if request.append {
             Some(
-                archives::snapshot(&directory, &name, MAX_SNAPSHOT_BYTES)
+                archives::snapshot(&directory, &name, state.max_transfer_bytes)
                     .map_err(|_| ("invalid_archive", "archive unavailable or changed"))?,
             )
         } else {
@@ -2280,7 +2298,7 @@ fn upload_archive(
     let first = recovery::Connection::new(connection, None);
     let mut stream = Some(first.clone());
     let mut last = first;
-    let mut output = LimitedUpload(Vec::new());
+    let mut output = LimitedUpload(Vec::new(), state.max_transfer_bytes);
     let received = operations::receive_recoverable_stream(
         &mut output,
         operations::StreamRecoveryOptions {
@@ -2310,18 +2328,19 @@ fn upload_archive(
         } else {
             new_password.as_deref().map(Vec::as_slice)
         },
+        state.max_transfer_bytes,
     )
     .and_then(|mut archive| {
         if request.commit_name.is_some() || request.commit_description.is_some() {
             let limits = operations::ArchiveListingLimits {
                 validation: zarlib::CommitValidationLimits {
-                    max_frame_payload_size: 4 * 1024 * 1024,
-                    max_logical_header_size: 4 * 1024 * 1024,
-                    max_uncompressed_block_size: 8 * 1024 * 1024,
-                    max_blocks: 8192,
+                    max_frame_payload_size: MAX_FRAME_PAYLOAD_BYTES,
+                    max_logical_header_size: MAX_LOGICAL_HEADER_BYTES,
+                    max_uncompressed_block_size: MAX_UNCOMPRESSED_BLOCK_BYTES,
+                    max_blocks: MAX_ARCHIVE_BLOCKS,
                 },
                 max_commits: 1,
-                max_total_header_size: 4 * 1024 * 1024,
+                max_total_header_size: MAX_TOTAL_HEADER_BYTES,
             };
             let ids = operations::list_commit_ids_from_reader_with_limits(
                 &mut std::io::Cursor::new(&archive),
@@ -2352,7 +2371,7 @@ fn upload_archive(
                     new_password.as_deref().cloned()
                 }),
                 limits,
-                MAX_SNAPSHOT_BYTES,
+                state.max_transfer_bytes,
                 operations::PasswordWorkLimits {
                     max_memory_kib: 131_072,
                     max_iterations: 4,
@@ -2365,13 +2384,13 @@ fn upload_archive(
         if let Some(original) = &original {
             let limits = operations::ArchiveListingLimits {
                 validation: zarlib::CommitValidationLimits {
-                    max_frame_payload_size: 4 * 1024 * 1024,
-                    max_logical_header_size: 4 * 1024 * 1024,
-                    max_uncompressed_block_size: 8 * 1024 * 1024,
-                    max_blocks: 8192,
+                    max_frame_payload_size: MAX_FRAME_PAYLOAD_BYTES,
+                    max_logical_header_size: MAX_LOGICAL_HEADER_BYTES,
+                    max_uncompressed_block_size: MAX_UNCOMPRESSED_BLOCK_BYTES,
+                    max_blocks: MAX_ARCHIVE_BLOCKS,
                 },
                 max_commits: 512,
-                max_total_header_size: 16 * 1024 * 1024,
+                max_total_header_size: MAX_TOTAL_HEADER_BYTES,
             };
             let updated = if let Some(password) = &new_password {
                 operations::append_encrypted_archive_from_bytes_with_limits(
@@ -2381,7 +2400,7 @@ fn upload_archive(
                     password,
                     zarlib::ContentAead::Aes256Gcm,
                     limits,
-                    MAX_SNAPSHOT_BYTES,
+                    state.max_transfer_bytes,
                     operations::PasswordWorkLimits {
                         max_memory_kib: 131_072,
                         max_iterations: 4,
@@ -2394,7 +2413,7 @@ fn upload_archive(
                     original,
                     &archive,
                     limits,
-                    MAX_SNAPSHOT_BYTES,
+                    state.max_transfer_bytes,
                 )
             }
             .map_err(|_| ("invalid_archive", "archive cannot be appended"))?;
@@ -2417,7 +2436,7 @@ fn upload_archive(
                 &output_passwords,
                 &operations::FilterSet::default(),
                 limits,
-                MAX_SNAPSHOT_BYTES,
+                state.max_transfer_bytes,
             )
             .map_err(|_| ("invalid_archive", "appended archive cannot be validated"))?;
             return Ok(updated);
@@ -2441,8 +2460,12 @@ fn upload_archive(
             Err(_) => Err(("unknown", "operation outcome is unknown")),
         },
         Ok(archive) => (|| {
-            if let Err(error) = archives::stage_upload(&directory, &request.operation_id, &archive)
-            {
+            if let Err(error) = archives::stage_upload(
+                &directory,
+                &request.operation_id,
+                &archive,
+                state.max_transfer_bytes,
+            ) {
                 operation
                     .failed()
                     .map_err(|_| ("unknown", "operation outcome is unknown"))?;
@@ -2453,7 +2476,7 @@ fn upload_archive(
                 });
             }
             if let Some(original) = &original
-                && !archives::snapshot(&directory, &name, MAX_SNAPSHOT_BYTES)
+                && !archives::snapshot(&directory, &name, state.max_transfer_bytes)
                     .is_ok_and(|current| current == *original)
             {
                 let _ = archives::remove_staging(&directory, &request.operation_id);
@@ -3522,6 +3545,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn upload_limit_uses_configured_transfer_size() {
+        let mut upload = LimitedUpload(Vec::new(), 3);
+        assert!(upload.write_all(b"123").is_ok());
+        assert!(upload.write_all(b"4").is_err());
+    }
+
+    #[test]
     fn upload_reconstruction_preserves_special_entries_without_metadata() {
         let link_path = zarlib::ArchivePath::new("link").unwrap();
         let pipe_path = zarlib::ArchivePath::new("pipe").unwrap();
@@ -3555,7 +3585,13 @@ mod tests {
         )
         .unwrap();
         for password in [None, Some(b"secret".as_slice())] {
-            let rebuilt = validate_upload(archive.get_ref().clone(), false, password).unwrap();
+            let rebuilt = validate_upload(
+                archive.get_ref().clone(),
+                false,
+                password,
+                DEFAULT_MAX_TRANSFER_BYTES,
+            )
+            .unwrap();
             let passwords = operations::PasswordSet::new(password.map(<[u8]>::to_vec));
             let limits = operations::ArchiveListingLimits {
                 validation: zarlib::CommitValidationLimits::default(),
@@ -3641,6 +3677,7 @@ mod tests {
             timeout_seconds: 30,
             login_attempts: 50,
             login_interval_seconds: 60,
+            max_transfer_bytes: DEFAULT_MAX_TRANSFER_BYTES,
         };
         let (_, state) = build_state(config()).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -3673,8 +3710,13 @@ mod tests {
         )
         .unwrap();
         let archive = archive.into_inner();
-        let encrypted =
-            validate_upload(archive.clone(), false, Some(b"new archive password")).unwrap();
+        let encrypted = validate_upload(
+            archive.clone(),
+            false,
+            Some(b"new archive password"),
+            DEFAULT_MAX_TRANSFER_BYTES,
+        )
+        .unwrap();
         let limits = operations::ArchiveListingLimits {
             validation: zarlib::CommitValidationLimits::default(),
             max_commits: 1,
@@ -3699,7 +3741,13 @@ mod tests {
             .unwrap()["hello.txt"],
             b"hello upload"
         );
-        let encrypted_metadata = validate_upload(archive.clone(), true, Some(b"password")).unwrap();
+        let encrypted_metadata = validate_upload(
+            archive.clone(),
+            true,
+            Some(b"password"),
+            DEFAULT_MAX_TRANSFER_BYTES,
+        )
+        .unwrap();
         let files = operations::extract_archive_reader_to_memory_with_limits(
             &mut std::io::Cursor::new(encrypted_metadata),
             operations::CommitSelection::default(),
@@ -5718,6 +5766,7 @@ mod tests {
             timeout_seconds: 30,
             login_attempts: 5,
             login_interval_seconds: 60,
+            max_transfer_bytes: DEFAULT_MAX_TRANSFER_BYTES,
         };
         let (_, state) = build_state(config()).unwrap();
         let writer = Permissions {
@@ -5983,6 +6032,7 @@ mod tests {
             timeout_seconds: 30,
             login_attempts: 10,
             login_interval_seconds: 60,
+            max_transfer_bytes: DEFAULT_MAX_TRANSFER_BYTES,
         };
         let archive = user_root.join("user_alice/alice.zar");
         let source = temp.path().join("secret.txt");
@@ -6311,6 +6361,7 @@ mod tests {
             timeout_seconds: 30,
             login_attempts: 10,
             login_interval_seconds: 60,
+            max_transfer_bytes: DEFAULT_MAX_TRANSFER_BYTES,
         };
         let mut first = std::io::Cursor::new(b"first".to_vec());
         let mut second = std::io::Cursor::new(b"second".to_vec());
@@ -7351,6 +7402,7 @@ mod tests {
             timeout_seconds: 5,
             login_attempts: 10,
             login_interval_seconds: 60,
+            max_transfer_bytes: DEFAULT_MAX_TRANSFER_BYTES,
         };
         let (_, state) = build_state(config).unwrap();
         assert!(
@@ -8111,6 +8163,7 @@ mod tests {
             timeout_seconds: 5,
             login_attempts: 5,
             login_interval_seconds: 60,
+            max_transfer_bytes: DEFAULT_MAX_TRANSFER_BYTES,
         };
         let (_, state) = build_state(config).unwrap();
         assert!(allow_request(&state));
