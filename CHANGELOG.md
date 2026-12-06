@@ -5,7 +5,7 @@ until a version is released.
 
 ## Unreleased
 
-## 0.20.0 - 2026-12-??
+## 0.20.0 - 2026-12-06
 
 ### Added
 
@@ -36,6 +36,8 @@ until a version is released.
   inputs in a new archive.
 - Added CoreZAR, a Swift package wrapping the czarlib API, with streaming
   adapters, tests, and native-library build scripts for supported platforms.
+- Added third-party license notices for egui's bundled fonts to desktop
+  installers and binary archives.
 
 ### Changed
 
@@ -52,6 +54,8 @@ until a version is released.
 - Expanded the illustrated zarg user guide and refreshed dialog screenshots.
 - Updated the version and checksum scripts to maintain the WASI npm example,
   winget installation example, and winget release hashes.
+- Switched Windows zarmount ProjFS support to `projfs-rs`, removing the
+  GPL-2.0-licensed `windows-projfs` dependency.
 
 ### Fixed
 
