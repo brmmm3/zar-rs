@@ -40,3 +40,5 @@ testdata/icons/
 testdata/duplicates/
 testdata/linux-4.0.1/
 testdata/linux-6.1.1/
+tmpdata/
+userdata/
