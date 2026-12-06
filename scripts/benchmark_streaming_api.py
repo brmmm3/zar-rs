@@ -10,6 +10,9 @@ Optional server/client modes use supplied JSON configs and run independently;
 client mode runs once without traffic shaping. Client config file paths are
 relative to the repository root, and local CA and password files can be
 supplied with --tls-ca and --password-file.
+Successful benchmark runs write a Markdown report to
+streaming-benchmark-report.md in the current directory; use --report to
+choose another path. Server-only mode does not produce a report.
 """
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ LINUX_4_PARTS = (
     ("mm", ("mm/**", "**/mm/**")),
 )
 UPLOAD_PATTERNS = ("*.c", "*.h", "**/*.c", "**/*.h")
+TransferResult = tuple[str, float, int]
 
 
 def command_result(command: list[str], *, capture: bool = False) -> str:
@@ -442,8 +446,8 @@ def run_transfer_suite(
     zarc_binary: Path,
     work: Path,
     remote_root: Path | None,
-) -> None:
-    results: list[tuple[str, float, int]] = []
+) -> list[TransferResult]:
+    results: list[TransferResult] = []
 
     def record(
         label: str,
@@ -565,6 +569,35 @@ def run_transfer_suite(
             f"{label:42} {elapsed:10.2f} {transferred:15,} "
             f"{transferred * 8 / elapsed / 1_000_000:10.2f}"
         )
+    return results
+
+
+def format_report_section(rate: int | None, results: list[TransferResult]) -> str:
+    heading = "Unshaped client run" if rate is None else f"{rate} Mbit/s"
+    lines = [
+        f"## {heading}",
+        "",
+        "| Transfer | Seconds | Archive bytes | Mbit/s |",
+        "| --- | ---: | ---: | ---: |",
+    ]
+    for label, elapsed, transferred in results:
+        label = label.replace("\\", "\\\\").replace("|", "\\|").replace("\n", " ")
+        speed = transferred * 8 / elapsed / 1_000_000
+        lines.append(f"| {label} | {elapsed:.2f} | {transferred:,} | {speed:.2f} |")
+    return "\n".join(lines)
+
+
+def write_report(path: Path, sections: list[str]) -> None:
+    report = (
+        "# Streaming API benchmark\n\n"
+        "Speed is archive bytes divided by end-to-end command time, including "
+        "preparation, transfer, validation, and publication; it is not wire throughput. "
+        "In client-only mode, upload sizes are estimated locally.\n\n"
+        + "\n\n".join(sections)
+        + "\n"
+    )
+    path.write_text(report, encoding="utf-8")
+    print(f"\nMarkdown report: {path.resolve()}", flush=True)
 
 
 def run_client_mode(
@@ -575,7 +608,7 @@ def run_client_mode(
     connect_port: int,
     tls_ca: Path | None = None,
     password_file: Path | None = None,
-) -> None:
+) -> list[TransferResult]:
     endpoint = format_endpoint(connect_ip, connect_port)
     overrides = validate_client_paths(client_config, tls_ca, password_file)
     tmpdata_root = ROOT / "tmpdata"
@@ -590,7 +623,7 @@ def run_client_mode(
             overrides,
         )
         print(f"\nBenchmark client: {endpoint} (no tc shaping)", flush=True)
-        run_transfer_suite(
+        return run_transfer_suite(
             None,
             client_binary,
             config,
@@ -606,7 +639,7 @@ def run_worker(
     client_binary: Path,
     zarc_binary: Path,
     user_helper: Path,
-) -> None:
+) -> list[TransferResult]:
     if rate not in RATES:
         raise ValueError(f"unsupported bandwidth rate: {rate}")
     for binary in (server_binary, client_binary, zarc_binary, user_helper):
@@ -711,7 +744,7 @@ def run_worker(
                 stderr=log_stream,
             )
             wait_for_server(process, port, server_log)
-            run_transfer_suite(
+            return run_transfer_suite(
                 rate,
                 client_binary,
                 client_config,
@@ -728,7 +761,8 @@ def run_worker(
                     print(f"zarserver log:\n{details}", file=sys.stderr)
 
 def build_release_binaries() -> Path:
-    command_result(
+    print("Building release binaries (zarserver, zarclient, zarc)...", flush=True)
+    subprocess.run(
         [
             "cargo",
             "build",
@@ -741,9 +775,12 @@ def build_release_binaries() -> Path:
             "-p",
             "zarlib-cli",
             "--bins",
-        ]
+        ],
+        cwd=ROOT,
+        check=True,
     )
-    command_result(
+    print("Building streaming user helper...", flush=True)
+    subprocess.run(
         [
             "cargo",
             "build",
@@ -753,8 +790,11 @@ def build_release_binaries() -> Path:
             "zarlib",
             "--example",
             "streaming_user",
-        ]
+        ],
+        cwd=ROOT,
+        check=True,
     )
+    print("Release builds complete.", flush=True)
     metadata = command_result(
         [
             "cargo",
@@ -821,8 +861,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--listen-port", type=int, help="port for server mode")
     parser.add_argument("--connect-ip", help="IP address for client mode")
     parser.add_argument("--connect-port", type=int, help="port for client mode")
+    parser.add_argument(
+        "--report",
+        type=Path,
+        default=Path("streaming-benchmark-report.md"),
+        help="Markdown report path (default: streaming-benchmark-report.md)",
+    )
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--rate", type=int, choices=RATES, help=argparse.SUPPRESS)
+    parser.add_argument("--results-file", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--server-binary", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--client-binary", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--zarc-binary", type=Path, help=argparse.SUPPRESS)
@@ -842,13 +889,18 @@ def main(argv: list[str] | None = None) -> int:
                 )
             ):
                 parser.error("internal worker is missing required arguments")
-            run_worker(
+            results = run_worker(
                 args.rate,
                 args.server_binary.resolve(),
                 args.client_binary.resolve(),
                 args.zarc_binary.resolve(),
                 args.user_helper.resolve(),
             )
+            section = format_report_section(args.rate, results)
+            if args.results_file is not None:
+                args.results_file.write_text(section, encoding="utf-8")
+            else:
+                write_report(args.report, [section])
             return 0
 
         validate_mode_arguments(args, parser)
@@ -879,7 +931,7 @@ def main(argv: list[str] | None = None) -> int:
             assert args.client_config is not None
             assert args.connect_ip is not None
             assert args.connect_port is not None
-            run_client_mode(
+            results = run_client_mode(
                 client_binary,
                 args.client_config,
                 zarc_binary,
@@ -888,6 +940,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.tls_ca,
                 args.password_file,
             )
+            write_report(args.report, [format_report_section(None, results)])
             return 0
 
         if sys.platform not in ("linux", "win32"):
@@ -909,33 +962,41 @@ def main(argv: list[str] | None = None) -> int:
         if missing:
             raise FileNotFoundError(f"release build did not produce: {missing[0]}")
 
-        for rate in RATES:
-            if sys.platform == "win32":
-                run_worker(rate, binaries["server"], binaries["client"], binaries["zarc"], binaries["user_helper"])
-                continue
-            subprocess.run(
-                [
-                    "unshare",
-                    "--user",
-                    "--map-root-user",
-                    "--net",
-                    sys.executable,
-                    str(Path(__file__).resolve()),
-                    "--worker",
-                    "--rate",
-                    str(rate),
-                    "--server-binary",
-                    str(binaries["server"]),
-                    "--client-binary",
-                    str(binaries["client"]),
-                    "--zarc-binary",
-                    str(binaries["zarc"]),
-                    "--user-helper",
-                    str(binaries["user_helper"]),
-                ],
-                cwd=ROOT,
-                check=True,
-            )
+        sections = []
+        with tempfile.TemporaryDirectory(prefix="streaming-report-") as tmp:
+            for rate in RATES:
+                if sys.platform == "win32":
+                    results = run_worker(rate, binaries["server"], binaries["client"], binaries["zarc"], binaries["user_helper"])
+                    sections.append(format_report_section(rate, results))
+                    continue
+                results_file = Path(tmp) / f"{rate}.md"
+                subprocess.run(
+                    [
+                        "unshare",
+                        "--user",
+                        "--map-root-user",
+                        "--net",
+                        sys.executable,
+                        str(Path(__file__).resolve()),
+                        "--worker",
+                        "--rate",
+                        str(rate),
+                        "--results-file",
+                        str(results_file),
+                        "--server-binary",
+                        str(binaries["server"]),
+                        "--client-binary",
+                        str(binaries["client"]),
+                        "--zarc-binary",
+                        str(binaries["zarc"]),
+                        "--user-helper",
+                        str(binaries["user_helper"]),
+                    ],
+                    cwd=ROOT,
+                    check=True,
+                )
+                sections.append(results_file.read_text(encoding="utf-8"))
+        write_report(args.report, sections)
         return 0
     except (
         OSError,

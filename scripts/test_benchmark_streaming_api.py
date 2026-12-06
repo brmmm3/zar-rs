@@ -168,16 +168,24 @@ def test_windows_main_finds_release_executables(
         (tmp_path / name).touch()
     calls: list[tuple[object, ...]] = []
     monkeypatch.setattr(benchmark, "run_server_mode", lambda *args: calls.append(args) or 0)
-    monkeypatch.setattr(benchmark, "run_client_mode", lambda *args: calls.append(args))
+    monkeypatch.setattr(
+        benchmark, "run_client_mode",
+        lambda *args: calls.append(args) or [("Download test", 2.0, 1_000_000)],
+    )
     options = (
         ["--server-config", "server.json", "--listen-ip", "127.0.0.1", "--listen-port", "1234"]
         if mode == "server"
         else ["--client-config", "client.json", "--connect-ip", "127.0.0.1", "--connect-port", "1234"]
     )
-    assert benchmark.main(["--mode", mode, *options]) == 0
+    report = tmp_path / "report.md"
+    assert benchmark.main(["--mode", mode, *options, "--report", str(report)]) == 0
     assert calls[0][0] == tmp_path / f"zar{mode}.exe"
     if mode == "client":
         assert calls[0][2] == tmp_path / "zarc.exe"
+        assert "## Unshaped client run" in report.read_text(encoding="utf-8")
+        assert "| Download test | 2.00 | 1,000,000 | 4.00 |" in report.read_text(encoding="utf-8")
+    else:
+        assert not report.exists()
 
 
 def test_windows_main_runs_all_shaped_rates(
@@ -197,10 +205,98 @@ def test_windows_main_runs_all_shaped_rates(
     for binary in binaries:
         binary.touch()
     calls: list[tuple[object, ...]] = []
-    monkeypatch.setattr(benchmark, "run_worker", lambda *args: calls.append(args))
+    monkeypatch.setattr(
+        benchmark, "run_worker",
+        lambda *args: calls.append(args) or [("Download test", 2.0, 1_000_000)],
+    )
 
-    assert benchmark.main([]) == 0
+    report = tmp_path / "report.md"
+    assert benchmark.main(["--report", str(report)]) == 0
     assert calls == [(rate, *binaries) for rate in benchmark.RATES]
+    contents = report.read_text(encoding="utf-8")
+    for rate in benchmark.RATES:
+        assert f"## {rate} Mbit/s\n\n| Transfer |" in contents
+    assert contents.count("| Download test | 2.00 | 1,000,000 | 4.00 |") == 3
+
+
+def test_linux_report_collects_worker_sections_and_preserves_old_report_on_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(benchmark.sys, "platform", "linux")
+    monkeypatch.setattr(benchmark.shutil, "which", lambda tool: tool)
+    monkeypatch.setattr(benchmark, "build_release_binaries", lambda: tmp_path)
+    (tmp_path / "examples").mkdir()
+    for binary in ("zarserver", "zarclient", "zarc", "examples/streaming_user"):
+        (tmp_path / binary).touch()
+    report = tmp_path / "report.md"
+    report.write_text("previous report", encoding="utf-8")
+    rates: list[int] = []
+
+    def run_worker(command: list[str], **kwargs: object) -> None:
+        rate = int(command[command.index("--rate") + 1])
+        rates.append(rate)
+        path = Path(command[command.index("--results-file") + 1])
+        path.write_text(
+            benchmark.format_report_section(rate, [("Upload | test", 4.0, 1_000_000)]),
+            encoding="utf-8",
+        )
+
+    monkeypatch.setattr(benchmark.subprocess, "run", run_worker)
+    assert benchmark.main(["--report", str(report)]) == 0
+    assert rates == [100, 200, 400]
+    contents = report.read_text(encoding="utf-8")
+    for rate in rates:
+        assert f"## {rate} Mbit/s\n\n| Transfer |" in contents
+    assert contents.count(r"| Upload \| test | 4.00 | 1,000,000 | 2.00 |") == 3
+
+    def fail_worker(command: list[str], **kwargs: object) -> None:
+        raise subprocess.CalledProcessError(1, command)
+
+    monkeypatch.setattr(benchmark.subprocess, "run", fail_worker)
+    assert benchmark.main(["--report", str(report)]) == 1
+    assert report.read_text(encoding="utf-8") == contents
+
+
+def test_build_displays_status_and_streams_cargo_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    commands: list[list[str]] = []
+
+    def run_build(command: list[str], **kwargs: object) -> None:
+        commands.append(command)
+        assert kwargs == {"cwd": benchmark.ROOT, "check": True}
+
+    monkeypatch.setattr(benchmark.subprocess, "run", run_build)
+    monkeypatch.setattr(
+        benchmark, "command_result",
+        lambda command, *, capture: json.dumps({"target_directory": str(tmp_path)}),
+    )
+    assert benchmark.build_release_binaries() == tmp_path / "release"
+    assert len(commands) == 2
+    assert commands[0][:2] == commands[1][:2] == ["cargo", "build"]
+    output = capsys.readouterr().out
+    assert "Building release binaries" in output
+    assert "Building streaming user helper" in output
+    assert "Release builds complete" in output
+
+
+def test_worker_writes_report_section_for_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(benchmark.sys, "platform", "linux")
+    monkeypatch.setattr(
+        benchmark, "run_worker", lambda *args: [("Download test", 2.0, 1_000_000)]
+    )
+    section = tmp_path / "section.md"
+    report = tmp_path / "report.md"
+    assert benchmark.main([
+        "--worker", "--rate", "200", "--results-file", str(section),
+        "--report", str(report), "--server-binary", "server", "--client-binary", "client",
+        "--zarc-binary", "zarc", "--user-helper", "helper",
+    ]) == 0
+    assert "## 200 Mbit/s\n\n| Transfer |" in section.read_text(encoding="utf-8")
+    assert "| Download test | 2.00 | 1,000,000 | 4.00 |" in section.read_text(encoding="utf-8")
+    assert not report.exists()
 
 
 def test_download_command_selects_parts_and_appends(tmp_path: Path) -> None:
