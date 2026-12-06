@@ -9,8 +9,9 @@ application or its protocol. See [zarclient](../zarclient/README.md) for client 
 `list-archives`, `list-commits`, `list-entries`, `read-metadata`, and limited
 `download`, limited `upload-archive`, `delete-archive`, `rename-archive`, `delete-entries`, `rename-entry`, `update-metadata`, `update-commit-details`, `remove-commits`, `join-commits`, `change-encryption`, and
 `operation-status`.
-Reads use an in-memory snapshot limited to 32 MiB, at most 512 commits, 4 MiB per expanded header,
-and 16 MiB of expanded headers in total. Entry listing and metadata reads accept archive
+Reads use an in-memory snapshot limited by `max_transfer_bytes` (32 MiB by
+default; configurable up to 2 GiB), at most 512 commits, 64 MiB per expanded
+header, and 256 MiB of expanded headers in total. Entry listing and metadata reads accept archive
 passwords with at most 128 MiB, four iterations, and four lanes per Argon2
 derivation, and 6,291,456 KiB-iterations in total per archive pass. Exact-name
 selection may require two passes. On Unix, snapshot change detection relies on file metadata and is
@@ -33,7 +34,7 @@ user-storage root and holds it for its lifetime, preventing another
 cooperating server from using that root. The filesystem must support file
 locking; administrators and other uncooperative writers can still bypass it.
 
-`rename-archive` requires `write` and a user archive of at most 32 MiB. The
+`rename-archive` requires `write` and a user archive within `max_transfer_bytes`. The
 destination must be a portable archive name that does not collide, ignoring
 case, with either namespace. The server creates a hard link without replacing
 an existing destination, then removes the original name and flushes the
@@ -44,7 +45,7 @@ External writers can race name checks and publication.
 
 `delete-entries` requires `write` and a user archive. It accepts up to 256
 explicit archive paths and appends a deletion commit while preserving history.
-The archive must fit the 32 MiB snapshot and selected-file limits; commit,
+The archive must fit the `max_transfer_bytes` snapshot and selected-file limits; commit,
 header and block limits also apply. With `encrypted-entries-v1` and
 `archive-passwords-v1`, encrypted histories can be modified using passwords
 for all encrypted commits and a separate password for the new AES-256-GCM
@@ -76,7 +77,7 @@ IDs, history, encryption, and data. Password-protected histories require
 all encrypted commits. Passwords are sent only after authorization; the server
 limits derivation to 128 MiB, four iterations and four lanes per commit, and
 1,572,864 KiB-iterations per archive traversal. The selected commit's expanded
-data blocks are limited to 32 MiB. It uses the same size, staging,
+data blocks are limited by `max_transfer_bytes`. It uses the same size, staging,
 and journal restrictions as entry deletion. Publication interruptions can leave
 an `unknown` outcome.
 
@@ -88,14 +89,14 @@ resulting archive view. Password-protected history requires passwords for all
 encrypted commits and negotiation of `archive-passwords-v1` and
 `encrypted-remove-commits-v1`, with the same password-work limits as commit
 detail updates. Retained encrypted commits are copied unchanged, and their
-expanded data blocks are limited to 32 MiB in total. The size,
+expanded data blocks are limited by `max_transfer_bytes` in total. The size,
 staging, and journal restrictions are the same as for entry deletion.
 
 `join-commits` requires `write` on a user archive and combines an
 inclusive commit-ID range into one commit with a fresh ID. The joined commit
 does not retain the selected commits' names or descriptions. Retained later
 commits may not reference the selected range. Expanded data blocks and declared
-file sizes across the history are each limited to 32 MiB, in addition to the
+file sizes across the history are each limited by `max_transfer_bytes`, in addition to the
 other archive limits. The join is assembled in memory, with the encoded output
 bounded as it is written. It uses the same staged publication and journal
 rules as entry deletion. Encrypted history requires `encrypted-join-commits-v1`,
@@ -114,7 +115,7 @@ requires `encrypted-metadata-upload-v1` and `write-metadata`. Its new-commit pas
 is requested only after authorization over TLS; encryption is performed by
 the server and is not end-to-end encryption against it.
 It accepts a single-commit archive that can be validated without passwords,
-limited to 32 MiB of encoded data and 32 MiB of extracted files, with the
+limited to `max_transfer_bytes` of encoded data and extracted files, with the
 same block limits as downloads. Without metadata, the server reconstructs
 files, directories, links, named pipes, and devices without filesystem metadata.
 Older servers may reject metadata-free uploads containing non-file entries.
@@ -135,14 +136,15 @@ cleanup. Append requires an unencrypted single-commit overlay. Encrypted history
 or a new encrypted commit uses `encrypted-append-upload-v1` and
 `archive-passwords-v1`; all encrypted historical commits must be unlockable,
 and the server receives a separate new-commit password. The server validates every retained block with a
-32 MiB cumulative expansion limit, validates the resulting archive within the
-32 MiB encoded and selected-file limits, stages it, and compares the destination
+`max_transfer_bytes` cumulative expansion limit, validates the resulting archive within the
+same encoded and selected-file limits, stages it, and compares the destination
 again before replacement. Uncooperative local writers can race the final
 comparison.
 
 Each user is limited to 1 GiB across portable archive files and staging files,
 including both the existing archive and its replacement while staging. Staging
-files are additionally limited to 128 MiB per user. External files and
+files are additionally limited to at least 128 MiB per user and may grow up to
+`max_transfer_bytes`. External files and
 uncooperative writers are outside these accounting guarantees.
 
 `download` supports a selected view of regular files as a new, unencrypted,
@@ -155,8 +157,8 @@ selected directories, links, and special entries. For directory destinations,
 the client skips unsupported special entries with warnings and enforces link
 containment.
 The source snapshot, selected uncompressed files, and output archive are each
-limited to 32 MiB. Block validation additionally limits each frame to 4 MiB,
-each expanded block to 8 MiB, the archive to 8,192 blocks, and cumulative
+limited by `max_transfer_bytes`. Block validation additionally limits each frame to 64 MiB,
+each expanded block to 32 MiB, the archive to 1,000,000 blocks, and cumulative
 decoded work to eight times the selected-output limit. The server compares
 the source against a second snapshot before confirming completion. The
 `block-stream-v1` capability uses `ZARREC01` framing; `download-resume-v1`
@@ -211,6 +213,9 @@ are administered locally; there is no remote administration. Reject invalid
 configuration, duplicate users, and unknown configuration fields at startup.
 Protect the configuration, TLS key, archive roots, and staging directory
 from unauthorized access. Do not log credentials or archive passwords.
+Set `max_transfer_bytes` to limit encoded archives and selected uncompressed
+data (default 32 MiB, maximum 2 GiB). Raising this limit can increase memory
+use substantially because transfers are validated and staged in memory.
 
 Each user record contains a case-sensitive username, a salted Argon2id PHC
 password hash, and the permissions below. Generate hashes with
