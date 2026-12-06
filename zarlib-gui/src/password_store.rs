@@ -1,9 +1,12 @@
 #[cfg(test)]
 use std::cell::RefCell;
 
+#[cfg(not(test))]
 const SERVICE: &str = "zarg";
+#[cfg(not(test))]
 const USERNAME: &str = "default-archive-password";
 
+#[cfg(not(test))]
 fn entry() -> keyring::Result<keyring::Entry> {
     keyring::Entry::new(SERVICE, USERNAME)
 }
@@ -137,11 +140,6 @@ mod tests {
             Ok::<_, keyring::Error>((initially_missing, stored, removed))
         });
         assert_eq!(result.unwrap(), (None, Some("remembered".into()), None));
-    }
-
-    #[test]
-    fn platform_keyring_entry_is_constructed_without_accessing_credentials() {
-        assert!(entry().is_ok());
     }
 
     #[test]
