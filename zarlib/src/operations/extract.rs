@@ -290,6 +290,7 @@ impl PreparedExtraction {
             offset,
             Some(size_limit),
             Some(&mut cache),
+            None,
         )?;
         self.check_metadata(&file.metadata()?)?;
         self.check_unchanged()?;
@@ -570,6 +571,7 @@ pub fn extract_archive_to_memory_with_selection(
             offset,
             size_limit,
             None,
+            None,
         )?;
         files.insert(path.as_str().to_owned(), contents);
     }
@@ -638,11 +640,6 @@ pub fn extract_archive_reader_to_memory_with_limits(
         if !matches!(source.kind, ExtractedKind::File) || source.entry != *file {
             return Err("extraction source mismatch".into());
         }
-        for block in &source.blocks {
-            read_budget = read_budget
-                .checked_sub(block.uncompressed_size as u64)
-                .ok_or("archive decoded file work limit exceeded")?;
-        }
         let contents = read_file_range_from_state(
             reader,
             path.as_str(),
@@ -651,6 +648,7 @@ pub fn extract_archive_reader_to_memory_with_limits(
             0,
             None,
             Some(&mut cache),
+            Some(&mut read_budget),
         )?;
         files.insert(path.as_str().to_owned(), contents);
     }
@@ -665,6 +663,7 @@ fn read_file_range_from_state(
     offset: u64,
     size_limit: Option<u64>,
     mut cache: Option<&mut DecodedBlockCache>,
+    mut read_budget: Option<&mut u64>,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let requested_size = file_entry.size.saturating_sub(offset);
     let selected_size = size_limit.map_or(requested_size, |limit| requested_size.min(limit));
@@ -694,6 +693,11 @@ fn read_file_range_from_state(
                     .as_ref()
                     .is_none_or(|(offset, _)| *offset != block.offset)
                 {
+                    if let Some(budget) = read_budget.as_deref_mut() {
+                        *budget = (*budget)
+                            .checked_sub(block.uncompressed_size as u64)
+                            .ok_or("archive decoded file work limit exceeded")?;
+                    }
                     *cache = Some((
                         block.offset,
                         Zeroizing::new(
@@ -704,6 +708,11 @@ fn read_file_range_from_state(
                 }
                 &**cache.as_ref().expect("decoded block is cached").1
             } else {
+                if let Some(budget) = read_budget.as_deref_mut() {
+                    *budget = (*budget)
+                        .checked_sub(block.uncompressed_size as u64)
+                        .ok_or("archive decoded file work limit exceeded")?;
+                }
                 uncached = decode_extraction_block(archive_file, block)
                     .map_err(ExtractionFailure::from_send_sync)?;
                 &uncached

@@ -107,6 +107,52 @@ fn bounded_encrypted_append_uses_a_fresh_id_and_password() {
 }
 
 #[test]
+fn bounded_reader_extraction_charges_shared_blocks_once_while_cached() {
+    let paths = (0..32)
+        .map(|index| format!("small-{index:02}.txt"))
+        .collect::<Vec<_>>();
+    let mut contents = (0..paths.len())
+        .map(|_| std::io::Cursor::new(vec![b'x']))
+        .collect::<Vec<_>>();
+    let mut inputs = paths
+        .iter()
+        .zip(contents.iter_mut())
+        .map(|(path, reader)| zarlib::operations::StreamInput {
+            path: path.as_str(),
+            reader,
+        })
+        .collect::<Vec<_>>();
+    let mut archive = std::io::Cursor::new(Vec::new());
+    zarlib::operations::create_archive_from_readers(
+        &mut archive,
+        &mut inputs,
+        EncodingOptions::default(),
+        None,
+    )
+    .unwrap();
+    let filters =
+        FilterSet::from_patterns(&paths, &[], &[], &[], &[] as &[std::path::PathBuf]).unwrap();
+    let limits = zarlib::operations::ArchiveListingLimits {
+        validation: zarlib::CommitValidationLimits::default(),
+        max_commits: 512,
+        max_total_header_size: 256 * 1024 * 1024,
+    };
+
+    let extracted = zarlib::operations::extract_archive_reader_to_memory_with_limits(
+        &mut std::io::Cursor::new(archive.into_inner()),
+        zarlib::operations::CommitSelection::default(),
+        &PasswordSet::default(),
+        &filters,
+        limits,
+        paths.len() as u64,
+    )
+    .unwrap();
+
+    assert_eq!(extracted.len(), paths.len());
+    assert!(extracted.values().all(|contents| contents == b"x"));
+}
+
+#[test]
 fn bounded_encryption_change_preserves_ranges_and_requires_passwords() {
     use zarlib::operations::{
         CommitEncryptionChange, change_commit_encryption_from_bytes_with_limits,
