@@ -13,6 +13,14 @@ import tomllib
 
 
 class RunnerTests(unittest.TestCase):
+    def create_font_license_sources(self, root):
+        for filename in run_ci.PROJECT_LICENSE_FILES:
+            (root / filename).write_text(filename, encoding="utf-8")
+        source = root / run_ci.FONT_LICENSE_SOURCE
+        source.mkdir(parents=True)
+        for filename in run_ci.FONT_LICENSE_FILES:
+            (source / filename).write_text(filename, encoding="utf-8")
+
     def test_binstall_metadata_matches_release_archive_layout(self):
         packages = {
             "zarlib-cli": "zarc",
@@ -663,6 +671,7 @@ class RunnerTests(unittest.TestCase):
     def test_binary_build_packages_only_expected_files(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
+            self.create_font_license_sources(root)
             release = root / "target/x86_64-unknown-linux-gnu/release"
             release.mkdir(parents=True)
             (release / "zarc").write_bytes(b"cli")
@@ -692,14 +701,25 @@ class RunnerTests(unittest.TestCase):
             artifact = root / "dist/zar-rs-linux-x86_64.tar.gz"
             with tarfile.open(artifact) as archive:
                 self.assertEqual(
-                    set(archive.getnames()),
                     {
-                        "zar-rs-linux-x86_64",
+                        member.name
+                        for member in archive.getmembers()
+                        if member.isfile()
+                    },
+                    {
                         "zar-rs-linux-x86_64/zarc",
                         "zar-rs-linux-x86_64/zarg",
                         "zar-rs-linux-x86_64/zcopy",
                         "zar-rs-linux-x86_64/zarmcp",
                         "zar-rs-linux-x86_64/zarmount",
+                        *(
+                            f"zar-rs-linux-x86_64/{name}"
+                            for name in run_ci.PROJECT_LICENSE_FILES
+                        ),
+                        *(
+                            f"zar-rs-linux-x86_64/{run_ci.FONT_LICENSE_ARCHIVE_PATH.as_posix()}/{name}"
+                            for name in run_ci.FONT_LICENSE_FILES
+                        ),
                     },
                 )
                 self.assertEqual(
@@ -708,6 +728,18 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(
                     archive.extractfile("zar-rs-linux-x86_64/zcopy").read(), b"copy"
                 )
+                for filename in run_ci.PROJECT_LICENSE_FILES:
+                    self.assertEqual(
+                        archive.extractfile(f"zar-rs-linux-x86_64/{filename}").read(),
+                        filename.encode(),
+                    )
+                for filename in run_ci.FONT_LICENSE_FILES:
+                    self.assertEqual(
+                        archive.extractfile(
+                            f"zar-rs-linux-x86_64/{run_ci.FONT_LICENSE_ARCHIVE_PATH.as_posix()}/{filename}"
+                        ).read(),
+                        filename.encode(),
+                    )
                 self.assertEqual(
                     archive.extractfile("zar-rs-linux-x86_64/zarmcp").read(), b"mcp"
                 )
@@ -818,6 +850,7 @@ class RunnerTests(unittest.TestCase):
     def test_windows_cross_binary_uses_xwin_and_packages_executables(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
+            self.create_font_license_sources(root)
             release = root / "target/x86_64-pc-windows-msvc/release"
             release.mkdir(parents=True)
             (release / "zarc.exe").write_bytes(b"cli")
@@ -853,6 +886,14 @@ class RunnerTests(unittest.TestCase):
                         "zar-rs-windows-x86_64/zcopy.exe",
                         "zar-rs-windows-x86_64/zarmcp.exe",
                         "zar-rs-windows-x86_64/zarmount.exe",
+                        *(
+                            f"zar-rs-windows-x86_64/{name}"
+                            for name in run_ci.PROJECT_LICENSE_FILES
+                        ),
+                        *(
+                            f"zar-rs-windows-x86_64/{run_ci.FONT_LICENSE_ARCHIVE_PATH.as_posix()}/{name}"
+                            for name in run_ci.FONT_LICENSE_FILES
+                        ),
                     },
                 )
 

@@ -96,6 +96,10 @@ stage_files() {
     fi
     install -Dm644 "$ROOT/LICENSE-MIT" "$stage/usr/share/doc/zar-rs/LICENSE-MIT"
     install -Dm644 "$ROOT/LICENSE-APACHE" "$stage/usr/share/doc/zar-rs/LICENSE-APACHE"
+    local font_licenses="$ROOT/packaging/third-party-licenses/egui-default-fonts-0.38.0"
+    local font_license_dir="$stage/usr/share/doc/zar-rs/third-party/egui-default-fonts-0.38.0"
+    mkdir -p "$font_license_dir"
+    install -m644 "$font_licenses/"* "$font_license_dir/"
     install -Dm644 "$ROOT/README.md" "$stage/usr/share/doc/zar-rs/README.md"
 }
 
@@ -157,6 +161,8 @@ Files: *
 Copyright: 2026 Martin Bammer
 License: MIT or Apache-2.0
  The full texts are in LICENSE-MIT and LICENSE-APACHE in this directory.
+ The bundled GUI font notices and license texts are in
+ third-party/egui-default-fonts-0.38.0.
 EOF
     chmod 644 "$stage/usr/share/doc/zar-rs/copyright"
     mkdir -p "$DIST"

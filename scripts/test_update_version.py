@@ -125,7 +125,9 @@ class VersionUpdateTests(unittest.TestCase):
             re.findall(r"InstallerSha256: (\w+)", old_installer),
         )
         self.assertIn("/releases/tag/3.2.1", locale_manifest)
-        self.assertIn("/blob/3.2.1/LICENSE-MIT", locale_manifest)
+        self.assertIn(
+            "/blob/3.2.1/packaging/third-party-licenses/README.md", locale_manifest
+        )
         self.assertEqual(update_version.plan_updates(self.root, "3.2.1"), {})
 
     def test_dry_run_and_invalid_versions_do_not_modify_files(self):

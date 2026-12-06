@@ -26,6 +26,7 @@ cp -a %{stage_dir}/. %{buildroot}/
 %files
 %license /usr/share/doc/zar-rs/LICENSE-MIT
 %license /usr/share/doc/zar-rs/LICENSE-APACHE
+%license /usr/share/doc/zar-rs/third-party/egui-default-fonts-0.38.0/*
 %doc /usr/share/doc/zar-rs/README.md
 /usr/bin/zarc
 /usr/bin/zarg

@@ -20,6 +20,21 @@ DIST = ROOT / "dist"
 AUTO_INSTALL_ENABLED = True
 PYTHON_VERSIONS = ("3.11", "3.12", "3.13", "3.14", "3.15", "3.14t", "3.15t")
 WHEEL_VERSIONS = ("3.11", "3.12", "3.13", "3.14", "3.15")
+PROJECT_LICENSE_FILES = ("LICENSE-MIT", "LICENSE-APACHE")
+FONT_LICENSE_FILES = (
+    "README.md",
+    "OFL.txt",
+    "UFL.txt",
+    "Hack-Regular.txt",
+    "emoji-icon-font-mit-license.txt",
+    "egui-icons.txt",
+)
+FONT_LICENSE_SOURCE = Path(
+    "packaging/third-party-licenses/egui-default-fonts-0.38.0"
+)
+FONT_LICENSE_ARCHIVE_PATH = Path(
+    "licenses/third-party/egui-default-fonts-0.38.0"
+)
 PLATFORMS = (
     ("linux-x86_64", "Linux", "x86_64", "x86_64-unknown-linux-gnu", False),
     ("linux-aarch64", "Linux", "aarch64", "aarch64-unknown-linux-gnu", False),
@@ -415,6 +430,13 @@ def copy_required(source: Path, destination: Path) -> None:
         raise JobFailure(f"expected artifact not found: {source}")
     destination.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source, destination / source.name)
+
+
+def copy_font_license_notices(destination: Path) -> None:
+    source_dir = ROOT / FONT_LICENSE_SOURCE
+    target_dir = destination / FONT_LICENSE_ARCHIVE_PATH
+    for filename in FONT_LICENSE_FILES:
+        copy_required(source_dir / filename, target_dir)
 
 
 def one_file(directory: Path, pattern: str) -> Path:
@@ -999,6 +1021,9 @@ def binaries(
                 / (binary + (".exe" if windows else "")),
                 stage,
             )
+        for filename in PROJECT_LICENSE_FILES:
+            copy_required(ROOT / filename, stage)
+        copy_font_license_notices(stage)
         archive_directory(
             stage, DIST / f"{stage.name}.{'zip' if windows else 'tar.gz'}", windows
         )
