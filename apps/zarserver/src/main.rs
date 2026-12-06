@@ -4058,6 +4058,12 @@ mod tests {
             fs::create_dir(&metadata_folder).unwrap();
             fs::create_dir(metadata_folder.join("empty")).unwrap();
             fs::write(metadata_folder.join("file.txt"), b"folder metadata").unwrap();
+            #[cfg(windows)]
+            fs::write(
+                format!(r"\\?\{}", metadata_folder.join("aux.h").display()),
+                b"reserved filename",
+            )
+            .unwrap();
             #[cfg(unix)]
             let link_result = std::os::unix::fs::symlink("file.txt", metadata_folder.join("link"));
             #[cfg(windows)]
@@ -4111,6 +4117,11 @@ mod tests {
                 toc.get(&zarlib::ArchivePath::new("empty").unwrap()),
                 Some(&zarlib::TocEntry::Directory)
             );
+            #[cfg(windows)]
+            assert!(matches!(
+                toc.get(&zarlib::ArchivePath::new("aux.h").unwrap()),
+                Some(TocEntry::File(_))
+            ));
             if link_supported {
                 assert_eq!(
                     toc.get(&zarlib::ArchivePath::new("link").unwrap()),
@@ -4197,10 +4208,17 @@ mod tests {
             let encrypted_folder =
                 fs::read(user_root.join("user_alice/folder-metadata.zar")).unwrap();
             let mut file_data = std::io::Cursor::new(b"folder metadata".to_vec());
-            let mut inputs = [operations::StreamInput {
+            #[cfg(windows)]
+            let mut reserved_data = std::io::Cursor::new(b"reserved filename".to_vec());
+            let mut inputs = vec![operations::StreamInput {
                 path: "file.txt",
                 reader: &mut file_data,
             }];
+            #[cfg(windows)]
+            inputs.push(operations::StreamInput {
+                path: "aux.h",
+                reader: &mut reserved_data,
+            });
             let mut target = std::io::Cursor::new(Vec::new());
             operations::create_archive_from_readers(
                 &mut target,
