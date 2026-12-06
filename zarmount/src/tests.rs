@@ -314,7 +314,7 @@ fn rejects_unsupported_special_files_before_mounting() {
 
 #[test]
 fn node_builder_rejects_invalid_links_and_file_ancestors() {
-    let invalid_link = vec![(
+    let invalid_link = [(
         "link".to_owned(),
         TocEntry::Symlink {
             target: "bad\0target".into(),
@@ -328,13 +328,11 @@ fn node_builder_rejects_invalid_links_and_file_ancestors() {
     .unwrap_err();
     assert!(error.to_string().contains("invalid link target for link"));
 
-    let file_ancestor = vec![
-        (
+    let file_ancestor = [(
             "parent".to_owned(),
             TocEntry::File(FileEntry::new(0, vec![]).unwrap()),
         ),
-        ("parent/child".to_owned(), TocEntry::Directory),
-    ];
+        ("parent/child".to_owned(), TocEntry::Directory)];
     let error = ArchiveFs::build_nodes(
         file_ancestor
             .iter()
@@ -346,13 +344,11 @@ fn node_builder_rejects_invalid_links_and_file_ancestors() {
 
 #[test]
 fn node_builder_rejects_conflicting_archive_entries() {
-    let entries = vec![
-        ("duplicate".to_owned(), TocEntry::Directory),
+    let entries = [("duplicate".to_owned(), TocEntry::Directory),
         (
             "duplicate".to_owned(),
             TocEntry::File(FileEntry::new(0, vec![]).unwrap()),
-        ),
-    ];
+        )];
     let error = ArchiveFs::build_nodes(entries.iter().map(|(path, entry)| (path.as_str(), entry)))
         .unwrap_err();
     assert!(

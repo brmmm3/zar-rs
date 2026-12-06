@@ -172,8 +172,7 @@ mod tests {
                 },
             ],
         };
-        let error =
-            remove_archive_commits("unused", &vec!["00000001".into()], &options).unwrap_err();
+        let error = remove_archive_commits("unused", &["00000001".into()], &options).unwrap_err();
         assert!(error.contains("duplicate password"));
     }
 

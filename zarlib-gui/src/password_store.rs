@@ -1,3 +1,4 @@
+#[cfg(test)]
 use std::cell::RefCell;
 
 const SERVICE: &str = "zarg";

@@ -1992,6 +1992,7 @@ fn snapshot_local_archive(path: &Path, limit: u64) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn download<T: Read + Write>(
     mut connection: T,
     selection: Selection,
