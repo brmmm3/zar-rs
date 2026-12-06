@@ -1,22 +1,31 @@
 #!/usr/bin/env python3
 """Benchmark zarserver/zarclient transfers at 100, 200, and 400 Mbit/s.
 
-The default mode runs both endpoints locally with bandwidth shaping. Optional
-server/client modes use supplied JSON configs and run independently; client
-mode runs once without traffic shaping.
+The default mode runs both endpoints locally with bandwidth shaping: Linux
+uses a network namespace and tc, while Windows uses a localhost TCP proxy.
+The proxy limits aggregate application bytes in both directions; unlike tc, it
+does not account for network protocol overhead. Windows source extraction skips
+symbolic links so that it does not require symlink privileges.
+Optional server/client modes use supplied JSON configs and run independently;
+client mode runs once without traffic shaping. Client config file paths are
+relative to the repository root, and local CA and password files can be
+supplied with --tls-ca and --password-file.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import ipaddress
 import json
 import secrets
 import shutil
 import socket
+import socketserver
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -80,8 +89,87 @@ def stop_server(process: subprocess.Popen[bytes] | None) -> None:
             process.wait()
 
 
+class ShapedProxy(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+
+    def __init__(self, server_port: int, rate: int) -> None:
+        self.server_port = server_port
+        self.bytes_per_second = rate * 1_000_000 / 8
+        self.stopped = threading.Event()
+        self.rate_lock = threading.Lock()
+        self.next_send = 0.0
+        self.thread: threading.Thread | None = None
+        super().__init__(("127.0.0.1", 0), ShapedConnection)
+
+    def wait_for_rate(self, size: int) -> bool:
+        with self.rate_lock:
+            self.next_send = max(self.next_send, time.monotonic())
+            self.next_send += size / self.bytes_per_second
+            delay = max(0.0, self.next_send - time.monotonic())
+        return not self.stopped.wait(delay)
+
+    def __enter__(self) -> ShapedProxy:
+        self.thread = threading.Thread(target=self.serve_forever, daemon=True)
+        self.thread.start()
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.stopped.set()
+        self.shutdown()
+        self.server_close()
+        if self.thread is not None:
+            self.thread.join()
+
+
+class ShapedConnection(socketserver.BaseRequestHandler):
+    def handle(self) -> None:
+        proxy: ShapedProxy = self.server
+        try:
+            with socket.create_connection(("127.0.0.1", proxy.server_port), timeout=1) as upstream:
+                client = self.request
+                client.settimeout(0.2)
+                upstream.settimeout(0.2)
+
+                def forward(source: socket.socket, destination: socket.socket) -> None:
+                    try:
+                        while not proxy.stopped.is_set():
+                            try:
+                                data = source.recv(64 * 1024)
+                            except socket.timeout:
+                                continue
+                            if not data or not proxy.wait_for_rate(len(data)):
+                                break
+                            remaining = memoryview(data)
+                            while remaining and not proxy.stopped.is_set():
+                                try:
+                                    sent = destination.send(remaining)
+                                except socket.timeout:
+                                    continue
+                                if not sent:
+                                    return
+                                remaining = remaining[sent:]
+                    except OSError:
+                        pass
+                    finally:
+                        try:
+                            destination.shutdown(socket.SHUT_WR)
+                        except OSError:
+                            pass
+
+                worker = threading.Thread(target=forward, args=(client, upstream), daemon=True)
+                worker.start()
+                forward(upstream, client)
+                worker.join()
+        except OSError:
+            return
+
+
 def client_command(client: Path, config: Path, *arguments: str) -> list[str]:
     return [str(client), "--config", str(config), *arguments]
+
+
+def executable(directory: Path, name: str) -> Path:
+    return directory / (f"{name}.exe" if sys.platform == "win32" else name)
 
 
 def download_command(
@@ -264,13 +352,47 @@ def write_endpoint_config(
     destination: Path,
     field: str,
     endpoint: str,
+    overrides: dict[str, str] | None = None,
 ) -> Path:
     config = json.loads(source.read_text(encoding="utf-8"))
     if not isinstance(config, dict):
         raise ValueError(f"{source} must contain a JSON object")
     config[field] = endpoint
+    if overrides:
+        config.update(overrides)
     destination.write_text(json.dumps(config, indent=2), encoding="utf-8")
     return destination
+
+
+def validate_client_paths(
+    config_path: Path,
+    tls_ca: Path | None = None,
+    password_file: Path | None = None,
+) -> dict[str, str]:
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    if not isinstance(config, dict):
+        raise ValueError(f"{config_path} must contain a JSON object")
+    overrides = {
+        field: str(path.resolve())
+        for field, path in (("tls_ca", tls_ca), ("password_file", password_file))
+        if path is not None
+    }
+    config.update(overrides)
+    for field in ("tls_ca", "password_file"):
+        value = config.get(field)
+        if value is None and field == "password_file":
+            continue
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"client config {field} must name a local file")
+        path = Path(value)
+        if not path.is_absolute():
+            path = ROOT / path
+        if not path.is_file():
+            raise FileNotFoundError(
+                f"client config {field} file not found: {value}; "
+                f"use a local file or pass --{field.replace('_', '-')}"
+            )
+    return overrides
 
 
 def run_server_mode(
@@ -381,20 +503,18 @@ def run_transfer_suite(
         )
 
     linux_6_tree = work / "linux-6.1.1-source"
-    command_result(
-        [
-            str(zarc_binary),
-            "extract",
-            "--no-config",
-            "--no-progress",
-            "--collision",
-            "rename",
-            "--symlinks",
-            str(linux_6_archive),
-            "--output",
-            str(linux_6_tree),
-        ]
-    )
+    extract_command = [
+        str(zarc_binary),
+        "extract",
+        "--no-config",
+        "--no-progress",
+        "--collision",
+        "rename",
+    ]
+    if sys.platform != "win32":
+        extract_command.append("--symlinks")
+    extract_command.extend((str(linux_6_archive), "--output", str(linux_6_tree)))
+    command_result(extract_command)
     suffix = "client" if rate is None else str(rate)
     filtered_upload = f"benchmark-linux-6.1.1-c-h-{suffix}.zar"
     if remote_root is None:
@@ -453,8 +573,11 @@ def run_client_mode(
     zarc_binary: Path,
     connect_ip: str,
     connect_port: int,
+    tls_ca: Path | None = None,
+    password_file: Path | None = None,
 ) -> None:
     endpoint = format_endpoint(connect_ip, connect_port)
+    overrides = validate_client_paths(client_config, tls_ca, password_file)
     tmpdata_root = ROOT / "tmpdata"
     tmpdata_root.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="streaming-client-", dir=tmpdata_root) as tmp:
@@ -464,6 +587,7 @@ def run_client_mode(
             work / "zarclient.json",
             "address",
             endpoint,
+            overrides,
         )
         print(f"\nBenchmark client: {endpoint} (no tc shaping)", flush=True)
         run_transfer_suite(
@@ -489,24 +613,25 @@ def run_worker(
         if not binary.is_file():
             raise FileNotFoundError(f"Release binary not found: {binary}")
 
-    command_result(["ip", "link", "set", "lo", "up"])
-    command_result(
-        [
-            "tc",
-            "qdisc",
-            "add",
-            "dev",
-            "lo",
-            "root",
-            "tbf",
-            "rate",
-            f"{rate}mbit",
-            "burst",
-            "256kb",
-            "latency",
-            "400ms",
-        ]
-    )
+    if sys.platform == "linux":
+        command_result(["ip", "link", "set", "lo", "up"])
+        command_result(
+            [
+                "tc",
+                "qdisc",
+                "add",
+                "dev",
+                "lo",
+                "root",
+                "tbf",
+                "rate",
+                f"{rate}mbit",
+                "burst",
+                "256kb",
+                "latency",
+                "400ms",
+            ]
+        )
     print(f"\nBenchmark: localhost, {rate} Mbit/s", flush=True)
 
     tmpdata_root = ROOT / "tmpdata"
@@ -516,10 +641,15 @@ def run_worker(
     with (
         tempfile.TemporaryDirectory(prefix=f"streaming-{rate}-", dir=tmpdata_root) as tmp,
         tempfile.TemporaryDirectory(prefix=f"streaming-{rate}-", dir=userdata_root) as user_data,
+        contextlib.ExitStack() as stack,
     ):
         work = Path(tmp)
         user_data_path = Path(user_data)
         port = free_port()
+        client_port = port
+        if sys.platform == "win32":
+            proxy = stack.enter_context(ShapedProxy(port, rate))
+            client_port = proxy.server_address[1]
         certificate, key, ca_certificate, password_hash = server_credentials(
             work, user_helper
         )
@@ -558,7 +688,7 @@ def run_worker(
         client_config.write_text(
             json.dumps(
                 {
-                    "address": f"127.0.0.1:{port}",
+                    "address": f"127.0.0.1:{client_port}",
                     "tls_ca": str(ca_certificate),
                     "tls_server_name": "localhost",
                     "username": "user",
@@ -641,7 +771,10 @@ def build_release_binaries() -> Path:
 
 def validate_mode_arguments(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     server_options = (args.server_config, args.listen_ip, args.listen_port)
-    client_options = (args.client_config, args.connect_ip, args.connect_port)
+    client_options = (
+        args.client_config, args.connect_ip, args.connect_port,
+        getattr(args, "tls_ca", None), getattr(args, "password_file", None),
+    )
     if args.mode is None:
         if any(value is not None for value in (*server_options, *client_options)):
             parser.error("mode-specific config and endpoint options require --mode")
@@ -670,9 +803,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__,
         epilog=(
-            "Server/client mode overrides only the config endpoint field "
-            "(bind/address); TLS, authentication, and transfer limits remain "
-            "from the supplied JSON config."
+            "Server/client mode overrides the config endpoint (bind/address). "
+            "Client mode can also override the CA and login password file; "
+            "other settings remain from the supplied JSON config."
         ),
     )
     parser.add_argument(
@@ -682,6 +815,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--server-config", type=Path, help="zarserver JSON config for server mode")
     parser.add_argument("--client-config", type=Path, help="zarclient JSON config for client mode")
+    parser.add_argument("--tls-ca", type=Path, help="local CA certificate override for client mode")
+    parser.add_argument("--password-file", type=Path, help="local login password file override for client mode")
     parser.add_argument("--listen-ip", help="IP address for server mode")
     parser.add_argument("--listen-port", type=int, help="port for server mode")
     parser.add_argument("--connect-ip", help="IP address for client mode")
@@ -695,8 +830,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.worker:
-            if sys.platform != "linux":
-                raise RuntimeError("this benchmark requires Linux network namespaces")
+            if sys.platform not in ("linux", "win32"):
+                raise RuntimeError("local bandwidth shaping requires Linux or Windows")
             if not all(
                 (
                     args.rate,
@@ -718,11 +853,13 @@ def main(argv: list[str] | None = None) -> int:
 
         validate_mode_arguments(args, parser)
         if args.mode is not None:
+            if args.mode == "client":
+                validate_client_paths(args.client_config, args.tls_ca, args.password_file)
             if shutil.which("cargo") is None:
                 raise RuntimeError("required command not found: cargo")
             target = build_release_binaries()
             if args.mode == "server":
-                server_binary = target / "zarserver"
+                server_binary = executable(target, "zarserver")
                 if not server_binary.is_file():
                     raise FileNotFoundError(f"release binary not found: {server_binary}")
                 assert args.server_config is not None
@@ -734,8 +871,8 @@ def main(argv: list[str] | None = None) -> int:
                     args.listen_ip,
                     args.listen_port,
                 )
-            client_binary = target / "zarclient"
-            zarc_binary = target / "zarc"
+            client_binary = executable(target, "zarclient")
+            zarc_binary = executable(target, "zarc")
             for binary in (client_binary, zarc_binary):
                 if not binary.is_file():
                     raise FileNotFoundError(f"release binary not found: {binary}")
@@ -748,27 +885,35 @@ def main(argv: list[str] | None = None) -> int:
                 zarc_binary,
                 args.connect_ip,
                 args.connect_port,
+                args.tls_ca,
+                args.password_file,
             )
             return 0
 
-        if sys.platform != "linux":
-            raise RuntimeError("this benchmark requires Linux network namespaces")
-        for tool in ("cargo", "unshare", "ip", "tc", "openssl"):
+        if sys.platform not in ("linux", "win32"):
+            raise RuntimeError("local bandwidth shaping requires Linux or Windows")
+        tools = ("cargo", "openssl")
+        if sys.platform == "linux":
+            tools += ("unshare", "ip", "tc")
+        for tool in tools:
             if shutil.which(tool) is None:
                 raise RuntimeError(f"required command not found: {tool}")
         target = build_release_binaries()
         binaries = {
-            "server": target / "zarserver",
-            "client": target / "zarclient",
-            "zarc": target / "zarc",
-            "user_helper": target / "examples" / "streaming_user",
+            "server": executable(target, "zarserver"),
+            "client": executable(target, "zarclient"),
+            "zarc": executable(target, "zarc"),
+            "user_helper": executable(target / "examples", "streaming_user"),
         }
         missing = [path for path in binaries.values() if not path.is_file()]
         if missing:
             raise FileNotFoundError(f"release build did not produce: {missing[0]}")
 
         for rate in RATES:
-            command_result(
+            if sys.platform == "win32":
+                run_worker(rate, binaries["server"], binaries["client"], binaries["zarc"], binaries["user_helper"])
+                continue
+            subprocess.run(
                 [
                     "unshare",
                     "--user",
@@ -787,7 +932,9 @@ def main(argv: list[str] | None = None) -> int:
                     str(binaries["zarc"]),
                     "--user-helper",
                     str(binaries["user_helper"]),
-                ]
+                ],
+                cwd=ROOT,
+                check=True,
             )
         return 0
     except (
