@@ -2,6 +2,7 @@
 
 This guide describes `zarlib` streaming, the TCP examples, and a supplied
 Linux bandwidth-test run. For API details and more examples, see the
+[step-by-step zarlib streaming API guide](./zarlib-streaming-api.md) and the
 [developer guide](./zarlib-developer-guide.md#streaming-regular-files).
 
 ## Library APIs
