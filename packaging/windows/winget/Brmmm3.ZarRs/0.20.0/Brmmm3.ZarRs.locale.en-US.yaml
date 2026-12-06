@@ -7,7 +7,7 @@ PublisherSupportUrl: https://github.com/brmmm3/zar-rs/issues
 PackageName: zarc
 PackageUrl: https://github.com/brmmm3/zar-rs
 License: MIT OR Apache-2.0
-LicenseUrl: https://github.com/brmmm3/zar-rs/blob/0.20.0/LICENSE-MIT
+LicenseUrl: https://github.com/brmmm3/zar-rs/blob/0.20.0/packaging/third-party-licenses/README.md
 ShortDescription: Command-line archiver for ZAR archives.
 ReleaseNotesUrl: https://github.com/brmmm3/zar-rs/releases/tag/0.20.0
 ManifestType: defaultLocale

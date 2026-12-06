@@ -90,6 +90,11 @@ make_app() {
     mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
     cp "$BIN_DIR/zarg" "$APP/Contents/MacOS/zarg"
     cp "$BIN_DIR/zarc" "$APP/Contents/Resources/zarc"
+    cp "$ROOT/LICENSE-MIT" "$ROOT/LICENSE-APACHE" "$APP/Contents/Resources/"
+    local font_licenses="$ROOT/packaging/third-party-licenses/egui-default-fonts-0.38.0"
+    local font_license_dir="$APP/Contents/Resources/ThirdPartyLicenses/egui-default-fonts-0.38.0"
+    mkdir -p "$font_license_dir"
+    cp "$font_licenses/"* "$font_license_dir/"
     sed "s/@VERSION@/$VERSION/g" "$ROOT/packaging/macos/Info.plist" > "$APP/Contents/Info.plist"
     plutil -lint "$APP/Contents/Info.plist" >/dev/null
     make_icns

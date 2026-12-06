@@ -151,6 +151,10 @@ jobs:
           if [[ "$TARGET" == *-linux-* ]]; then
             cp "target/$TARGET/release/zarmount" "dist/zar-rs-$PLATFORM-v3/"
           fi
+          cp LICENSE-MIT LICENSE-APACHE "dist/zar-rs-$PLATFORM-v3/"
+          mkdir -p "dist/zar-rs-$PLATFORM-v3/licenses/third-party"
+          cp -R packaging/third-party-licenses/egui-default-fonts-0.38.0 \
+            "dist/zar-rs-$PLATFORM-v3/licenses/third-party/"
           tar -C dist -czf "dist/zar-rs-$PLATFORM-v3.tar.gz" "zar-rs-$PLATFORM-v3"
       - name: Package binaries (Windows)
         if: runner.os == 'Windows'
@@ -165,6 +169,10 @@ jobs:
           if (Select-String -Quiet -SimpleMatch '{#SourceDir}\zarmount.exe' packaging/windows/zar-rs.iss) {
             Copy-Item "target/$env:TARGET/release/zarmount.exe" "dist/zar-rs-$env:PLATFORM-v3/"
           }
+          Copy-Item "LICENSE-MIT", "LICENSE-APACHE" "dist/zar-rs-$env:PLATFORM-v3/"
+          $fontLicensePath = "dist/zar-rs-$env:PLATFORM-v3/licenses/third-party/egui-default-fonts-0.38.0"
+          New-Item -ItemType Directory -Force -Path $fontLicensePath | Out-Null
+          Copy-Item -Path "packaging/third-party-licenses/egui-default-fonts-0.38.0/*" -Destination $fontLicensePath -Recurse
           Compress-Archive -Path "dist/zar-rs-$env:PLATFORM-v3" -DestinationPath "dist/zar-rs-$env:PLATFORM-v3.zip"
       - name: Upload binary archive
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # 7.0.1

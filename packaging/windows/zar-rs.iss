@@ -78,6 +78,12 @@ Source: "{#SourceDir}\zarmount.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\zarlib-gui\assets\zarg-icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE-MIT"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE-APACHE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\third-party-licenses\egui-default-fonts-0.38.0\README.md"; DestDir: "{app}\licenses\third-party\egui-default-fonts-0.38.0"; Flags: ignoreversion
+Source: "..\third-party-licenses\egui-default-fonts-0.38.0\OFL.txt"; DestDir: "{app}\licenses\third-party\egui-default-fonts-0.38.0"; Flags: ignoreversion
+Source: "..\third-party-licenses\egui-default-fonts-0.38.0\UFL.txt"; DestDir: "{app}\licenses\third-party\egui-default-fonts-0.38.0"; Flags: ignoreversion
+Source: "..\third-party-licenses\egui-default-fonts-0.38.0\Hack-Regular.txt"; DestDir: "{app}\licenses\third-party\egui-default-fonts-0.38.0"; Flags: ignoreversion
+Source: "..\third-party-licenses\egui-default-fonts-0.38.0\emoji-icon-font-mit-license.txt"; DestDir: "{app}\licenses\third-party\egui-default-fonts-0.38.0"; Flags: ignoreversion
+Source: "..\third-party-licenses\egui-default-fonts-0.38.0\egui-icons.txt"; DestDir: "{app}\licenses\third-party\egui-default-fonts-0.38.0"; Flags: ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\zarlib-cli\README.md"; DestDir: "{app}"; DestName: "zarc-README.md"; Flags: ignoreversion
 Source: "..\..\zarlib-gui\README.md"; DestDir: "{app}"; DestName: "zarg-README.md"; Flags: ignoreversion

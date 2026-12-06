@@ -14,17 +14,20 @@
     <packageSourceUrl>
       https://github.com/brmmm3/zar-rs/tree/master/packaging/windows/chocolatey/zar-rs</packageSourceUrl>
     <iconUrl>https://cdn.jsdelivr.net/gh/brmmm3/zar-rs@0.20.0/zarlib-gui/assets/zarg-icon.ico</iconUrl>
-    <licenseUrl>https://github.com/brmmm3/zar-rs/blob/master/LICENSE-MIT</licenseUrl>
+    <licenseUrl>https://github.com/brmmm3/zar-rs/blob/master/packaging/third-party-licenses/README.md</licenseUrl>
     <releaseNotes>https://github.com/brmmm3/zar-rs/releases/tag/0.20.0</releaseNotes>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <summary>Archive tools with compression, deduplication, and commit-based history.</summary>
     <description>ZAR is an archive format and toolkit with compression, deduplication, and
       commit-based history. It is written in Rust and includes a command-line tool,
       a desktop GUI, a reusable library, language bindings, and a network copy tool.
-      This package contains binaries for x86_64 with AVX2 support.</description>
+      This package contains binaries for x86_64 with AVX2 support. Third-party
+      font license texts are included with the downloaded binaries.</description>
     <tags>zarg zarc zcopy zar archiver compression</tags>
   </metadata>
   <files>
     <file src="tools\**" target="tools" />
+    <file src="..\..\..\third-party-licenses\egui-default-fonts-0.38.0\**"
+          target="tools\licenses\third-party\egui-default-fonts-0.38.0" />
   </files>
 </package>

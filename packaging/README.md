@@ -14,6 +14,10 @@ Pushing a stable `x.y.z` tag on a `master` commit runs
 Each attaches its assets to the `x.y.z` release. CI also runs on
 pull requests and supports manual dispatch; selecting a branch builds workflow
 artifacts without attaching them to a release.
+The desktop packages include third-party font license notices under
+`licenses/third-party/egui-default-fonts-0.38.0` (or the platform's standard
+license directory). The notice index is
+[third-party-licenses/README.md](./third-party-licenses/README.md).
 
 The release packaging workflow reuses binaries from its calling CI run.
 Standalone packaging attempts to reuse binaries from the latest successful CI
