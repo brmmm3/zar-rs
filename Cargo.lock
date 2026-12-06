@@ -7832,6 +7832,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "winx",
  "zarlib",
  "zeroize",
 ]

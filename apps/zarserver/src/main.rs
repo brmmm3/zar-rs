@@ -37,6 +37,7 @@ const CAPABILITIES: &[&str] = &[
     "list-commits",
     "read-metadata",
     "download",
+    "raw-download-v1",
     "block-stream-v1",
     "download-resume-v1",
     "archive-passwords-v1",
@@ -190,6 +191,8 @@ struct ListEntries {
     include_metadata: bool,
     #[serde(default)]
     directory: bool,
+    #[serde(default)]
+    raw_archive: bool,
 }
 
 #[derive(Deserialize)]
@@ -765,6 +768,9 @@ fn validate_list_entries(
     if request.directory && kind != ListingKind::Download {
         return Err(("invalid_request", "invalid selection"));
     }
+    if request.raw_archive && kind != ListingKind::Download {
+        return Err(("invalid_request", "invalid selection"));
+    }
     if request.patterns.len() > 64
         || (kind == ListingKind::Metadata && !request.patterns.is_empty())
         || request.commit_names.len() > 64
@@ -812,8 +818,10 @@ fn validate_password_manifest(
 }
 
 struct PreparedDownload<'a> {
-    archive: Vec<u8>,
+    archive: Option<Vec<u8>>,
     source: Vec<u8>,
+    raw: bool,
+    skipped_files: usize,
     _slot: SnapshotSlot<'a>,
 }
 
@@ -885,6 +893,34 @@ fn prepare_download<'a>(
         to: last_id.as_deref().or(request.to.as_deref()),
         names: &request.commit_names,
     };
+    if request.raw_archive && request.patterns.is_empty() && permissions.read_metadata {
+        if selection.from.is_none() && selection.to.is_none() && selection.names.is_empty() {
+            operations::validate_raw_archive_headers(&snapshot, passwords, limits)
+                .map_err(|_| ("invalid_archive", "archive or selection cannot be read"))?;
+            return Ok(PreparedDownload {
+                archive: None,
+                source: snapshot,
+                raw: true,
+                skipped_files: 0,
+                _slot: slot,
+            });
+        }
+        let copied = operations::copy_selected_commits_from_bytes_with_limits(
+            &snapshot,
+            selection,
+            passwords,
+            limits,
+            state.max_transfer_bytes,
+        )
+        .map_err(|_| ("invalid_archive", "archive or selection cannot be read"))?;
+        return Ok(PreparedDownload {
+            archive: Some(copied.archive),
+            source: snapshot,
+            raw: true,
+            skipped_files: copied.skipped_files,
+            _slot: slot,
+        });
+    }
     reader.set_position(0);
     let toc = operations::list_archive_reader_with_selection_and_limits(
         &mut reader,
@@ -979,8 +1015,10 @@ fn prepare_download<'a>(
         return Err(("resource_limit", "selected archive is too large"));
     }
     Ok(PreparedDownload {
-        archive: output.into_inner(),
+        archive: Some(output.into_inner()),
         source: snapshot,
+        raw: false,
+        skipped_files: 0,
         _slot: slot,
     })
 }
@@ -2776,6 +2814,15 @@ fn handle(socket: TcpStream, state: &State) -> Result<()> {
                 .iter()
                 .any(|value| value.as_str() == Some("download-metadata-v1"))
         });
+    let raw_download_negotiated = hello
+        .parameters
+        .get("capabilities")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|capabilities| {
+            capabilities
+                .iter()
+                .any(|value| value.as_str() == Some("raw-download-v1"))
+        });
     let change_encryption_negotiated = archive_passwords_negotiated
         && hello
             .parameters
@@ -3299,6 +3346,7 @@ fn handle(socket: TcpStream, state: &State) -> Result<()> {
                                 || (parameters.include_metadata
                                     && !download_metadata_negotiated)
                                 || (parameters.directory && !directory_download_negotiated)
+                                || (parameters.raw_archive && !raw_download_negotiated)
                                 || (parameters.passwords.is_some()
                                     && !archive_passwords_negotiated) =>
                         {
@@ -3338,6 +3386,8 @@ fn handle(socket: TcpStream, state: &State) -> Result<()> {
                                 Ok(PreparedDownload {
                                     archive: bytes,
                                     source: snapshot,
+                                    raw,
+                                    skipped_files,
                                     _slot,
                                 }) => {
                                     let transfer = match state
@@ -3356,20 +3406,22 @@ fn handle(socket: TcpStream, state: &State) -> Result<()> {
                                             return Ok(());
                                         }
                                     };
+                                    let mut transfer_response = serde_json::json!({"stream": "ZARREC01", "transfer_id": transfer.id});
+                                    if raw {
+                                        transfer_response["raw_archive"] = true.into();
+                                        transfer_response["skipped_files"] = skipped_files.into();
+                                    }
                                     protocol::write_message(
                                         &mut connection,
-                                        &response(
-                                            request.id,
-                                            Ok(
-                                                serde_json::json!({"stream": "ZARREC01", "transfer_id": transfer.id}),
-                                            ),
-                                        ),
+                                        &response(request.id, Ok(transfer_response)),
                                     )?;
                                     let first = recovery::Connection::new(connection, None);
                                     let mut stream = Some(first.clone());
                                     let mut last = first;
                                     operations::send_recoverable_stream(
-                                        &mut std::io::Cursor::new(bytes),
+                                        &mut std::io::Cursor::new(
+                                            bytes.as_deref().unwrap_or(&snapshot),
+                                        ),
                                         operations::StreamRecoveryOptions {
                                             max_reconnects: if resume_negotiated { 8 } else { 0 },
                                             reconnect_delay: Duration::ZERO,
@@ -3549,6 +3601,84 @@ mod tests {
         let mut upload = LimitedUpload(Vec::new(), 3);
         assert!(upload.write_all(b"123").is_ok());
         assert!(upload.write_all(b"4").is_err());
+    }
+
+    #[test]
+    fn raw_download_respects_permissions_and_file_filters() {
+        let temp = tempfile::tempdir().unwrap();
+        let archive = temp.path().join("public.zar");
+        let first = temp.path().join("one.txt");
+        let second = temp.path().join("two.log");
+        fs::write(&first, b"first").unwrap();
+        fs::write(&second, b"second").unwrap();
+        operations::create_archive(archive.to_str().unwrap(), &[first]).unwrap();
+        operations::add_archive(archive.to_str().unwrap(), &[second]).unwrap();
+        let original = fs::read(&archive).unwrap();
+        let cert = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+        let cert_path = temp.path().join("cert.pem");
+        let key_path = temp.path().join("key.pem");
+        fs::write(&cert_path, cert.cert.pem()).unwrap();
+        fs::write(&key_path, cert.signing_key.serialize_pem()).unwrap();
+        let (_, state) = build_state(Config {
+            name: "test".into(),
+            bind: "127.0.0.1:0".into(),
+            tls_cert: cert_path,
+            tls_key: key_path,
+            data: Some(archive),
+            user_data: None,
+            users: vec![User {
+                username: "user".into(),
+                password_hash: auth::hash_password(b"password").unwrap(),
+                permissions: Permissions::default(),
+            }],
+            requests_per_minute: 0,
+            max_connections: 0,
+            timeout_seconds: 30,
+            login_attempts: 50,
+            login_interval_seconds: 60,
+            max_transfer_bytes: DEFAULT_MAX_TRANSFER_BYTES,
+        })
+        .unwrap();
+        let mut request: ListEntries = serde_json::from_value(serde_json::json!({
+            "namespace": "public", "raw_archive": true
+        }))
+        .unwrap();
+        let authorized = Permissions {
+            read: true,
+            read_metadata: true,
+            ..Permissions::default()
+        };
+        let passwords = operations::PasswordSet::default();
+        let result = prepare_download(&state, "user", &authorized, &request, &passwords).unwrap();
+        assert!(result.raw);
+        assert!(result.archive.is_none());
+        assert_eq!(result.source, original);
+        drop(result);
+
+        request.from = Some("00000002".into());
+        let result = prepare_download(&state, "user", &authorized, &request, &passwords).unwrap();
+        assert!(result.raw);
+        let ids = operations::list_commit_ids_from_reader_with_limits(
+            &mut std::io::Cursor::new(result.archive.as_ref().unwrap()),
+            zarlib::CommitValidationLimits::default(),
+            512,
+        )
+        .unwrap();
+        assert_eq!(ids, vec![2_u32.to_le_bytes()]);
+        drop(result);
+
+        request.from = None;
+        request.patterns.push("*.txt".into());
+        let result = prepare_download(&state, "user", &authorized, &request, &passwords).unwrap();
+        assert!(!result.raw);
+        drop(result);
+        request.patterns.clear();
+        let restricted = Permissions {
+            read: true,
+            ..Permissions::default()
+        };
+        let result = prepare_download(&state, "user", &restricted, &request, &passwords).unwrap();
+        assert!(!result.raw);
     }
 
     #[test]
@@ -4507,15 +4637,20 @@ mod tests {
                 String::from_utf8_lossy(&result.stderr)
             );
             let plain_download = fs::read(plain_download).unwrap();
-            assert!(
-                operations::read_selected_custom_metadata_from_reader_with_limits(
-                    &mut std::io::Cursor::new(plain_download),
-                    operations::CommitSelection::default(),
-                    &operations::PasswordSet::default(),
-                    limits,
-                )
-                .unwrap()
-                .is_empty()
+            assert_eq!(
+                plain_download,
+                fs::read(user_root.join("user_alice/metadata-encrypted.zar")).unwrap()
+            );
+            let metadata = operations::read_selected_custom_metadata_from_reader_with_limits(
+                &mut std::io::Cursor::new(plain_download),
+                operations::CommitSelection::default(),
+                &operations::PasswordSet::new(Some(b"client archive password".to_vec())),
+                limits,
+            )
+            .unwrap();
+            assert_eq!(
+                metadata.get("classification"),
+                Some(&zarlib::MetadataType::String("private".into()))
             );
             {
                 use std::io::{Seek, SeekFrom};

@@ -671,6 +671,7 @@ fn run() -> Result<()> {
     }
     if matches!(&args.command, Command::Download { .. }) {
         capabilities.push("block-stream-v1");
+        capabilities.push("raw-download-v1");
         capabilities.push("directory-download-v1");
         if matches!(
             &args.command,
@@ -1391,6 +1392,14 @@ fn run() -> Result<()> {
                     })
                 },
                 uses_archive_passwords,
+                negotiated
+                    .get("capabilities")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|values| {
+                        values
+                            .iter()
+                            .any(|value| value.as_str() == Some("raw-download-v1"))
+                    }),
                 config.max_transfer_bytes,
                 operations::StreamRecoveryOptions {
                     max_reconnects: config.retry_count,
@@ -2039,6 +2048,7 @@ fn download<T: Read + Write>(
     patterns: Vec<String>,
     destination: DownloadDestination<'_>,
     uses_archive_passwords: bool,
+    raw_capability: bool,
     max_transfer_bytes: u64,
     recovery: operations::StreamRecoveryOptions,
     mut reconnect: impl FnMut(&str) -> std::io::Result<T>,
@@ -2083,6 +2093,22 @@ fn download<T: Read + Write>(
         DownloadDestination::Directory(_, _) => tempfile::NamedTempFile::new()?,
     };
     let mut parameters = serde_json::json!({"namespace": namespace, "archive": archive, "from": from, "to": to, "last_name": last_name, "commit_names": commit_names, "patterns": patterns, "passwords": manifest});
+    let raw_requested = raw_capability
+        && patterns.is_empty()
+        && match &destination {
+            DownloadDestination::Directory(_, _) => true,
+            DownloadDestination::Archive(archive) => {
+                original.is_none()
+                    && archive.name.is_none()
+                    && archive.description.is_none()
+                    && archive.password_file.is_none()
+                    && archive.local_password_file.is_none()
+                    && archive.local_password_for.is_empty()
+            }
+        };
+    if raw_requested {
+        parameters["raw_archive"] = true.into();
+    }
     if matches!(&destination, DownloadDestination::Archive(archive) if archive.include_metadata) {
         parameters["include_metadata"] = true.into();
     }
@@ -2108,6 +2134,29 @@ fn download<T: Read + Write>(
         protocol::write_message(&mut connection, &request)?;
     }
     let response = read_response(&mut connection, request.id)?;
+    let raw = match response.get("raw_archive") {
+        None => false,
+        Some(serde_json::Value::Bool(true)) if raw_requested => true,
+        _ => return Err("invalid raw download response".into()),
+    };
+    if raw {
+        let skipped = response
+            .get("skipped_files")
+            .and_then(serde_json::Value::as_u64)
+            .ok_or("invalid skipped-file count")?;
+        if skipped > 0 {
+            eprintln!(
+                "warning: skipped {skipped} file references to encrypted commits without passwords"
+            );
+        }
+    }
+    let mut source_passwords = operations::PasswordSet::default();
+    if raw {
+        source_passwords = operations::PasswordSet::new(passwords.default.as_deref().cloned());
+        for (id, password) in &passwords.commits {
+            source_passwords.insert_for_commit(operations::parse_commit_id(id)?, password.to_vec());
+        }
+    }
     let transfer_id = response
         .get("transfer_id")
         .and_then(serde_json::Value::as_str)
@@ -2141,11 +2190,11 @@ fn download<T: Read + Write>(
     let files = operations::extract_archive_reader_to_memory_with_limits(
         temporary.as_file_mut(),
         operations::CommitSelection::default(),
-        &operations::PasswordSet::default(),
+        &source_passwords,
         &operations::FilterSet::default(),
         operations::ArchiveListingLimits {
             validation: zarlib::CommitValidationLimits::default(),
-            max_commits: 1,
+            max_commits: if raw { 512 } else { 1 },
             max_total_header_size: MAX_TOTAL_HEADER_BYTES,
         },
         max_transfer_bytes,
@@ -2315,10 +2364,10 @@ fn download<T: Read + Write>(
             let toc = operations::list_archive_reader_with_selection_and_limits(
                 temporary.as_file_mut(),
                 operations::CommitSelection::default(),
-                &operations::PasswordSet::default(),
+                &source_passwords,
                 operations::ArchiveListingLimits {
                     validation: zarlib::CommitValidationLimits::default(),
-                    max_commits: 1,
+                    max_commits: if raw { 512 } else { 1 },
                     max_total_header_size: MAX_TOTAL_HEADER_BYTES,
                 },
             )?;
@@ -2917,6 +2966,7 @@ mod tests {
                 preserve_entries: false,
             }),
             false,
+            false,
             DEFAULT_MAX_TRANSFER_BYTES,
             operations::StreamRecoveryOptions {
                 max_reconnects: 2,
@@ -2955,8 +3005,16 @@ mod tests {
         )
         .unwrap();
         let archive = archive.into_inner();
+        let history_path = directory.path().join("history.zar");
+        let history_file = directory.path().join("second.txt");
+        fs::write(&history_path, &archive).unwrap();
+        fs::write(&history_file, b"second").unwrap();
+        operations::add_archive(history_path.to_str().unwrap(), &[history_file]).unwrap();
+        let history = fs::read(history_path).unwrap();
         for scenario in [
             "success",
+            "raw",
+            "raw-invalid",
             "conflict",
             "invalid",
             "existing",
@@ -2988,8 +3046,10 @@ mod tests {
             fs::write(&password_file, b"local password").unwrap();
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let address = listener.local_addr().unwrap();
-            let bytes = if scenario == "invalid" {
+            let bytes = if scenario == "invalid" || scenario == "raw-invalid" {
                 b"invalid archive".to_vec()
+            } else if scenario == "raw" {
+                history.clone()
             } else {
                 archive.clone()
             };
@@ -3003,12 +3063,25 @@ mod tests {
                     .unwrap();
                 let request: protocol::Request = protocol::read_message(&mut connection).unwrap();
                 assert_eq!(request.operation, "download");
+                let raw = scenario.starts_with("raw");
+                assert_eq!(
+                    request
+                        .parameters
+                        .get("raw_archive")
+                        .and_then(serde_json::Value::as_bool),
+                    raw.then_some(true)
+                );
+                let mut response = serde_json::json!({"stream": "ZARREC01", "transfer_id": "0123456789abcdef0123456789abcdef"});
+                if raw {
+                    response["raw_archive"] = true.into();
+                    response["skipped_files"] = 0.into();
+                }
                 protocol::write_message(
                     &mut connection,
                     &protocol::Response {
                         version: protocol::VERSION,
                         id: request.id,
-                        result: Some(serde_json::json!({"stream": "ZARREC01", "transfer_id": "0123456789abcdef0123456789abcdef"})),
+                        result: Some(response),
                         error: None,
                     },
                 )
@@ -3087,6 +3160,7 @@ mod tests {
                     })
                 },
                 false,
+                scenario.starts_with("raw"),
                 DEFAULT_MAX_TRANSFER_BYTES,
                 operations::StreamRecoveryOptions {
                     max_reconnects: 0,
@@ -3098,6 +3172,9 @@ mod tests {
             if scenario == "success" {
                 result.unwrap();
                 assert_eq!(fs::read(&destination).unwrap(), archive);
+            } else if scenario == "raw" {
+                result.unwrap();
+                assert_eq!(fs::read(&destination).unwrap(), history);
             } else if scenario == "directory" {
                 result.unwrap();
                 assert_eq!(fs::read(destination.join("file.txt")).unwrap(), b"payload");

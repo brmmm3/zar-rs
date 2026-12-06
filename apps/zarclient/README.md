@@ -168,9 +168,17 @@ prints the effective custom metadata as typed JSON. A `--to COMMIT_ID` or
 other selection restricts the commits used to calculate the result.
 
 `zarclient download --namespace public --archive backup.zar --destination local.zar`
-creates a new local ZAR containing selected entries without metadata. When the
-server lacks `directory-download-v1`, it rejects entries that its regular-file
-view cannot represent.
+downloads the original ZAR unchanged when the server supports
+`raw-download-v1` and the user has `read-metadata`. This includes metadata and
+history even without `--metadata`. A commit selection copies the selected
+commits and any accessible source commits in full; source commits may contain
+additional entries. References to encrypted source commits without passwords
+are omitted with a warning. A file-pattern selection, an existing destination,
+or local commit transformations instead materialize a new single-commit view.
+Users without `read-metadata` and older servers also use the materialized view,
+which excludes metadata by default. When the server lacks
+`directory-download-v1`, it rejects entries that its regular-file view cannot
+represent.
 It stages and validates the transfer before publishing. Optional
 `--new-commit-name` and `--new-commit-description`
 set the local commit details. `--new-commit-password-file FILE` encrypts the
