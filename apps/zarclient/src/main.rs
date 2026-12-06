@@ -9,6 +9,7 @@ use cap_std::{
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Deserialize;
+use std::collections::HashSet;
 use std::error::Error;
 use std::fs;
 use std::io::{IsTerminal, Read, Seek, SeekFrom, Write};
@@ -1706,19 +1707,19 @@ fn snapshot_directory(
         .iter()
         .filter_map(|(_, _, metadata)| metadata.clone())
         .collect();
+    let mut required_directories = HashSet::new();
+    for path in files
+        .iter()
+        .map(|(path, _, _)| path)
+        .chain(special.iter().map(|(path, _, _)| path))
+    {
+        for (index, _) in path.match_indices('/') {
+            required_directories.insert(&path[..index]);
+        }
+    }
     let mut selected_entries = Vec::new();
     for (path, metadata) in directories {
-        if filters.includes(&path, true)
-            || files.iter().any(|(file, _, _)| {
-                file.strip_prefix(&path)
-                    .is_some_and(|suffix| suffix.starts_with('/'))
-            })
-            || special.iter().any(|(entry, _, _)| {
-                entry
-                    .strip_prefix(&path)
-                    .is_some_and(|suffix| suffix.starts_with('/'))
-            })
-        {
+        if filters.includes(&path, true) || required_directories.contains(path.as_str()) {
             selected_entries.push(zarlib::TocChange::PutDirectory {
                 path: zarlib::ArchivePath::new(&path)?,
             });
@@ -2496,8 +2497,10 @@ mod tests {
     #[test]
     fn folder_snapshot_filters_files_and_preserves_empty_directories() {
         let temp = tempfile::tempdir().unwrap();
-        fs::create_dir(temp.path().join("nested")).unwrap();
-        fs::write(temp.path().join("nested/keep.txt"), b"kept").unwrap();
+        fs::create_dir_all(temp.path().join("nested/deep")).unwrap();
+        fs::create_dir(temp.path().join("nested-other")).unwrap();
+        fs::write(temp.path().join("nested/deep/keep.txt"), b"kept").unwrap();
+        fs::write(temp.path().join("nested-other/skip.bin"), b"skipped").unwrap();
         fs::write(temp.path().join("skip.bin"), b"skipped").unwrap();
         let archive = snapshot_directory(
             temp.path(),
@@ -2507,7 +2510,7 @@ mod tests {
         )
         .unwrap();
         let files = operations::extract_archive_reader_to_memory_with_limits(
-            &mut std::io::Cursor::new(archive),
+            &mut std::io::Cursor::new(&archive),
             operations::CommitSelection::default(),
             &operations::PasswordSet::default(),
             &operations::FilterSet::default(),
@@ -2520,7 +2523,29 @@ mod tests {
         )
         .unwrap();
         assert_eq!(files.len(), 1);
-        assert_eq!(files["nested/keep.txt"], b"kept");
+        assert_eq!(files["nested/deep/keep.txt"], b"kept");
+        let filtered_toc = operations::list_archive_reader_with_selection_and_limits(
+            &mut std::io::Cursor::new(&archive),
+            operations::CommitSelection::default(),
+            &operations::PasswordSet::default(),
+            operations::ArchiveListingLimits {
+                validation: zarlib::CommitValidationLimits::default(),
+                max_commits: 1,
+                max_total_header_size: 4 * 1024 * 1024,
+            },
+        )
+        .unwrap();
+        for path in ["nested", "nested/deep"] {
+            assert_eq!(
+                filtered_toc.get(&zarlib::ArchivePath::new(path).unwrap()),
+                Some(&zarlib::TocEntry::Directory)
+            );
+        }
+        assert!(
+            filtered_toc
+                .get(&zarlib::ArchivePath::new("nested-other").unwrap())
+                .is_none()
+        );
         fs::create_dir(temp.path().join("empty")).unwrap();
         let archive =
             snapshot_directory(temp.path(), &[], false, DEFAULT_MAX_TRANSFER_BYTES).unwrap();
