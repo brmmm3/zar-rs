@@ -153,6 +153,188 @@ fn bounded_reader_extraction_charges_shared_blocks_once_while_cached() {
 }
 
 #[test]
+fn copying_selected_commits_omits_references_to_locked_dependencies() {
+    use std::io::{Seek, SeekFrom, Write};
+    use zarlib::operations::{CommitSelection, StreamEncryption, StreamInput};
+    let limits = zarlib::operations::ArchiveListingLimits {
+        validation: zarlib::CommitValidationLimits::default(),
+        max_commits: 10,
+        max_total_header_size: 4 * 1024 * 1024,
+    };
+    let mut contents = std::io::Cursor::new(b"shared data");
+    let mut archive = std::io::Cursor::new(Vec::new());
+    zarlib::operations::create_archive_from_readers(
+        &mut archive,
+        &mut [StreamInput {
+            path: "original",
+            reader: &mut contents,
+        }],
+        EncodingOptions::default(),
+        Some(StreamEncryption {
+            password: b"secret",
+            algorithm: ContentAead::Aes256Gcm,
+            scope: EncryptionScope::HeaderAndData,
+        }),
+    )
+    .unwrap();
+    let passwords = PasswordSet::new(Some(b"secret".to_vec()));
+    archive.set_position(0);
+    let toc = zarlib::operations::list_archive_reader_with_selection_and_limits(
+        &mut archive,
+        CommitSelection::default(),
+        &passwords,
+        limits,
+    )
+    .unwrap();
+    let entry = match toc
+        .get(&zarlib::ArchivePath::new("original").unwrap())
+        .unwrap()
+    {
+        zarlib::TocEntry::File(entry) => entry.clone().with_source_commit(1_u32.to_le_bytes()),
+        _ => panic!("missing source file"),
+    };
+    let logical = zarlib::LogicalHeader::new(vec![
+        zarlib::TocChange::PutFile {
+            path: zarlib::ArchivePath::new("copy").unwrap(),
+            entry: zarlib::FileEntry::new(0, vec![]).unwrap(),
+        },
+        zarlib::TocChange::PutFile {
+            path: zarlib::ArchivePath::new("copy").unwrap(),
+            entry: entry.clone(),
+        },
+        zarlib::TocChange::PutDirectory {
+            path: zarlib::ArchivePath::new("directory").unwrap(),
+        },
+        zarlib::TocChange::PutFile {
+            path: zarlib::ArchivePath::new("directory").unwrap(),
+            entry,
+        },
+    ])
+    .encode()
+    .unwrap();
+    let first_commit = archive.into_inner();
+    assert!(
+        zarlib::operations::validate_raw_archive_headers(
+            &first_commit,
+            &PasswordSet::default(),
+            limits,
+        )
+        .is_err()
+    );
+    zarlib::operations::validate_raw_archive_headers(&first_commit, &passwords, limits).unwrap();
+    let selection = CommitSelection {
+        from: Some("00000002"),
+        to: Some("00000002"),
+        names: &[],
+    };
+    let copy = zarlib::operations::copy_selected_commits_from_bytes_with_limits;
+    for selected_encrypted in [false, true] {
+        let key = zeroize::Zeroizing::new(zarlib::generate_dek().unwrap());
+        let descriptor = if selected_encrypted {
+            zarlib::EncryptionDescriptor::Password {
+                scope: EncryptionScope::HeaderAndData,
+                algorithm: ContentAead::Aes256Gcm,
+                nonce: zarlib::generate_nonce().unwrap(),
+                key_wrap: zarlib::wrap_dek_with_password(
+                    b"second",
+                    &key,
+                    ContentAead::Aes256Gcm,
+                    65_536,
+                    3,
+                    1,
+                )
+                .unwrap(),
+            }
+            .encode()
+            .unwrap()
+        } else {
+            zarlib::UNENCRYPTED_DESCRIPTOR.to_vec()
+        };
+        let make_header = |size| {
+            let header = zarlib::CommitHeader::new(0, 2_u32.to_le_bytes(), 0, size).unwrap();
+            if selected_encrypted {
+                zarlib::HeaderFrame::from_uncompressed_encrypted(
+                    header,
+                    &logical,
+                    descriptor.clone(),
+                    3,
+                    &key,
+                )
+                .unwrap()
+            } else {
+                zarlib::HeaderFrame::from_uncompressed(header, &logical, descriptor.clone(), 3)
+                    .unwrap()
+            }
+        };
+        let frame = make_header(make_header(0).encoded_size().unwrap() as u32);
+        let mut archive = std::io::Cursor::new(first_commit.clone());
+        archive.seek(SeekFrom::End(0)).unwrap();
+        archive.write_all(&0_u64.to_le_bytes()).unwrap();
+        let header_offset = archive.position();
+        frame.write_to(&mut archive).unwrap();
+        archive.write_all(&header_offset.to_le_bytes()).unwrap();
+        archive.seek(SeekFrom::Start(12)).unwrap();
+        archive.write_all(&header_offset.to_le_bytes()).unwrap();
+        let bytes = archive.into_inner();
+        if selected_encrypted {
+            let first_only = copy(
+                &bytes,
+                CommitSelection {
+                    from: Some("00000001"),
+                    to: Some("00000001"),
+                    names: &[],
+                },
+                &passwords,
+                limits,
+                1024 * 1024,
+            )
+            .unwrap();
+            assert_eq!(first_only.skipped_files, 0);
+            assert_eq!(
+                zarlib::operations::list_commit_ids_from_reader_with_limits(
+                    &mut std::io::Cursor::new(first_only.archive),
+                    limits.validation,
+                    limits.max_commits,
+                )
+                .unwrap(),
+                vec![1_u32.to_le_bytes()]
+            );
+        }
+        let mut locked_passwords = PasswordSet::default();
+        let mut all_passwords = passwords.clone();
+        if selected_encrypted {
+            locked_passwords.insert_for_commit(2_u32.to_le_bytes(), b"second".to_vec());
+            all_passwords.insert_for_commit(2_u32.to_le_bytes(), b"second".to_vec());
+        }
+        let locked = copy(&bytes, selection, &locked_passwords, limits, 1024 * 1024).unwrap();
+        assert_eq!(locked.skipped_files, 2);
+        let files = zarlib::operations::extract_archive_reader_to_memory_with_limits(
+            &mut std::io::Cursor::new(&locked.archive),
+            CommitSelection::default(),
+            &locked_passwords,
+            &FilterSet::default(),
+            limits,
+            1024 * 1024,
+        )
+        .unwrap();
+        assert!(files.is_empty());
+        let unlocked = copy(&bytes, selection, &all_passwords, limits, 1024 * 1024).unwrap();
+        assert_eq!(unlocked.skipped_files, 0);
+        let files = zarlib::operations::extract_archive_reader_to_memory_with_limits(
+            &mut std::io::Cursor::new(&unlocked.archive),
+            CommitSelection::default(),
+            &all_passwords,
+            &FilterSet::default(),
+            limits,
+            1024 * 1024,
+        )
+        .unwrap();
+        assert_eq!(files["copy"], b"shared data");
+        assert_eq!(files["directory"], b"shared data");
+    }
+}
+
+#[test]
 fn bounded_reader_extraction_groups_interleaved_shared_blocks() {
     let dir = tempfile::tempdir().unwrap();
     let archive_path = dir.path().join("archive.zar");
@@ -2541,6 +2723,28 @@ fn commit_selection_applies_only_selected_changes_and_keeps_referenced_blocks() 
         );
     }
     let names = vec!["backup_*".to_owned()];
+    let unmatched_names = vec!["missing-*".to_owned()];
+    let empty = zarlib::operations::copy_selected_commits_from_bytes_with_limits(
+        &bytes,
+        CommitSelection {
+            names: &unmatched_names,
+            ..Default::default()
+        },
+        &passwords,
+        limits,
+        1024 * 1024,
+    )
+    .unwrap();
+    let empty_files = zarlib::operations::extract_archive_reader_to_memory_with_limits(
+        &mut std::io::Cursor::new(empty.archive),
+        CommitSelection::default(),
+        &passwords,
+        &filters,
+        limits,
+        1024 * 1024,
+    )
+    .unwrap();
+    assert!(empty_files.is_empty());
     let selections = [
         CommitSelection {
             from: Some("00000002"),
@@ -2554,6 +2758,39 @@ fn commit_selection_applies_only_selected_changes_and_keeps_referenced_blocks() 
         },
     ];
     for selection in selections {
+        let copied = zarlib::operations::copy_selected_commits_from_bytes_with_limits(
+            &bytes,
+            selection,
+            &passwords,
+            limits,
+            1024 * 1024,
+        )
+        .unwrap();
+        assert_eq!(copied.skipped_files, 0);
+        assert_eq!(
+            zarlib::operations::list_commit_ids_from_reader_with_limits(
+                &mut std::io::Cursor::new(&copied.archive),
+                limits.validation,
+                limits.max_commits,
+            )
+            .unwrap()
+            .into_iter()
+            .map(u32::from_le_bytes)
+            .collect::<Vec<_>>(),
+            [1, 2]
+        );
+        let copied_files = zarlib::operations::extract_archive_reader_to_memory_with_limits(
+            &mut std::io::Cursor::new(&copied.archive),
+            CommitSelection::default(),
+            &passwords,
+            &filters,
+            limits,
+            1024 * 1024,
+        )
+        .unwrap();
+        assert_eq!(copied_files["copy.txt"], b"shared content");
+        assert_eq!(copied_files["first.txt"], b"shared content");
+        assert!(!copied_files.contains_key("last.txt"));
         let toc = list_archive_with_selection(path, selection, &passwords).unwrap();
         let mut reader = std::io::Cursor::new(std::fs::read(path).unwrap());
         assert_eq!(

@@ -147,9 +147,17 @@ files are additionally limited to at least 128 MiB per user and may grow up to
 `max_transfer_bytes`. External files and
 uncooperative writers are outside these accounting guarantees.
 
-`download` supports a selected view of regular files as a new, unencrypted,
-single-commit ZAR without metadata by default. With `download-metadata-v1`
-and `read-metadata`, it can include selected custom and entry metadata. It requires `read`, and name-based
+`download` requires `read`. When `raw-download-v1` is negotiated and the user
+has `read-metadata`, an unfiltered download can return the original archive
+unchanged, including its history, encryption, metadata, and historical data.
+Selected commits are copied without recompressing their blocks; accessible
+source commits are included in full when referenced. If an encrypted source
+commit cannot be unlocked, references to it are omitted and the client is
+informed of the number omitted. Affected commit headers must be rewritten.
+File-pattern downloads and clients that cannot accept original archives use a
+new, unencrypted single-commit selected view instead. This view excludes
+metadata by default; with `download-metadata-v1`
+and `read-metadata`, it can include selected custom and entry metadata. Name-based
 selection additionally requires `read-metadata`; it does not require `list`.
 Without `directory-download-v1`, it rejects empty directories and special
 entries instead of dropping them. With that capability, downloads receive
@@ -334,8 +342,9 @@ ignore deletion of absent paths, but report other invalid changes. Retain
 access to referenced data in unselected commits when needed to materialize
 selected files. Apply file patterns to the resulting view, preserving paths;
 no patterns means all entries. Listing and downloading use the same view.
-Selection does not preserve history in a downloaded local archive. Fail if
-the required encrypted headers or content cannot be unlocked.
+Raw commit selection preserves the included commits and may expose other entries
+in dependency commits. Materialized file selections do not preserve history.
+Selected encrypted commits require their passwords.
 
 Distinguish filesystem entry metadata from custom archive metadata. Custom
 metadata follows zarlib's supported string, signed integer, and floating-point
