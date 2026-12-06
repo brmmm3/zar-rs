@@ -655,6 +655,7 @@ pub fn extract_archive_reader_to_memory_with_limits(
     Ok(files)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn read_file_range_from_state(
     archive_file: &mut (impl Read + Seek),
     path: &str,

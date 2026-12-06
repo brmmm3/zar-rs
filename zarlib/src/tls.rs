@@ -134,7 +134,7 @@ pub fn server_config(cert: &Path, key: &Path) -> Result<ServerConfig, Box<dyn Er
         .ok_or("TLS private key not found")?;
     Ok(ServerConfig(Arc::new(
         rustls::ServerConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
+            rustls::crypto::aws_lc_rs::default_provider(),
         ))
         .with_safe_default_protocol_versions()?
         .with_no_client_auth()
@@ -156,7 +156,7 @@ pub fn client_config(ca: &Path) -> Result<ClientConfig, Box<dyn Error>> {
     }
     Ok(ClientConfig(Arc::new(
         rustls::ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
+            rustls::crypto::aws_lc_rs::default_provider(),
         ))
         .with_safe_default_protocol_versions()?
         .with_root_certificates(roots)

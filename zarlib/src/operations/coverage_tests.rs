@@ -2182,7 +2182,8 @@ fn cross_commit_rewrites_protect_references() {
             && join_error.contains("duplicate.txt")
     );
     let passwords = PasswordSet::default();
-    for (from, to) in [("00000001", "00000002")] {
+    {
+        let (from, to) = ("00000001", "00000002");
         let error = encrypt_archive_commits(
             fixture.archive(),
             CommitRangeOptions {

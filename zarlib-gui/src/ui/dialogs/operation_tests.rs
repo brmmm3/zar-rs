@@ -1820,7 +1820,7 @@ fn operation_dialogs_render_every_tab_state() {
     let archive = directory.path().join("archive.zar");
     let input = directory.path().join("input.txt");
     std::fs::write(&input, b"content").unwrap();
-    operations::create_archive(archive.to_str().unwrap(), &[input.clone()]).unwrap();
+    operations::create_archive(archive.to_str().unwrap(), std::slice::from_ref(&input)).unwrap();
 
     let mut empty = ZargApp::default();
     run_frame(&egui::Context::default(), |ui| {
