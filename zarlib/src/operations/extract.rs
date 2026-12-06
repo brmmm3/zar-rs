@@ -629,9 +629,7 @@ pub fn extract_archive_reader_to_memory_with_limits(
             bounded_work: Some((limits.validation, max_total_size.saturating_mul(8))),
         },
     )?;
-    let mut files = HashMap::new();
-    let mut read_budget = max_total_size.saturating_mul(8);
-    let mut cache = None;
+    let mut selected = Vec::new();
     for (path, entry) in filtered.iter() {
         let TocEntry::File(file) = entry else {
             continue;
@@ -640,6 +638,14 @@ pub fn extract_archive_reader_to_memory_with_limits(
         if !matches!(source.kind, ExtractedKind::File) || source.entry != *file {
             return Err("extraction source mismatch".into());
         }
+        selected.push((path, file, source));
+    }
+    // Keep files sharing a block together so the bounded cache can reuse it.
+    selected.sort_unstable_by_key(|(_, _, source)| source.blocks.first().map(|block| block.offset));
+    let mut files = HashMap::new();
+    let mut read_budget = max_total_size.saturating_mul(8);
+    let mut cache = None;
+    for (path, file, source) in selected {
         let contents = read_file_range_from_state(
             reader,
             path.as_str(),

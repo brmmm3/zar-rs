@@ -153,6 +153,39 @@ fn bounded_reader_extraction_charges_shared_blocks_once_while_cached() {
 }
 
 #[test]
+fn bounded_reader_extraction_groups_interleaved_shared_blocks() {
+    let dir = tempfile::tempdir().unwrap();
+    let archive_path = dir.path().join("archive.zar");
+    let mut paths = Vec::new();
+    for index in 0..16 {
+        for (suffix, length) in [("a", 1), ("b", 9)] {
+            let path = dir.path().join(format!("{index:02}-{suffix}"));
+            std::fs::write(&path, vec![index as u8; length]).unwrap();
+            paths.push(path);
+        }
+    }
+    zarlib::operations::create_archive(archive_path.to_str().unwrap(), &paths).unwrap();
+    let limits = zarlib::operations::ArchiveListingLimits {
+        validation: zarlib::CommitValidationLimits::default(),
+        max_commits: 1,
+        max_total_header_size: 4 * 1024 * 1024,
+    };
+    let files = zarlib::operations::extract_archive_reader_to_memory_with_limits(
+        &mut std::fs::File::open(&archive_path).unwrap(),
+        zarlib::operations::CommitSelection::default(),
+        &PasswordSet::default(),
+        &FilterSet::default(),
+        limits,
+        160,
+    )
+    .unwrap();
+    for index in 0..16 {
+        assert_eq!(files[&format!("{index:02}-a")], vec![index as u8; 1]);
+        assert_eq!(files[&format!("{index:02}-b")], vec![index as u8; 9]);
+    }
+}
+
+#[test]
 fn bounded_encryption_change_preserves_ranges_and_requires_passwords() {
     use zarlib::operations::{
         CommitEncryptionChange, change_commit_encryption_from_bytes_with_limits,
