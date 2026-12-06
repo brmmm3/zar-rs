@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use windows_projfs::ProjectedFileSystem;
+use projfs_rs::VirtualizationSession;
 use zarlib::operations::PasswordSet;
 
 use crate::dialog;
@@ -22,7 +22,7 @@ use crate::pipe;
 
 struct MountInstance {
     mountpoint: PathBuf,
-    pfs: ProjectedFileSystem,
+    pfs: VirtualizationSession<mount_windows::ZarSource>,
     is_temp: bool,
 }
 

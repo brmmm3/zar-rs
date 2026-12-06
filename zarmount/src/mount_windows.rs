@@ -1,15 +1,14 @@
 use clap::Parser;
+use projfs_rs::{
+    DirectoryEntry, FileDataWriter, NotificationMask, NotificationResult, NotificationType,
+    PlaceholderInfo, ProjFsError, ProjFsProvider, VirtualizationSession,
+};
 use std::{
     collections::BTreeMap,
     fs,
-    io::{self, Cursor, Read},
-    ops::ControlFlow,
     path::{Path, PathBuf},
 };
-use windows_projfs::{
-    DirectoryEntry, DirectoryInfo, FileInfo, Notification, ProjectedFileSystem,
-    ProjectedFileSystemSource,
-};
+use windows::Win32::Foundation::ERROR_ACCESS_DENIED;
 use zarlib::{
     TocEntry,
     operations::{PasswordSet, PreparedExtraction, parse_commit_id},
@@ -304,16 +303,9 @@ impl ZarSource {
                 continue;
             }
             if info.is_directory {
-                children.push(DirectoryEntry::Directory(DirectoryInfo {
-                    directory_name: rest.to_string(),
-                    ..Default::default()
-                }));
+                children.push(DirectoryEntry::directory(rest));
             } else {
-                children.push(DirectoryEntry::File(FileInfo {
-                    file_name: rest.to_string(),
-                    file_size: info.size,
-                    ..Default::default()
-                }));
+                children.push(DirectoryEntry::file(rest, info.size));
             }
         }
         children
@@ -328,70 +320,77 @@ fn path_to_zar_path(path: &Path) -> String {
     s.replace('\\', "/")
 }
 
-impl ProjectedFileSystemSource for ZarSource {
-    fn list_directory(&self, path: &Path) -> Vec<DirectoryEntry> {
-        self.list_children(path)
-    }
-
-    fn get_directory_entry(&self, path: &Path) -> Option<DirectoryEntry> {
-        let zar_path = path_to_zar_path(path);
-        if zar_path.is_empty() {
-            // Root directory
-            return Some(DirectoryEntry::Directory(DirectoryInfo {
-                directory_name: String::new(),
-                ..Default::default()
-            }));
+impl ProjFsProvider for ZarSource {
+    fn list_directory(&self, path: &Path) -> projfs_rs::Result<Vec<DirectoryEntry>> {
+        let info = self
+            .entries
+            .get(&path_to_zar_path(path))
+            .ok_or(ProjFsError::NotFound)?;
+        if !info.is_directory {
+            return Err(ProjFsError::NotFound);
         }
-        self.entries.get(&zar_path).map(|info| {
-            if info.is_directory {
-                DirectoryEntry::Directory(DirectoryInfo {
-                    directory_name: zar_path.rsplit('/').next().unwrap_or(&zar_path).to_string(),
-                    ..Default::default()
-                })
-            } else {
-                DirectoryEntry::File(FileInfo {
-                    file_name: zar_path.rsplit('/').next().unwrap_or(&zar_path).to_string(),
-                    file_size: info.size,
-                    ..Default::default()
-                })
-            }
-        })
+        Ok(self.list_children(path))
     }
 
-    fn stream_file_content(
+    fn get_placeholder_info(&self, path: &Path) -> projfs_rs::Result<PlaceholderInfo> {
+        let zar_path = path_to_zar_path(path);
+        self.entries
+            .get(&zar_path)
+            .map(|info| {
+                if info.is_directory {
+                    PlaceholderInfo::directory()
+                } else {
+                    PlaceholderInfo::file(info.size)
+                }
+            })
+            .ok_or(ProjFsError::NotFound)
+    }
+
+    fn read_file_data(
         &self,
         path: &Path,
-        byte_offset: usize,
+        byte_offset: u64,
         length: usize,
-    ) -> io::Result<Box<dyn Read>> {
+        writer: &FileDataWriter<'_>,
+    ) -> projfs_rs::Result<()> {
         let zar_path = path_to_zar_path(path);
         let data = self
             .archive
-            .read_file_range(&zar_path, byte_offset as u64, length as u64)
-            .map_err(|e| io::Error::other(e.to_string()))?;
-        Ok(Box::new(Cursor::new(data)))
+            .read_file_range(&zar_path, byte_offset, length as u64)
+            .map_err(|error| ProjFsError::Other(error.to_string()))?;
+        writer.write(byte_offset, &data)
     }
 
-    fn handle_notification(&self, notification: &Notification) -> ControlFlow<()> {
-        // Cancel all cancelable notifications to make the filesystem read-only
-        if notification.is_cancelable() {
-            ControlFlow::Break(())
+    fn on_notification(
+        &self,
+        _path: &Path,
+        _is_directory: bool,
+        notification: NotificationType,
+    ) -> NotificationResult {
+        if matches!(
+            notification,
+            NotificationType::PreDelete
+                | NotificationType::PreRename
+                | NotificationType::PreSetHardlink
+                | NotificationType::FilePreConvertToFull
+        ) {
+            NotificationResult::Deny(ERROR_ACCESS_DENIED)
         } else {
-            ControlFlow::Continue(())
+            NotificationResult::Allow
         }
     }
 }
 
 /// Mount a ZAR archive onto a directory using ProjFS.
 ///
-/// The returned `ProjectedFileSystem` must be kept alive for the mount to
+/// The returned `VirtualizationSession` must be kept alive for the mount to
 /// remain active. Dropping it unmounts the filesystem.
 pub fn mount_archive(
     archive: &Path,
     mountpoint: &Path,
     to: Option<&str>,
     passwords: &PasswordSet,
-) -> Result<ProjectedFileSystem> {
+) -> Result<VirtualizationSession<ZarSource>> {
     // ProjFS requires the root directory to exist and be empty.
     // Create it if it doesn't exist yet.
     if !mountpoint.exists() {
@@ -416,7 +415,9 @@ pub fn mount_archive(
         mountpoint.display()
     );
 
-    let pfs = ProjectedFileSystem::new(mountpoint, source)?;
+    let pfs = VirtualizationSession::builder(mountpoint, source)
+        .add_notification_mapping("", NotificationMask::ALL)
+        .build()?;
     eprintln!("zarmount: mounted successfully");
     Ok(pfs)
 }
@@ -424,6 +425,103 @@ pub fn mount_archive(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires Windows ProjFS and permission to create a virtualization root"]
+    fn projfs_mount_lists_and_reads_archive() {
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join("input");
+        fs::create_dir(&input).unwrap();
+        fs::write(input.join("file.txt"), b"content").unwrap();
+        let archive = directory.path().join("test.zar");
+        zarlib::operations::create_archive(archive.to_str().unwrap(), &[input]).unwrap();
+        let mountpoint = directory.path().join("mount");
+        let session = mount_archive(&archive, &mountpoint, None, &PasswordSet::default()).unwrap();
+
+        let paths = fs::read_dir(mountpoint.join("input"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<Vec<_>>();
+        assert_eq!(paths, [std::ffi::OsString::from("file.txt")]);
+        let file = mountpoint.join("input").join("file.txt");
+        let output = std::process::Command::new("cmd")
+            .args(["/C", "type"])
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "file read failed: {output:?}");
+        assert_eq!(output.stdout, b"content");
+        let output = std::process::Command::new("cmd")
+            .args(["/C", "del", "/F", "/Q"])
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert!(file.exists(), "delete unexpectedly succeeded: {output:?}");
+        drop(session);
+    }
+
+    #[test]
+    fn provider_exposes_archive_entries_and_denies_mutations() {
+        let directory = tempfile::tempdir().unwrap();
+        let input = directory.path().join("input");
+        fs::create_dir_all(input.join("nested")).unwrap();
+        fs::write(input.join("nested").join("file.txt"), b"content").unwrap();
+        let archive = directory.path().join("test.zar");
+        zarlib::operations::create_archive(archive.to_str().unwrap(), &[input]).unwrap();
+        let prepared = PreparedExtraction::new_complete(
+            archive.to_str().unwrap(),
+            None,
+            &PasswordSet::default(),
+        )
+        .unwrap();
+        let source = ZarSource::new(prepared).unwrap();
+
+        assert!(
+            source
+                .get_placeholder_info(Path::new(""))
+                .unwrap()
+                .is_directory
+        );
+        let entries = source.list_directory(Path::new("input\\nested")).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].name, "file.txt");
+        assert_eq!(entries[0].file_size, 7);
+        let file = source
+            .get_placeholder_info(Path::new("input\\nested\\file.txt"))
+            .unwrap();
+        assert!(!file.is_directory);
+        assert_eq!(file.file_size, 7);
+        assert!(matches!(
+            source.get_placeholder_info(Path::new("missing")),
+            Err(ProjFsError::NotFound)
+        ));
+        assert!(matches!(
+            source.list_directory(Path::new("input\\nested\\file.txt")),
+            Err(ProjFsError::NotFound)
+        ));
+        assert_eq!(
+            source
+                .archive
+                .read_file_range("input/nested/file.txt", 1, 3)
+                .unwrap(),
+            b"ont"
+        );
+        for notification in [
+            NotificationType::PreDelete,
+            NotificationType::PreRename,
+            NotificationType::PreSetHardlink,
+            NotificationType::FilePreConvertToFull,
+        ] {
+            assert_eq!(
+                source.on_notification(Path::new("input"), false, notification),
+                NotificationResult::Deny(ERROR_ACCESS_DENIED)
+            );
+        }
+        assert_eq!(
+            source.on_notification(Path::new("input"), false, NotificationType::FileOpened),
+            NotificationResult::Allow
+        );
+    }
 
     #[test]
     fn test_cli_parsing_archive_only() {
