@@ -26,6 +26,7 @@ license = "MIT OR Apache-2.0"
 authors = ["Martin Bammer <mrbm74@gmail.com>"]
 
 [workspace.dependencies]
+projfs-rs = "0.5.0"
 clap = { version = "4", features = ["derive"] }
 indicatif = "0.18"
 rayon = "1"
