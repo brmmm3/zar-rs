@@ -1470,6 +1470,25 @@ fn capture_link_metadata(
     entry
 }
 
+#[cfg(windows)]
+fn open_verified_snapshot_entry(
+    directory: &Dir,
+    entry: &cap_std::fs::DirEntry,
+    options: &OpenOptions,
+) -> std::io::Result<std::fs::File> {
+    let file = entry.open_with(options)?.into_std();
+    let parent = directory.try_clone()?.into_std_file();
+    let parent_path = winx::file::get_file_path(&parent)?;
+    let file_path = winx::file::get_file_path(&file)?;
+    if file_path.parent() != Some(parent_path.as_path()) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "upload entry escaped its open parent directory",
+        ));
+    }
+    Ok(file)
+}
+
 fn snapshot_directory(
     source: &Path,
     patterns: &[String],
@@ -1520,7 +1539,12 @@ fn snapshot_directory(
                 zarlib::ArchivePath::new(&path)?;
                 let kind = entry.file_type()?;
                 if kind.is_dir() {
-                    let child = directory.open_dir_nofollow(&name)?;
+                    let child = directory.open_dir_nofollow(&name).map_err(|error| {
+                        std::io::Error::new(
+                            error.kind(),
+                            format!("cannot open upload directory {path}: {error}"),
+                        )
+                    })?;
                     let metadata = if include_metadata {
                         Some(operations::common::capture_entry_metadata(
                             &zarlib::ArchivePath::new(&path)?,
@@ -1545,7 +1569,22 @@ fn snapshot_directory(
                         use cap_std::fs::OpenOptionsExt;
                         options.share_mode(1);
                     }
-                    let mut file = directory.open_with(&name, &options)?.into_std();
+                    let opened = directory
+                        .open_with(&name, &options)
+                        .map(|file| file.into_std());
+                    #[cfg(windows)]
+                    let opened = match opened {
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                            open_verified_snapshot_entry(&directory, &entry, &options)
+                        }
+                        result => result,
+                    };
+                    let mut file = opened.map_err(|error| {
+                        std::io::Error::new(
+                            error.kind(),
+                            format!("cannot open upload file {path}: {error}"),
+                        )
+                    })?;
                     file.try_lock_shared()?;
                     let before = file.metadata()?;
                     if !before.is_file()
@@ -2500,6 +2539,89 @@ mod tests {
             toc.get(&zarlib::ArchivePath::new("empty").unwrap()),
             Some(&zarlib::TocEntry::Directory)
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn folder_snapshot_reads_reserved_windows_filename() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("aux.h");
+        let verbatim = format!(r"\\?\{}", source.display());
+        fs::write(verbatim, b"header content").unwrap();
+        let archive = snapshot_directory(
+            temp.path(),
+            &["*.h".into()],
+            false,
+            DEFAULT_MAX_TRANSFER_BYTES,
+        )
+        .unwrap();
+        let files = operations::extract_archive_reader_to_memory_with_limits(
+            &mut std::io::Cursor::new(archive),
+            operations::CommitSelection::default(),
+            &operations::PasswordSet::default(),
+            &operations::FilterSet::default(),
+            operations::ArchiveListingLimits {
+                validation: zarlib::CommitValidationLimits::default(),
+                max_commits: 1,
+                max_total_header_size: 4 * 1024 * 1024,
+            },
+            1024,
+        )
+        .unwrap();
+        assert_eq!(files["aux.h"], b"header content");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn folder_snapshot_rejects_entry_from_different_directory() {
+        let temp = tempfile::tempdir().unwrap();
+        let selected = temp.path().join("selected");
+        let outside = temp.path().join("outside");
+        fs::create_dir(&selected).unwrap();
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("file.h"), b"outside").unwrap();
+        let selected = Dir::open_ambient_dir(selected, ambient_authority()).unwrap();
+        let outside = Dir::open_ambient_dir(outside, ambient_authority()).unwrap();
+        let entry = outside.entries().unwrap().next().unwrap().unwrap();
+        let mut options = OpenOptions::new();
+        options.read(true).follow(FollowSymlinks::No);
+        let error = open_verified_snapshot_entry(&selected, &entry, &options).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires the kernel fixture and a zarc binary"]
+    fn folder_snapshot_handles_extracted_kernel_fixture() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("linux-6.1.1-source");
+        let archive = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/linux-6.1.1.zar");
+        let zarc = std::env::var_os("ZARC_TEST_BIN").expect("set ZARC_TEST_BIN");
+        let output = std::process::Command::new(zarc)
+            .args([
+                "extract",
+                "--no-config",
+                "--no-progress",
+                "--collision",
+                "rename",
+            ])
+            .arg(archive)
+            .arg("--output")
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        snapshot_directory(
+            &source,
+            &["*.c".into(), "*.h".into(), "**/*.c".into(), "**/*.h".into()],
+            false,
+            2 * 1024 * 1024 * 1024,
+        )
+        .unwrap();
     }
 
     #[test]
