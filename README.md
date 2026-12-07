@@ -92,7 +92,9 @@ Highlights:
   and charts from the `doc/benchmarks/` folder as workflow artifacts.
 - **ZIP, 7z, RAR, ISO, TAR, and gzip extraction/import.** Pass a `.zip`, `.7z`, `.rar`, `.iso`, `.tar`,
   `.tar.gz`, `.tgz`, or standalone `.gz` file to `zarc extract` to write its
-  contents directly; regular files are written in parallel. Standalone gzip
+  contents without creating a ZAR archive. Files are staged temporarily and
+  written to the destination in parallel; ZIP entries are also decompressed in
+  parallel where multiple workers are available. Standalone gzip
   extraction removes the `.gz` suffix from the output filename. These formats
   can also be passed to create or add, where their contents are imported under
   their paths in the new ZAR commit. This works through `zarlib`, `zarc`,
