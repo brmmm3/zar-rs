@@ -11,7 +11,7 @@ on:
         options:
           - all
           - linux-4.0.1
-          - linux-6.1.1
+          - linux-6.18.67-built
           - duplicates
           - icons
           - small_archive
@@ -70,7 +70,7 @@ jobs:
           ]
           datasets = [
               "linux-4.0.1",
-              "linux-6.1.1",
+              "linux-6.18.67-built",
               "duplicates",
               "icons",
               "small_archive",
