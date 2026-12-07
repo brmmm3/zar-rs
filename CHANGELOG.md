@@ -57,6 +57,15 @@ until a version is released.
 - Switched Windows zarmount ProjFS support to `projfs-rs`, removing the
   GPL-2.0-licensed `windows-projfs` dependency.
 
+### Optimized
+
+- Added runtime CPU-feature dispatch for XXH3 checksum calculations, retaining
+  a portable fallback.
+- Reduced per-block decompression overhead with size-aware bulk decompression
+  and a bounded streaming fallback for frames without a known output size.
+- Optimized zarg drag-out preparation to avoid waiting for pending full-archive
+  validation and to extract selected indexed frames.
+
 ### Fixed
 
 - Corrected zarg password, unlock, benchmark, and extract dialog sizing and
