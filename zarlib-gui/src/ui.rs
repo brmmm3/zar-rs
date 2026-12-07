@@ -1467,6 +1467,7 @@ fn prepare_drag_with_overlay(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 #[cfg(any(test, windows, target_os = "macos", target_os = "linux"))]
 fn prepare_drag_with_overlay_and_special_entries(
     archive: &str,
@@ -4652,13 +4653,10 @@ impl ZargApp {
         Some(
             self.entries
                 .iter()
-                .filter_map(|(path, entry)| {
-                    matches!(
+                .filter(|&(_path, entry)| matches!(
                         entry,
                         EntryData::Symlink(_) | EntryData::NamedPipe | EntryData::Device(_)
-                    )
-                    .then(|| path.clone())
-                })
+                    )).map(|(path, _entry)| path.clone())
                 .collect(),
         )
     }
