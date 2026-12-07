@@ -1489,6 +1489,7 @@ def compress_tar(
             "cms",
             "-encrypt",
             "-binary",
+            "-stream",
             "-aes-256-gcm",
             "-in",
             str(compressed),
