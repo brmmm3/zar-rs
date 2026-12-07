@@ -227,6 +227,33 @@ def _cpu_model() -> str:
     return "Not reported by operating system"
 
 
+def _linux_backing_devices(block: Path) -> list[Path]:
+    pending = [block]
+    visited: set[Path] = set()
+    devices: set[Path] = set()
+    while pending:
+        block = pending.pop()
+        try:
+            block = block.resolve(strict=True)
+        except OSError:
+            devices.add(block)
+            continue
+        if (block / "partition").is_file():
+            block = block.parent
+        if block in visited:
+            continue
+        visited.add(block)
+        try:
+            slaves = list((block / "slaves").iterdir())
+        except OSError:
+            slaves = []
+        if slaves:
+            pending.extend(slaves)
+        else:
+            devices.add(block)
+    return sorted(devices or {block}, key=lambda device: str(device))
+
+
 def _linux_storage_info(location: str, path: Path) -> StorageInfo:
     try:
         candidate = path
@@ -273,19 +300,26 @@ def _linux_storage_info(location: str, path: Path) -> StorageInfo:
         "1": "HDD / rotational",
     }.get(rotational, "Unknown (rotation status not exposed)")
 
-    model = "Not reported"
-    for candidate in (
-        block / "device" / "model",
-        block / "device" / "name",
-        block / "model",
-    ):
-        try:
-            value = candidate.read_text(encoding="utf-8", errors="replace").strip()
-        except OSError:
-            continue
-        if value:
-            model = " ".join(value.split())
-            break
+    backing_devices = _linux_backing_devices(block)
+    models = []
+    for backing in backing_devices:
+        model = "Not reported"
+        for candidate in (
+            backing / "device" / "model",
+            backing / "device" / "name",
+            backing / "model",
+        ):
+            try:
+                value = candidate.read_text(encoding="utf-8", errors="replace").strip()
+            except OSError:
+                continue
+            if value:
+                model = " ".join(value.split())
+                break
+        models.append(f"{backing.name}: {model}" if len(backing_devices) > 1 else model)
+    model = "; ".join(models)
+    if backing_devices != [block]:
+        device += f" (backing: {', '.join(backing.name for backing in backing_devices)})"
     return StorageInfo(location, media_type, model, device)
 
 
@@ -2098,8 +2132,9 @@ The time-series charts plot CPU and RAM on separate axes for compression and
 extraction, with one line per archive format (solid = plain, dashed = encrypted).
 The CPU model and operating system are collected from the host. Storage details
 describe the volumes holding the source/archive files and extraction output.
-The operating system may not expose physical media behind virtual or layered
-storage; such cases are identified as unknown or non-rotational/possibly virtual.
+On Linux, visible backing block devices are followed through layered storage.
+The operating system may not expose physical media; such cases are identified
+as unknown or non-rotational/possibly virtual.
 
 ## Method
 
@@ -2361,17 +2396,18 @@ def ensure_dataset_source(binary: Path, dataset_name: str) -> Path:
             command.append("--symlinks")
         command.extend([str(archive), "--output", temporary])
         run_command(command, cwd=TESTRESULTS)
-        extracted_source = Path(temporary) / dataset_name
+        archive_root = "linux-6.18.67" if dataset_name == KERNEL_NAME else dataset_name
+        extracted_source = Path(temporary) / archive_root
         if not extracted_source.is_dir():
             raise RuntimeError(
-                f"Dataset archive {archive} did not extract {dataset_name}/"
+                f"Dataset archive {archive} did not extract {archive_root}/"
             )
         if (
             dataset_name == KERNEL_NAME
             and not (extracted_source / "init" / "main.o").is_file()
         ):
             raise RuntimeError(
-                f"Precompiled Linux kernel archive is missing {dataset_name}/init/main.o"
+                f"Precompiled Linux kernel archive is missing {archive_root}/init/main.o"
             )
         if source_dir.exists():
             _rmtree_with_retry(source_dir)
