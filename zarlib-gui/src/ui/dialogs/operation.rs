@@ -2114,8 +2114,27 @@ impl ZargApp {
                     && response.enabled()
                     && shortcut.is_some_and(|(key, _)| consume_alt_key(ui.ctx(), key)))
             {
+                let destination = if kind == OperationKind::ExtractArchive {
+                    match std::path::absolute(&self.operation.destination) {
+                        Ok(destination) => Some(destination.to_string_lossy().into_owned()),
+                        Err(error) => {
+                            self.status =
+                                format!("Cannot remember extraction destination: {error}");
+                            self.report = Some(self.status.clone());
+                            return Some(response);
+                        }
+                    }
+                } else {
+                    None
+                };
                 let form = std::mem::take(&mut self.operation);
                 self.start_operation(form);
+                if self.busy
+                    && let Some(destination) = destination
+                {
+                    self.last_extract_destination = Some(destination);
+                    self.extract_destination_changed = true;
+                }
             }
             Some(response)
         })

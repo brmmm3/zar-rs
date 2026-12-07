@@ -9,6 +9,8 @@ mod ui;
 mod wayland_drag;
 #[cfg(windows)]
 mod windows_move;
+#[cfg(windows)]
+mod windows_shell;
 #[cfg(target_os = "linux")]
 mod x11_drag;
 
@@ -22,6 +24,16 @@ static GLOBAL_ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 const WINDOW_TITLE: &str = "ZAR Archive Manager";
 
 fn main() -> eframe::Result {
+    #[cfg(windows)]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--shell-create-server"))
+    {
+        if let Err(error) = windows_shell::run() {
+            windows_shell::show_error(&error.to_string());
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+
     let saved = settings::Settings::load();
     saved.performance.apply();
     let mut create_default_archive = false;

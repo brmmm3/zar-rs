@@ -1228,6 +1228,10 @@ struct OpenPasswordDialog {
     answers: Sender<Option<BTreeMap<[u8; 4], String>>>,
     error: Option<String>,
     busy: bool,
+    presentation_started: Option<f64>,
+    presented_at: Option<f64>,
+    delayed_focus_done: bool,
+    centered: bool,
 }
 
 type UnlockCommitsResult = Receiver<Result<BTreeMap<[u8; 4], String>, String>>;
@@ -1320,10 +1324,18 @@ fn prepare_drag(
     extraction: (Option<&operations::PreparedExtraction>, bool),
 ) -> Result<PreparedDrag, Box<dyn std::error::Error>> {
     prepare_drag_with_known_special_entries(
-        archive, selected, commits, passwords, progress, None, extraction,
+        archive,
+        selected,
+        commits,
+        passwords,
+        progress,
+        None,
+        cfg!(windows),
+        extraction,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 #[cfg(any(test, windows, target_os = "macos", target_os = "linux"))]
 fn prepare_drag_with_known_special_entries(
     archive: &str,
@@ -1332,6 +1344,7 @@ fn prepare_drag_with_known_special_entries(
     passwords: &PasswordSet,
     progress: Option<&dyn Progress>,
     known_special_entries: Option<&BTreeSet<String>>,
+    skip_special_entries: bool,
     extraction: (Option<&operations::PreparedExtraction>, bool),
 ) -> Result<PreparedDrag, Box<dyn std::error::Error>> {
     let (first, commit, names) = commits;
@@ -1343,7 +1356,7 @@ fn prepare_drag_with_known_special_entries(
     if paths.is_empty() {
         return Err("No archive entries are selected.".into());
     }
-    let roots = paths
+    let mut roots = paths
         .iter()
         .filter(|path| {
             !path
@@ -1355,13 +1368,9 @@ fn prepare_drag_with_known_special_entries(
     let directory = tempfile::Builder::new().prefix("zarg-drag-").tempdir()?;
     let mut filters = FilterSet::default();
     filters.restrict_to_paths(paths.clone());
-    if let Some(known_special_entries) = known_special_entries {
-        if let Some(path) = known_special_entries
-            .iter()
-            .find(|path| filters.includes(path, false))
-        {
-            return Err(format!("Cannot drag special archive entry: {path}").into());
-        }
+    let loaded_special_entries;
+    let special_entries = if let Some(known_special_entries) = known_special_entries {
+        known_special_entries
     } else {
         let loaded_toc;
         let toc = if let Some(prepared) = prepared {
@@ -1378,13 +1387,32 @@ fn prepare_drag_with_known_special_entries(
             )?;
             &loaded_toc
         };
-        for (path, entry) in toc.iter() {
-            if !matches!(entry, TocEntry::File(_) | TocEntry::Directory)
-                && filters.includes(path.as_str(), false)
-            {
-                return Err(format!("Cannot drag special archive entry: {path}").into());
-            }
+        loaded_special_entries = toc
+            .iter()
+            .filter(|(_, entry)| !matches!(entry, TocEntry::File(_) | TocEntry::Directory))
+            .map(|(path, _)| path.as_str().to_owned())
+            .collect::<BTreeSet<_>>();
+        &loaded_special_entries
+    };
+    if skip_special_entries {
+        let excluded = special_entries
+            .iter()
+            .filter(|path| filters.includes(path, false))
+            .map(|path| ArchivePath::new(path.clone()))
+            .collect::<Result<Vec<_>, _>>()?;
+        filters.exclude_exact_paths(excluded);
+        roots.retain(|path| !special_entries.contains(path.as_str()));
+        if roots.is_empty() {
+            return Ok(PreparedDrag {
+                directory,
+                paths: Vec::new(),
+            });
         }
+    } else if let Some(path) = special_entries
+        .iter()
+        .find(|path| filters.includes(path, false))
+    {
+        return Err(format!("Cannot drag special archive entry: {path}").into());
     }
     let options = ExtractionOptions {
         dry_run: false,
@@ -1516,6 +1544,7 @@ fn prepare_drag_with_overlay_and_special_entries(
         passwords,
         progress,
         known_special_entries,
+        cfg!(windows),
         (
             prepared.filter(|_| view.is_none()),
             checksum.recheck(Path::new(source)),
@@ -1754,6 +1783,8 @@ pub struct ZargApp {
     #[cfg(target_os = "linux")]
     preparing_drag: Option<DragPreparation>,
     recent_archives: Vec<String>,
+    last_extract_destination: Option<String>,
+    extract_destination_changed: bool,
     recent_check: Option<Receiver<Vec<String>>>,
     info_loading: Option<Receiver<Result<ArchiveInfoLoad, String>>>,
     info_view: Option<ArchiveInfoView>,
@@ -1897,6 +1928,8 @@ impl Default for ZargApp {
             #[cfg(target_os = "linux")]
             preparing_drag: None,
             recent_archives: Vec::new(),
+            last_extract_destination: None,
+            extract_destination_changed: false,
             recent_check: None,
             info_loading: None,
             info_view: None,
@@ -2214,6 +2247,9 @@ impl ZargApp {
                         app.archive = archive.clone();
                         app.operation =
                             app.new_operation_form(OperationKind::ExtractArchive, &archive);
+                        if let Some(destination) = &app.last_extract_destination {
+                            app.operation.destination.clone_from(destination);
+                        }
                         if !operations::is_supported_import_archive(Path::new(&archive)) {
                             let commits =
                                 operations::info_archive(&archive, false).map_err(|error| {
@@ -4775,6 +4811,9 @@ impl ZargApp {
                     Err("The mouse button was released before the selected items were ready to drag".into())
                 } else {
                     result.and_then(|prepared| {
+                        if prepared.paths.is_empty() {
+                            return Ok("No supported archive entries to drag".into());
+                        }
                         #[cfg(any(windows, target_os = "macos"))]
                         {
                             let icon = drag_preview_icon()
@@ -5194,6 +5233,10 @@ impl ZargApp {
                         answers,
                         error: None,
                         busy: false,
+                        presentation_started: None,
+                        presented_at: None,
+                        delayed_focus_done: false,
+                        centered: false,
                     });
                 }
                 UiEvent::OpenPasswordError(error) => {
@@ -6658,6 +6701,9 @@ impl ZargApp {
         };
         self.operation = self.new_operation_form(kind, &archive);
         if kind == OperationKind::ExtractArchive {
+            if let Some(destination) = &self.last_extract_destination {
+                self.operation.destination.clone_from(destination);
+            }
             self.operation
                 .extract_selected_paths
                 .clone_from(&self.selected);
@@ -6674,7 +6720,10 @@ impl ZargApp {
                 .archive_passwords
                 .clone_from(&self.archive_passwords);
         }
-        if kind == OperationKind::ExtractArchive && self.archive.is_empty() {
+        if kind == OperationKind::ExtractArchive
+            && self.archive.is_empty()
+            && self.last_extract_destination.is_none()
+        {
             self.operation.destination = ".".to_owned();
         }
         self.operation.extract_has_encrypted_commits = !encrypted_commits.is_empty();
@@ -7864,6 +7913,9 @@ impl ZargApp {
             .cloned()
             .collect();
         self.file_dialog.set_bookmarks(&settings.bookmarks);
+        self.last_extract_destination
+            .clone_from(&settings.last_extract_destination);
+        self.extract_destination_changed = false;
         self.start_recent_archive_check();
         self.dialog_sizes = settings
             .dialog_sizes
@@ -7961,6 +8013,7 @@ impl ZargApp {
             performance: self.performance,
             archive_defaults: self.archive_defaults.clone(),
             recent_archives: self.recent_archives.clone(),
+            last_extract_destination: self.last_extract_destination.clone(),
             bookmarks: self.file_dialog.bookmarks().to_vec(),
             column_widths: self
                 .column_widths
@@ -8031,7 +8084,13 @@ impl eframe::App for ZargApp {
             self.wayland_drag = None;
             self.x11_drag = None;
         }
-        if !self.extract_here_mode
+        if self.extract_to_mode && self.extract_destination_changed {
+            if let Err(error) = crate::settings::Settings::save_last_extract_destination(
+                self.last_extract_destination.as_deref(),
+            ) {
+                eprintln!("zarg: could not save extraction destination: {error}");
+            }
+        } else if !self.extract_here_mode
             && !self.extract_to_mode
             && !self.convert_to_zar_mode
             && let Err(error) = self.current_settings().save()
