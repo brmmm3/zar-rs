@@ -57,6 +57,9 @@ until a version is released.
 - Switched Windows zarmount ProjFS support to `projfs-rs`, removing the
   GPL-2.0-licensed `windows-projfs` dependency.
 - Replace testdata linux-6.1.1 by linux-6.18.67-built.
+- zarg remembers the last extraction destination across launches.
+- Aligned packaged Linux file-manager actions and macOS Finder Quick Actions
+  with Windows context-menu actions; mounting remains unavailable on macOS.
 
 ### Optimized
 
@@ -73,6 +76,10 @@ until a version is released.
   scrollbar alignment; encrypted-archive prompts show commit names.
 - Fixed archive positioning when combining or saving WASI overlays.
 - Updated the winget rename test to check the actual source version directory.
+- Windows Create Archive now opens one zarg window for the complete selection.
+- Windows drag-out skips unsupported symbolic links and special entries.
+- Improved foreground focus and centering of zarg's encrypted-archive password
+  dialog where the window manager permits it.
 
 ## 0.19.0 - 2026-12-02
 

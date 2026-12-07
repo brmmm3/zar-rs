@@ -154,12 +154,37 @@ fn render_unlock_commits_scroll_area(
         })
 }
 
+fn centered_window_position(
+    parent: egui::Rect,
+    window_size: egui::Vec2,
+    monitor: Option<egui::Rect>,
+) -> egui::Pos2 {
+    let position = parent.center() - window_size * 0.5;
+    let Some(monitor) = monitor else {
+        return position;
+    };
+    let margin = egui::vec2(8.0, 8.0);
+    let min = monitor.min + margin;
+    let max = (monitor.max - margin - window_size).max(min);
+    position.clamp(min, max)
+}
+
 impl ZargApp {
     pub(in crate::ui) fn render_open_password_dialog(&mut self, context: &egui::Context) {
         let Some(dialog) = &mut self.open_password_dialog else {
             return;
         };
         let viewport_id = egui::ViewportId::from_hash_of("open-archive-passwords");
+        let native = !context.embed_viewports();
+        let now = context.input(|input| input.time);
+        let started = *dialog.presentation_started.get_or_insert(now);
+        // Let the parent map before the compositor sees the separate password window.
+        let show_at = started + 0.3;
+        if native && now < show_at {
+            context.request_repaint_after(Duration::from_secs_f64(show_at - now));
+            return;
+        }
+        let presented_at = *dialog.presented_at.get_or_insert(now);
         let mut cancel = false;
         let mut submit = false;
         context.show_viewport_immediate(
@@ -203,6 +228,57 @@ impl ZargApp {
                 }
             },
         );
+        if native && !dialog.centered {
+            let rects = context.input(|input| {
+                let parent = input
+                    .raw
+                    .viewports
+                    .get(&egui::ViewportId::ROOT)?
+                    .outer_rect?;
+                let window = input.raw.viewports.get(&viewport_id)?.outer_rect?;
+                (parent.is_positive() && window.is_positive()).then_some((parent, window))
+            });
+            if let Some((parent, window)) = rects {
+                let position = centered_window_position(
+                    parent,
+                    window.size(),
+                    Self::dialog_monitor_rect(context, parent),
+                );
+                let scale = context.pixels_per_point();
+                context.send_viewport_cmd_to(
+                    viewport_id,
+                    egui::ViewportCommand::OuterPosition(egui::pos2(
+                        Self::snap_to_device_pixel(position.x, scale),
+                        Self::snap_to_device_pixel(position.y, scale),
+                    )),
+                );
+                dialog.centered = true;
+            } else if now < presented_at + 1.0 {
+                context.request_repaint_after(Duration::from_millis(100));
+            }
+        }
+        if native && !dialog.delayed_focus_done {
+            // Retry after the child has had a chance to map, without raising an inactive app.
+            let focus_at = presented_at + 0.3;
+            if now < focus_at {
+                context.request_repaint_after(Duration::from_secs_f64(focus_at - now));
+            } else {
+                let app_focused = context.input(|input| {
+                    let focused = [egui::ViewportId::ROOT, viewport_id].map(|id| {
+                        input
+                            .raw
+                            .viewports
+                            .get(&id)
+                            .and_then(|viewport| viewport.focused)
+                    });
+                    focused.contains(&Some(true)) || focused.iter().all(Option::is_none)
+                });
+                if app_focused && !cancel {
+                    context.send_viewport_cmd_to(viewport_id, egui::ViewportCommand::Focus);
+                }
+                dialog.delayed_focus_done = true;
+            }
+        }
         if cancel {
             if dialog.answers.send(None).is_err() {
                 self.status = "Could not cancel opening the archive: worker stopped.".to_owned();
@@ -549,6 +625,92 @@ mod tests {
     use super::*;
 
     #[test]
+    fn password_window_centers_using_its_actual_outer_size() {
+        let parent = egui::Rect::from_min_size(egui::pos2(100.0, 80.0), egui::vec2(900.0, 700.0));
+        let size = egui::vec2(580.0, 260.0);
+        assert_eq!(
+            centered_window_position(parent, size, None),
+            egui::pos2(260.0, 300.0)
+        );
+        let monitor = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 400.0));
+        assert_eq!(
+            centered_window_position(parent, size, Some(monitor)),
+            egui::pos2(12.0, 132.0)
+        );
+    }
+
+    #[test]
+    fn password_window_is_repositioned_once_after_geometry_arrives() {
+        let context = egui::Context::default();
+        context.set_embed_viewports(false);
+        let viewport_id = egui::ViewportId::from_hash_of("open-archive-passwords");
+        let (answers, _) = mpsc::channel();
+        let mut app = ZargApp::default();
+        app.open_password_dialog = Some(OpenPasswordDialog {
+            rows: Vec::new(),
+            answers,
+            error: None,
+            busy: false,
+            presentation_started: Some(0.0),
+            presented_at: Some(0.3),
+            delayed_focus_done: true,
+            centered: false,
+        });
+        for (outer_rect, expected_position) in [
+            (None, false),
+            (
+                Some(egui::Rect::from_min_size(
+                    egui::pos2(200.0, 100.0),
+                    egui::vec2(580.0, 260.0),
+                )),
+                true,
+            ),
+            (
+                Some(egui::Rect::from_min_size(
+                    egui::pos2(300.0, 200.0),
+                    egui::vec2(580.0, 260.0),
+                )),
+                false,
+            ),
+        ] {
+            let mut input = egui::RawInput {
+                time: Some(0.5),
+                ..Default::default()
+            };
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .outer_rect = Some(egui::Rect::from_min_size(
+                egui::pos2(100.0, 80.0),
+                egui::vec2(900.0, 700.0),
+            ));
+            input.viewports.insert(
+                viewport_id,
+                egui::ViewportInfo {
+                    outer_rect,
+                    focused: Some(true),
+                    ..Default::default()
+                },
+            );
+            let output = context.run_ui(input, |ui| {
+                app.render_open_password_dialog(ui.ctx());
+                ui.ctx().show_viewport_deferred(
+                    viewport_id,
+                    egui::ViewportBuilder::default(),
+                    |_, _| {},
+                );
+            });
+            let positioned = output.viewport_output[&viewport_id]
+                .commands
+                .iter()
+                .any(|command| matches!(command, egui::ViewportCommand::OuterPosition(_)));
+            output.drop_without_applying_deltas();
+            assert_eq!(positioned, expected_position);
+        }
+    }
+
+    #[test]
     fn password_dialog_names_share_a_column_without_moving_password_fields() {
         fn collect_text(shape: &egui::Shape, texts: &mut Vec<(String, egui::Pos2)>) {
             match shape {
@@ -591,6 +753,10 @@ mod tests {
             answers,
             error: None,
             busy: false,
+            presentation_started: None,
+            presented_at: None,
+            delayed_focus_done: false,
+            centered: false,
         };
         let mut unlock_dialog = UnlockCommitsDialog {
             rows: rows(),
@@ -702,6 +868,10 @@ mod tests {
             answers,
             error: None,
             busy: false,
+            presentation_started: None,
+            presented_at: None,
+            delayed_focus_done: false,
+            centered: false,
         };
         for width in [500.0, 700.0] {
             let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 150.0));
@@ -920,6 +1090,10 @@ mod tests {
             answers,
             error: None,
             busy: false,
+            presentation_started: None,
+            presented_at: None,
+            delayed_focus_done: false,
+            centered: false,
         };
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 400.0));
         fn frame(

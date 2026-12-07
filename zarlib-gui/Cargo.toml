@@ -80,6 +80,7 @@ regex = { version = "1.13.1", default-features = false, features = [
     "unicode",
 ] }
 dirs = "7"
+serde_json.workspace = true
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 raw-window-handle = "0.6"
 tempfile = "3"
@@ -101,6 +102,15 @@ x11rb = { version = "0.14", features = ["image", "shape"] }
 x11rb = { version = "0.14", features = ["xtest"] }
 
 [target.'cfg(windows)'.dependencies]
+windows-core = "0.62"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_SystemServices",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
@@ -110,6 +120,9 @@ windows-sys = { version = "0.101", features = [
 mimalloc = { version = "0.1", default-features = false, features = [
     "win_direct_tls",
 ], optional = true }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = ["Win32_UI_Shell_Common"] }
 
 [target.'cfg(unix)'.dependencies]
 mimalloc = { version = "0.1", default-features = false, features = [

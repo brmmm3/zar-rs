@@ -203,9 +203,10 @@ The destination and commit selection must be valid.
 
 ![Extract General tab](../doc/media/zarg-extract-general.png)
 
-- **Destination** and **Browse:** choose where files are written. The default
-  is the archive's containing folder, or the current directory for an unsaved
-  archive.
+- **Destination** and **Browse:** choose where files are written. The last
+  destination used to start extraction is remembered between sessions. Until
+  then, the default is the archive's containing folder, or the current
+  directory for an unsaved archive. Cancelling does not change it.
 - **First commit** and **Last commit:** choose an inclusive range; the initial
   selection follows the main window. Alternatively select **Pattern** and
   enter a commit-name glob instead of a range. Unnamed commits do not match.
@@ -697,7 +698,8 @@ desktop entry.
   bar shows extraction progress; keep the mouse button pressed until the drag
   begins. On Windows and macOS, the window is unresponsive during extraction.
   Temporary files remain until zarg exits and may include decrypted data.
-  Selections containing symbolic links or special files cannot be dragged.
+  On Windows, symbolic links and special files are omitted from dragged
+  selections. On macOS and Linux, selections containing them cannot be dragged.
 - Add, edit and remove custom archive metadata (key/value pairs) from the
   Custom metadata dialog. Values are archive-level and distinct from file
   permissions and timestamps. Saving a metadata change appends a commit with
@@ -754,8 +756,9 @@ desktop entry.
 - Extract with collision and existing-file policies, optional metadata,
   symlink/device restoration, dry run, and commit selection. The Extract
   dialog has General, Advanced, and Filter tabs, plus an Encryption tab when
-  the archive contains encrypted commits. Its default destination is the
-  archive's containing folder, or the current directory for an unsaved archive.
+  the archive contains encrypted commits. Its default destination is the last
+  one used for extraction, or the archive's containing folder (the current
+  directory for an unsaved archive) if none has been saved.
   When entries are selected in the main window, General offers an option to
   extract only those entries. Selected folders include their contents; Filter
   tab rules still apply. The selection is captured when the dialog opens.
@@ -804,7 +807,9 @@ desktop entry.
   open `.zar` files, extract, and test archives. “Add to Archive...” opens the
   create form and asks for a destination for a new archive. “Create Archive...”
   pre-fills the destination using the first selected item’s name with a `.zar`
-  extension. “Extract to archive folder” extracts into a sibling directory
+  extension. On Windows, the installed Create action opens one window for the
+  complete selection; the installed Linux and macOS actions do the same.
+  “Extract to archive folder” extracts into a sibling directory
   named after the archive, without its `.zar` extension.
 - Run long operations in a worker thread, with progress, warnings, results, and
   confirmation dialogs reported in the application.
