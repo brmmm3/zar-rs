@@ -115,7 +115,7 @@ jobs:
           if [[ "$TARGET" == *-linux-* ]]; then
             bins+=(--bin zarmount)
           fi
-          cargo build --release --locked --target "$TARGET" --workspace "${bins[@]}"
+          cargo +stable build --release --locked --target "$TARGET" --workspace "${bins[@]}"
       - name: Build Windows binaries
         if: runner.os == 'Windows'
         env:
