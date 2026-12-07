@@ -50,17 +50,19 @@ fn open_password_window_waits_for_main_window_and_retries_focus_once() {
     context.set_embed_viewports(false);
     let viewport_id = egui::ViewportId::from_hash_of("open-archive-passwords");
     let (answers, _receiver) = mpsc::channel();
-    let mut app = ZargApp::default();
-    app.open_password_dialog = Some(OpenPasswordDialog {
-        rows: Vec::new(),
-        answers,
-        error: None,
-        busy: false,
-        presentation_started: None,
-        presented_at: None,
-        delayed_focus_done: false,
-        centered: false,
-    });
+    let mut app = ZargApp {
+        open_password_dialog: Some(OpenPasswordDialog {
+            rows: Vec::new(),
+            answers,
+            error: None,
+            busy: false,
+            presentation_started: None,
+            presented_at: None,
+            delayed_focus_done: false,
+            centered: false,
+        }),
+        ..Default::default()
+    };
 
     for (time, shown, refocused) in [
         (0.0, false, false),
@@ -116,17 +118,19 @@ fn open_password_window_skips_delayed_focus_when_app_is_unfocused() {
     context.set_embed_viewports(false);
     let viewport_id = egui::ViewportId::from_hash_of("open-archive-passwords");
     let (answers, _receiver) = mpsc::channel();
-    let mut app = ZargApp::default();
-    app.open_password_dialog = Some(OpenPasswordDialog {
-        rows: Vec::new(),
-        answers,
-        error: None,
-        busy: false,
-        presentation_started: Some(0.0),
-        presented_at: Some(0.3),
-        delayed_focus_done: false,
-        centered: false,
-    });
+    let mut app = ZargApp {
+        open_password_dialog: Some(OpenPasswordDialog {
+            rows: Vec::new(),
+            answers,
+            error: None,
+            busy: false,
+            presentation_started: Some(0.0),
+            presented_at: Some(0.3),
+            delayed_focus_done: false,
+            centered: false,
+        }),
+        ..Default::default()
+    };
     let mut input = egui::RawInput {
         time: Some(0.7),
         ..Default::default()
@@ -5815,7 +5819,7 @@ fn drag_with_only_unsupported_entries_finishes_without_error() {
         ..Default::default()
     };
     let context = egui::Context::default();
-    let mut frame = eframe::Frame::_new_kittest();
+    let frame = eframe::Frame::_new_kittest();
     context
         .run_ui(
             egui::RawInput {
@@ -5827,7 +5831,7 @@ fn drag_with_only_unsupported_entries_finishes_without_error() {
                 }],
                 ..Default::default()
             },
-            |ui| app.poll_native_drag(ui.ctx(), &mut frame),
+            |ui| app.poll_native_drag(ui.ctx(), &frame),
         )
         .drop_without_applying_deltas();
     assert!(matches!(
