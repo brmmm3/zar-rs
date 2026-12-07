@@ -225,14 +225,14 @@ jobs:
         env:
           CFLAGS_wasm32_wasip2: -isystem /usr/include/wasm32-wasi
         run: |
-          cargo build --release --locked -p wasizarlib --no-default-features --target wasm32-wasip2
+          cargo +stable build --release --locked -p wasizarlib --no-default-features --target wasm32-wasip2
           cp target/wasm32-wasip2/release/wasizarlib.wasm target/wasm32-wasip2/release/wasizarlib-legacy.wasm
-          cargo build --release --locked -p wasizarlib --no-default-features --features streaming --target wasm32-wasip2
+          cargo +stable build --release --locked -p wasizarlib --no-default-features --features streaming --target wasm32-wasip2
           cp target/wasm32-wasip2/release/wasizarlib.wasm target/wasm32-wasip2/release/wasizarlib-streaming.wasm
-          cargo build --release --locked -p wasizarlib --target wasm32-wasip2
+          cargo +stable build --release --locked -p wasizarlib --target wasm32-wasip2
           cp target/wasm32-wasip2/release/wasizarlib.wasm target/wasm32-wasip2/release/wasizarlib-default.wasm
           cp target/wasm32-wasip2/release/wasizarlib.wasm target/wasm32-wasip2/release/wasizarlib-recovery.wasm
-          cargo build --release --locked -p wasizarlib --features controls --target wasm32-wasip2
+          cargo +stable build --release --locked -p wasizarlib --features controls --target wasm32-wasip2
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # zizmor: ignore[cache-poisoning]
         with:
