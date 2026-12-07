@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Download benchmark reports and charts from the latest Archive benchmarks run."""
+"""Download benchmark reports and charts from an Archive benchmarks workflow run."""
 
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 import shutil
@@ -26,7 +27,10 @@ DATASETS = (
 )
 
 
-def latest_run_id() -> str:
+def latest_run_id(run_offset: int = 0) -> str:
+    if run_offset > 0:
+        raise ValueError("run history offset must be negative")
+    history_index = -run_offset
     result = subprocess.run(
         [
             "gh",
@@ -35,7 +39,7 @@ def latest_run_id() -> str:
             "--workflow",
             WORKFLOW_NAME,
             "--limit",
-            "1",
+            str(history_index + 1),
             "--json",
             "databaseId,status,workflowName",
         ],
@@ -47,12 +51,18 @@ def latest_run_id() -> str:
     if not runs:
         raise RuntimeError(f"No runs found for workflow {WORKFLOW_NAME!r}")
 
-    run = runs[0]
+    if len(runs) <= history_index:
+        raise RuntimeError(
+            f"Only {len(runs)} run(s) found for {WORKFLOW_NAME!r}; "
+            f"cannot go back {history_index} run(s)"
+        )
+
+    run = runs[history_index]
     if run.get("workflowName") != WORKFLOW_NAME:
-        raise RuntimeError(f"Latest run does not belong to {WORKFLOW_NAME!r}")
+        raise RuntimeError(f"Selected run does not belong to {WORKFLOW_NAME!r}")
     if run.get("status") != "completed":
         raise RuntimeError(
-            f"Latest {WORKFLOW_NAME!r} run {run.get('databaseId')} "
+            f"Selected {WORKFLOW_NAME!r} run {run.get('databaseId')} "
             f"is not completed (status: {run.get('status')})"
         )
     run_id = run.get("databaseId")
@@ -84,8 +94,10 @@ def results_for_artifact(artifact_dir: Path) -> list[Path]:
     return []
 
 
-def download_latest_benchmarks(destination: Path = BENCHMARKS_DIR) -> list[Path]:
-    run_id = latest_run_id()
+def download_latest_benchmarks(
+    destination: Path = BENCHMARKS_DIR, run_offset: int = 0
+) -> list[Path]:
+    run_id = latest_run_id(run_offset)
     with tempfile.TemporaryDirectory(prefix="archive-benchmarks-") as temporary:
         download_dir = Path(temporary)
         subprocess.run(
@@ -126,8 +138,26 @@ def download_latest_benchmarks(destination: Path = BENCHMARKS_DIR) -> list[Path]
     return copied
 
 
-def main() -> int:
-    download_latest_benchmarks()
+def negative_integer(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("must be an integer") from error
+    if parsed >= 0:
+        raise argparse.ArgumentTypeError("must be a negative integer")
+    return parsed
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "run_offset",
+        nargs="?",
+        type=negative_integer,
+        help="how many runs back from the latest to download (negative integer)",
+    )
+    args = parser.parse_args(argv)
+    download_latest_benchmarks(run_offset=args.run_offset or 0)
     return 0
 
 
