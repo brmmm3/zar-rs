@@ -701,9 +701,7 @@ impl BlockFrame {
             }
             return Ok(compressed);
         }
-        let decoder = zstd::stream::read::Decoder::new(compressed.as_slice())
-            .map_err(|error| FramingError::Io(error.to_string()))?;
-        read_limited(decoder, max_output_size)
+        decompress_zstd_limited(&compressed, max_output_size)
     }
 
     pub fn uncompressed_at_most(&self, max_output_size: usize) -> Result<Vec<u8>, FramingError> {
@@ -725,9 +723,7 @@ impl BlockFrame {
             }
             return Ok(self.payload.clone());
         }
-        let decoder = zstd::stream::read::Decoder::new(self.payload.as_slice())
-            .map_err(|error| FramingError::Io(error.to_string()))?;
-        read_limited(decoder, max_output_size)
+        decompress_zstd_limited(&self.payload, max_output_size)
     }
 
     pub fn encoded_size(&self) -> Result<usize, FramingError> {
@@ -802,6 +798,53 @@ fn read_limited(mut reader: impl Read, limit: usize) -> Result<Vec<u8>, FramingE
     }
 }
 
+fn decompress_zstd_limited(bytes: &[u8], limit: usize) -> Result<Vec<u8>, FramingError> {
+    let single_frame = zstd::zstd_safe::find_frame_compressed_size(bytes)
+        .is_ok_and(|frame_size| frame_size == bytes.len());
+    let content_size = single_frame
+        .then(|| {
+            zstd::zstd_safe::get_frame_content_size(bytes)
+                .ok()
+                .flatten()
+        })
+        .flatten();
+
+    if let Some(content_size) = content_size {
+        let content_size = usize::try_from(content_size).map_err(|_| FramingError::InvalidSize)?;
+        if content_size > limit {
+            return Err(FramingError::InvalidSize);
+        }
+
+        thread_local! {
+            static DECOMPRESSOR: std::cell::RefCell<Option<zstd::bulk::Decompressor<'static>>> =
+                const { std::cell::RefCell::new(None) };
+        }
+
+        return DECOMPRESSOR.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            if slot.is_none() {
+                *slot = Some(
+                    zstd::bulk::Decompressor::new()
+                        .map_err(|error| FramingError::Io(error.to_string()))?,
+                );
+            }
+            let decompressor = slot.as_mut().expect("decompressor initialized above");
+            let mut output = Vec::with_capacity(content_size);
+            let written = decompressor
+                .decompress_to_buffer(bytes, &mut output)
+                .map_err(|error| FramingError::Io(error.to_string()))?;
+            if written != content_size || output.len() != content_size {
+                return Err(FramingError::InvalidSize);
+            }
+            Ok(output)
+        });
+    }
+
+    let decoder = zstd::stream::read::Decoder::new(bytes)
+        .map_err(|error| FramingError::Io(error.to_string()))?;
+    read_limited(decoder, limit)
+}
+
 fn read_u16(reader: &mut impl Read) -> Result<u16, FramingError> {
     let mut bytes = [0; 2];
     reader.read_exact(&mut bytes)?;
@@ -823,7 +866,7 @@ fn read_u64(reader: &mut impl Read) -> Result<u64, FramingError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Cursor;
+    use std::io::{Cursor, Write};
 
     #[test]
     fn header_frame_round_trips_and_checks_payload() {
@@ -1014,6 +1057,57 @@ mod tests {
                 .len()
                 < b"a repeated block a repeated block".len()
         );
+    }
+
+    #[test]
+    fn block_frame_bulk_decompression_respects_output_limit() {
+        let bytes = vec![b'x'; 256 * 1024];
+        let frame = BlockFrame::from_uncompressed_compressed(0, &bytes, 3).unwrap();
+
+        assert_eq!(frame.uncompressed_at_most(bytes.len()).unwrap(), bytes);
+        assert_eq!(
+            frame.uncompressed_at_most(bytes.len() - 1),
+            Err(FramingError::InvalidSize)
+        );
+    }
+
+    #[test]
+    fn block_frame_stream_fallback_handles_unknown_and_concatenated_frames() {
+        let first = vec![b'a'; 64 * 1024];
+        let second = vec![b'b'; 64 * 1024];
+
+        let mut encoder = zstd::stream::Encoder::new(Vec::new(), 3).unwrap();
+        encoder.write_all(&first).unwrap();
+        encoder.write_all(&second).unwrap();
+        let unknown_size_payload = encoder.finish().unwrap();
+        assert_eq!(
+            zstd::zstd_safe::get_frame_content_size(&unknown_size_payload).unwrap(),
+            None
+        );
+
+        let mut concatenated_payload = zstd::encode_all(first.as_slice(), 3).unwrap();
+        concatenated_payload.extend_from_slice(&zstd::encode_all(second.as_slice(), 3).unwrap());
+        let concatenated_content = [first.as_slice(), second.as_slice()].concat();
+
+        for payload in [unknown_size_payload, concatenated_payload] {
+            let frame = BlockFrame {
+                flags: 0,
+                block_index: 0,
+                nonce: None,
+                checksum: xxh3_64(&payload),
+                payload,
+            };
+            assert_eq!(
+                frame
+                    .uncompressed_at_most(concatenated_content.len())
+                    .unwrap(),
+                concatenated_content
+            );
+            assert_eq!(
+                frame.uncompressed_at_most(concatenated_content.len() - 1),
+                Err(FramingError::InvalidSize)
+            );
+        }
     }
 
     #[test]
