@@ -69,16 +69,29 @@ class RunnerTests(unittest.TestCase):
             (run_ci.cargo_fmt, ["cargo", "fmt", "--all", "--check"]),
             (
                 run_ci.cargo_clippy,
-                ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
+                [
+                    "cargo",
+                    "+stable",
+                    "clippy",
+                    "--workspace",
+                    "--all-targets",
+                    "--",
+                    "-D",
+                    "warnings",
+                ],
             ),
         ):
             with self.subTest(action=action.__name__):
                 with (
-                    mock.patch.object(run_ci, "ensure_cargo_component"),
+                    mock.patch.object(
+                        run_ci, "ensure_cargo_component"
+                    ) as ensure_component,
                     mock.patch.object(run_ci, "command") as command,
                 ):
                     action()
                 command.assert_called_once_with(check)
+                if action is run_ci.cargo_clippy:
+                    ensure_component.assert_called_once_with("clippy", "stable")
 
     def test_failed_cargo_checks_apply_fixes_and_recheck(self):
         cases = (
@@ -89,10 +102,28 @@ class RunnerTests(unittest.TestCase):
             ),
             (
                 run_ci.cargo_clippy,
-                ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
                 [
-                    "cargo", "clippy", "--workspace", "--all-targets", "--fix",
-                    "--allow-dirty", "--allow-staged", "--", "-D", "warnings",
+                    "cargo",
+                    "+stable",
+                    "clippy",
+                    "--workspace",
+                    "--all-targets",
+                    "--",
+                    "-D",
+                    "warnings",
+                ],
+                [
+                    "cargo",
+                    "+stable",
+                    "clippy",
+                    "--workspace",
+                    "--all-targets",
+                    "--fix",
+                    "--allow-dirty",
+                    "--allow-staged",
+                    "--",
+                    "-D",
+                    "warnings",
                 ],
             ),
         )
@@ -452,6 +483,7 @@ class RunnerTests(unittest.TestCase):
                 ["cargo", "fmt", "--all", "--check"],
                 [
                     "cargo",
+                    "+stable",
                     "clippy",
                     "--workspace",
                     "--all-targets",
@@ -496,12 +528,74 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(
             [call.args for call in rustup_item.call_args_list],
             [
-                ("target", "x86_64-pc-windows-msvc"),
-                ("component", "llvm-tools"),
+                ("target", "x86_64-pc-windows-msvc", "stable"),
+                ("component", "llvm-tools", "stable"),
             ],
         )
         install.assert_called_once_with(["clang", "lld", "llvm"])
-        command.assert_called_once_with(["cargo", "install", "--locked", "cargo-xwin"])
+        command.assert_called_once_with(
+            ["cargo", "+stable", "install", "--locked", "cargo-xwin"]
+        )
+
+    def test_rustup_target_setup_installs_stable_toolchain_and_target(self):
+        with (
+            mock.patch.object(run_ci, "AUTO_INSTALL_ENABLED", True),
+            mock.patch.object(run_ci, "require", return_value="rustup"),
+            mock.patch.object(
+                run_ci.subprocess,
+                "run",
+                side_effect=[
+                    mock.Mock(
+                        returncode=0,
+                        stdout="1.100.1-x86_64-unknown-linux-gnu\n",
+                    ),
+                    mock.Mock(returncode=0, stdout=""),
+                ],
+            ) as run,
+            mock.patch.object(run_ci, "command") as command,
+        ):
+            run_ci.ensure_rustup_item("target", "wasm32-wasip2", "stable")
+
+        self.assertEqual(
+            run.call_args_list,
+            [
+                mock.call(
+                    ["rustup", "toolchain", "list"],
+                    text=True,
+                    capture_output=True,
+                    check=True,
+                ),
+                mock.call(
+                    [
+                        "rustup",
+                        "target",
+                        "list",
+                        "--installed",
+                        "--toolchain",
+                        "stable",
+                    ],
+                    text=True,
+                    capture_output=True,
+                    check=True,
+                ),
+            ],
+        )
+        self.assertEqual(
+            command.call_args_list,
+            [
+                mock.call(["rustup", "toolchain", "install", "stable"]),
+                mock.call(
+                    [
+                        "rustup",
+                        "target",
+                        "add",
+                        "wasm32-wasip2",
+                        "--toolchain",
+                        "stable",
+                    ]
+                ),
+            ],
+        )
 
     def test_missing_cargo_fmt_installs_rustfmt_component(self):
         with (
@@ -511,7 +605,7 @@ class RunnerTests(unittest.TestCase):
             mock.patch.object(run_ci, "ensure_rustup_item") as ensure,
         ):
             run_ci.ensure_cargo_component("fmt")
-        ensure.assert_called_once_with("component", "rustfmt")
+        ensure.assert_called_once_with("component", "rustfmt", None)
 
     def test_require_installs_missing_linux_tool_and_rechecks_path(self):
         with (
@@ -683,6 +777,7 @@ class RunnerTests(unittest.TestCase):
             with (
                 mock.patch.object(run_ci, "ROOT", root),
                 mock.patch.object(run_ci, "DIST", root / "dist"),
+                mock.patch.object(run_ci, "ensure_rustup_item"),
                 mock.patch.object(run_ci, "command") as build,
             ):
                 run_ci.binaries(
@@ -747,12 +842,13 @@ class RunnerTests(unittest.TestCase):
                     archive.extractfile("zar-rs-linux-x86_64/zarmount").read(), b"mount"
                 )
 
-    def test_wasi_archive_contains_legacy_and_streaming_components(self):
+    def test_wasi_builds_tests_and_packages_all_supported_variants(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             node = root / "bindings/wasizarlib/nodejs"
             (node / "node_modules").mkdir(parents=True)
             (node / "legacy-smoke.mjs").write_text("", encoding="utf-8")
+            (node / "default-smoke.mjs").write_text("", encoding="utf-8")
             for name in ("README.md", "wit/world.wit", "wit/legacy/world.wit"):
                 path = root / "bindings/wasizarlib" / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -761,30 +857,100 @@ class RunnerTests(unittest.TestCase):
             component.parent.mkdir(parents=True)
 
             def execute(args, **kwargs):
-                if args[:2] == ["cargo", "build"]:
-                    component.write_bytes(b"streaming" if "--features" in args else b"legacy")
+                if args[:3] == ["cargo", "+stable", "build"]:
+                    if "--no-default-features" in args:
+                        variant = "streaming" if "streaming" in args else "legacy"
+                    else:
+                        variant = "controls" if "controls" in args else "default"
+                    component.write_bytes(variant.encode())
                 elif args[:2] == ["npm", "pack"]:
                     (Path(args[-1]) / "node.tgz").write_bytes(b"node")
+                elif args[1:2] == ["transpile"]:
+                    Path(args[args.index("--out-dir") + 1]).mkdir(
+                        parents=True, exist_ok=True
+                    )
 
             with (
                 mock.patch.object(run_ci, "ROOT", root),
                 mock.patch.object(run_ci, "DIST", root / "dist"),
                 mock.patch.object(run_ci, "require"),
-                mock.patch.object(run_ci, "ensure_rustup_item"),
+                mock.patch.object(run_ci, "ensure_rustup_item") as ensure,
                 mock.patch.object(Path, "is_dir", return_value=True),
                 mock.patch.object(run_ci, "command", side_effect=execute) as command,
             ):
                 run_ci.wasi()
             with tarfile.open(root / "dist/wasizarlib-wasip2.tar.gz") as archive:
-                self.assertEqual(archive.extractfile("wasizarlib/wasizarlib.wasm").read(), b"legacy")
-                self.assertEqual(archive.extractfile("wasizarlib/wasizarlib-streaming.wasm").read(), b"streaming")
+                self.assertEqual(
+                    archive.extractfile("wasizarlib/wasizarlib.wasm").read(),
+                    b"default",
+                )
+                for variant in ("legacy", "streaming", "recovery"):
+                    self.assertEqual(
+                        archive.extractfile(
+                            f"wasizarlib/wasizarlib-{variant}.wasm"
+                        ).read(),
+                        variant.encode() if variant != "recovery" else b"default",
+                    )
+                self.assertEqual(
+                    archive.extractfile(
+                        "wasizarlib/wasizarlib-recovery-controls.wasm"
+                    ).read(),
+                    b"controls",
+                )
                 self.assertIn("wasizarlib/wit/legacy/world.wit", archive.getnames())
                 self.assertIn("wasizarlib/wit/world.wit", archive.getnames())
-            self.assertTrue(any("legacy-smoke.mjs" in str(call.args[0]) for call in command.call_args_list))
+                self.assertIn("wasizarlib/node.tgz", archive.getnames())
+            ensure.assert_called_once_with("target", "wasm32-wasip2", "stable")
+            builds = [
+                call.args[0]
+                for call in command.call_args_list
+                if call.args[0][:3] == ["cargo", "+stable", "build"]
+            ]
+            build_prefix = [
+                "cargo",
+                "+stable",
+                "build",
+                "--release",
+                "--locked",
+                "-p",
+                "wasizarlib",
+            ]
+            self.assertEqual(
+                builds,
+                [
+                    build_prefix
+                    + ["--no-default-features", "--target", "wasm32-wasip2"],
+                    build_prefix
+                    + [
+                        "--no-default-features",
+                        "--features",
+                        "streaming",
+                        "--target",
+                        "wasm32-wasip2",
+                    ],
+                    build_prefix + ["--target", "wasm32-wasip2"],
+                    build_prefix
+                    + ["--features", "controls", "--target", "wasm32-wasip2"],
+                ],
+            )
+            self.assertTrue(
+                any(
+                    "legacy-smoke.mjs" in str(call.args[0])
+                    for call in command.call_args_list
+                )
+            )
+            self.assertTrue(
+                any(
+                    "default-smoke.mjs" in str(call.args[0])
+                    and "--streaming-only" in call.args[0]
+                    for call in command.call_args_list
+                )
+            )
 
     def test_static_binary_preserves_x86_cpu_target(self):
         with (
             mock.patch.object(run_ci, "require"),
+            mock.patch.object(run_ci, "ensure_rustup_item") as ensure,
             mock.patch.object(run_ci, "command") as build,
             mock.patch.object(run_ci, "copy_required"),
             mock.patch.object(run_ci, "archive_directory"),
@@ -793,6 +959,8 @@ class RunnerTests(unittest.TestCase):
                 "linux-x86_64-static", "x86_64-unknown-linux-musl", True, False
             )
         env = build.call_args.kwargs["env"]
+        self.assertEqual(build.call_args.args[0][:3], ["cargo", "+stable", "build"])
+        ensure.assert_called_once_with("target", "x86_64-unknown-linux-musl", "stable")
         self.assertEqual(
             env["RUSTFLAGS"], "-C target-cpu=x86-64 -C target-feature=+crt-static"
         )
@@ -872,7 +1040,7 @@ class RunnerTests(unittest.TestCase):
                     cross_windows=True,
                 )
             self.assertEqual(
-                build.call_args.args[0][:3], ["cargo", "xwin", "build"]
+                build.call_args.args[0][:4], ["cargo", "+stable", "xwin", "build"]
             )
             self.assertEqual(
                 build.call_args.kwargs["env"]["XWIN_CROSS_COMPILER"], "clang-cl"
