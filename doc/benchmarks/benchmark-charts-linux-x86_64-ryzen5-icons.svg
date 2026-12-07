@@ -41,10 +41,10 @@
 <text x="872" y="261" class="value">31.07 MiB</text>
 <text x="238" y="291" text-anchor="end" class="label">7z - plain</text>
 <rect x="250" y="277" width="434" height="18" rx="4" fill="#9333ea" opacity="1.0"/>
-<text x="692" y="291" class="value">21.94 MiB</text>
+<text x="692" y="291" class="value">21.93 MiB</text>
 <text x="238" y="321" text-anchor="end" class="label">7z - encrypted</text>
 <rect x="250" y="307" width="434" height="18" rx="4" fill="#9333ea" opacity="0.60"/>
-<text x="692" y="321" class="value">21.94 MiB</text>
+<text x="692" y="321" class="value">21.93 MiB</text>
 <text x="238" y="351" text-anchor="end" class="label">tar - plain</text>
 <rect x="250" y="337" width="699" height="18" rx="4" fill="#0891b2" opacity="1.0"/>
 <text x="957" y="351" class="value">35.36 MiB</text>
@@ -53,351 +53,337 @@
 <text x="958" y="381" class="value">35.36 MiB</text>
 <text x="238" y="411" text-anchor="end" class="label">tar.gz - plain</text>
 <rect x="250" y="397" width="555" height="18" rx="4" fill="#ea580c" opacity="1.0"/>
-<text x="813" y="411" class="value">28.06 MiB</text>
+<text x="813" y="411" class="value">28.05 MiB</text>
 <text x="238" y="441" text-anchor="end" class="label">tar.gz - encrypted</text>
 <rect x="250" y="427" width="555" height="18" rx="4" fill="#ea580c" opacity="0.60"/>
-<text x="813" y="441" class="value">28.06 MiB</text>
-<g transform="translate(0,-300)">
-<text x="24" y="800" class="heading">Compression time</text>
-<line x1="250" y1="834" x2="250" y2="1434" class="grid"/>
-<text x="250" y="826" text-anchor="middle" class="axis">0.0</text>
-<line x1="425" y1="834" x2="425" y2="1434" class="grid"/>
-<text x="425" y="826" text-anchor="middle" class="axis">0.9</text>
-<line x1="600" y1="834" x2="600" y2="1434" class="grid"/>
-<text x="600" y="826" text-anchor="middle" class="axis">1.8</text>
-<line x1="775" y1="834" x2="775" y2="1434" class="grid"/>
-<text x="775" y="826" text-anchor="middle" class="axis">2.8</text>
-<line x1="950" y1="834" x2="950" y2="1434" class="grid"/>
-<text x="950" y="826" text-anchor="middle" class="axis">3.7</text>
-<text x="238" y="851" text-anchor="end" class="label">zarlib - plain - hot</text>
-<rect x="283" y="837" width="6" height="18" rx="4" fill="#2563eb" opacity="1.0"/>
-<text x="297" y="851" class="value">0.18-0.21 s</text>
-<text x="238" y="881" text-anchor="end" class="label">zarlib - encrypted - hot</text>
-<rect x="316" y="867" width="6" height="18" rx="4" fill="#2563eb" opacity="0.60"/>
-<text x="330" y="881" class="value">0.35-0.38 s</text>
-<text x="238" y="911" text-anchor="end" class="label">zip - plain - hot</text>
-<rect x="513" y="897" width="5" height="18" rx="4" fill="#16a34a" opacity="1.0"/>
-<text x="526" y="911" class="value">1.39-1.42 s</text>
-<text x="238" y="941" text-anchor="end" class="label">zip - encrypted - hot</text>
-<rect x="568" y="927" width="12" height="18" rx="4" fill="#16a34a" opacity="0.60"/>
-<text x="588" y="941" class="value">1.68-1.74 s</text>
-<text x="238" y="971" text-anchor="end" class="label">7z - plain - hot</text>
-<rect x="878" y="957" width="9" height="18" rx="4" fill="#9333ea" opacity="1.0"/>
-<text x="895" y="971" class="value">3.32-3.36 s</text>
-<text x="238" y="1001" text-anchor="end" class="label">7z - encrypted - hot</text>
-<rect x="814" y="987" width="131" height="18" rx="4" fill="#9333ea" opacity="0.60"/>
-<text x="953" y="1001" class="value">2.98-3.67 s</text>
-<text x="238" y="1031" text-anchor="end" class="label">tar - plain - hot</text>
-<rect x="276" y="1017" width="3" height="18" rx="4" fill="#0891b2" opacity="1.0"/>
-<text x="287" y="1031" class="value">0.14-0.16 s</text>
-<text x="238" y="1061" text-anchor="end" class="label">tar - encrypted - hot</text>
-<rect x="317" y="1047" width="18" height="18" rx="4" fill="#0891b2" opacity="0.60"/>
-<text x="343" y="1061" class="value">0.35-0.45 s</text>
-<text x="238" y="1091" text-anchor="end" class="label">tar.gz - plain - hot</text>
-<rect x="433" y="1077" width="2" height="18" rx="4" fill="#ea580c" opacity="1.0"/>
-<text x="443" y="1091" class="value">0.97-0.98 s</text>
-<text x="238" y="1121" text-anchor="end" class="label">tar.gz - encrypted - hot</text>
-<rect x="472" y="1107" width="12" height="18" rx="4" fill="#ea580c" opacity="0.60"/>
-<text x="492" y="1121" class="value">1.17-1.24 s</text>
-<text x="238" y="1151" text-anchor="end" class="label">zarlib - plain - cold</text>
-<rect x="303" y="1137" width="1" height="18" rx="4" fill="#2563eb" opacity="1.0"/>
-<text x="312" y="1151" class="value">0.28-0.28 s</text>
-<text x="238" y="1181" text-anchor="end" class="label">zarlib - encrypted - cold</text>
-<rect x="339" y="1167" width="1" height="18" rx="4" fill="#2563eb" opacity="0.60"/>
-<text x="348" y="1181" class="value">0.47-0.47 s</text>
-<text x="238" y="1211" text-anchor="end" class="label">zip - plain - cold</text>
-<rect x="719" y="1197" width="1" height="18" rx="4" fill="#16a34a" opacity="1.0"/>
-<text x="728" y="1211" class="value">2.48-2.48 s</text>
-<text x="238" y="1241" text-anchor="end" class="label">zip - encrypted - cold</text>
-<rect x="731" y="1227" width="1" height="18" rx="4" fill="#16a34a" opacity="0.60"/>
-<text x="740" y="1241" class="value">2.54-2.54 s</text>
-<text x="238" y="1271" text-anchor="end" class="label">7z - plain - cold</text>
-<rect x="950" y="1257" width="1" height="18" rx="4" fill="#9333ea" opacity="1.0"/>
-<text x="959" y="1271" class="value">3.69-3.69 s</text>
-<text x="238" y="1301" text-anchor="end" class="label">7z - encrypted - cold</text>
-<rect x="867" y="1287" width="1" height="18" rx="4" fill="#9333ea" opacity="0.60"/>
-<text x="876" y="1301" class="value">3.26-3.26 s</text>
-<text x="238" y="1331" text-anchor="end" class="label">tar - plain - cold</text>
-<rect x="471" y="1317" width="1" height="18" rx="4" fill="#0891b2" opacity="1.0"/>
-<text x="480" y="1331" class="value">1.17-1.17 s</text>
-<text x="238" y="1361" text-anchor="end" class="label">tar - encrypted - cold</text>
-<rect x="525" y="1347" width="1" height="18" rx="4" fill="#0891b2" opacity="0.60"/>
-<text x="534" y="1361" class="value">1.45-1.45 s</text>
-<text x="238" y="1391" text-anchor="end" class="label">tar.gz - plain - cold</text>
-<rect x="514" y="1377" width="1" height="18" rx="4" fill="#ea580c" opacity="1.0"/>
-<text x="523" y="1391" class="value">1.40-1.40 s</text>
-<text x="238" y="1421" text-anchor="end" class="label">tar.gz - encrypted - cold</text>
-<rect x="621" y="1407" width="1" height="18" rx="4" fill="#ea580c" opacity="0.60"/>
-<text x="630" y="1421" class="value">1.96-1.96 s</text>
-<text x="24" y="1480" class="heading">Extraction time</text>
-<line x1="250" y1="1514" x2="250" y2="2114" class="grid"/>
-<text x="250" y="1506" text-anchor="middle" class="axis">0.0</text>
-<line x1="425" y1="1514" x2="425" y2="2114" class="grid"/>
-<text x="425" y="1506" text-anchor="middle" class="axis">0.4</text>
-<line x1="600" y1="1514" x2="600" y2="2114" class="grid"/>
-<text x="600" y="1506" text-anchor="middle" class="axis">0.7</text>
-<line x1="775" y1="1514" x2="775" y2="2114" class="grid"/>
-<text x="775" y="1506" text-anchor="middle" class="axis">1.1</text>
-<line x1="950" y1="1514" x2="950" y2="2114" class="grid"/>
-<text x="950" y="1506" text-anchor="middle" class="axis">1.4</text>
-<text x="238" y="1531" text-anchor="end" class="label">zarlib - plain - hot</text>
-<rect x="435" y="1517" width="7" height="18" rx="4" fill="#2563eb" opacity="1.0"/>
-<text x="450" y="1531" class="value">0.38-0.39 s</text>
-<text x="238" y="1561" text-anchor="end" class="label">zarlib - encrypted - hot</text>
-<rect x="530" y="1547" width="3" height="18" rx="4" fill="#2563eb" opacity="0.60"/>
-<text x="541" y="1561" class="value">0.58-0.58 s</text>
-<text x="238" y="1591" text-anchor="end" class="label">zip - plain - hot</text>
-<rect x="664" y="1577" width="124" height="18" rx="4" fill="#16a34a" opacity="1.0"/>
-<text x="796" y="1591" class="value">0.85-1.11 s</text>
-<text x="238" y="1621" text-anchor="end" class="label">zip - encrypted - hot</text>
-<rect x="841" y="1607" width="47" height="18" rx="4" fill="#16a34a" opacity="0.60"/>
-<text x="896" y="1621" class="value">1.21-1.31 s</text>
-<text x="238" y="1651" text-anchor="end" class="label">7z - plain - hot</text>
-<rect x="879" y="1637" width="23" height="18" rx="4" fill="#9333ea" opacity="1.0"/>
-<text x="910" y="1651" class="value">1.29-1.34 s</text>
-<text x="238" y="1681" text-anchor="end" class="label">7z - encrypted - hot</text>
-<rect x="881" y="1667" width="8" height="18" rx="4" fill="#9333ea" opacity="0.60"/>
-<text x="897" y="1681" class="value">1.30-1.31 s</text>
-<text x="238" y="1711" text-anchor="end" class="label">tar - plain - hot</text>
-<rect x="401" y="1697" width="3" height="18" rx="4" fill="#0891b2" opacity="1.0"/>
-<text x="412" y="1711" class="value">0.31-0.32 s</text>
-<text x="238" y="1741" text-anchor="end" class="label">tar - encrypted - hot</text>
-<rect x="493" y="1727" width="43" height="18" rx="4" fill="#0891b2" opacity="0.60"/>
-<text x="544" y="1741" class="value">0.50-0.59 s</text>
-<text x="238" y="1771" text-anchor="end" class="label">tar.gz - plain - hot</text>
-<rect x="422" y="1757" width="18" height="18" rx="4" fill="#ea580c" opacity="1.0"/>
-<text x="448" y="1771" class="value">0.35-0.39 s</text>
-<text x="238" y="1801" text-anchor="end" class="label">tar.gz - encrypted - hot</text>
-<rect x="492" y="1787" width="53" height="18" rx="4" fill="#ea580c" opacity="0.60"/>
-<text x="553" y="1801" class="value">0.50-0.61 s</text>
-<text x="238" y="1831" text-anchor="end" class="label">zarlib - plain - cold</text>
-<rect x="467" y="1817" width="1" height="18" rx="4" fill="#2563eb" opacity="1.0"/>
-<text x="476" y="1831" class="value">0.45-0.45 s</text>
-<text x="238" y="1861" text-anchor="end" class="label">zarlib - encrypted - cold</text>
-<rect x="551" y="1847" width="1" height="18" rx="4" fill="#2563eb" opacity="0.60"/>
-<text x="560" y="1861" class="value">0.62-0.62 s</text>
-<text x="238" y="1891" text-anchor="end" class="label">zip - plain - cold</text>
-<rect x="730" y="1877" width="1" height="18" rx="4" fill="#16a34a" opacity="1.0"/>
-<text x="739" y="1891" class="value">0.99-0.99 s</text>
-<text x="238" y="1921" text-anchor="end" class="label">zip - encrypted - cold</text>
-<rect x="950" y="1907" width="1" height="18" rx="4" fill="#16a34a" opacity="0.60"/>
-<text x="959" y="1921" class="value">1.44-1.44 s</text>
-<text x="238" y="1951" text-anchor="end" class="label">7z - plain - cold</text>
-<rect x="892" y="1937" width="1" height="18" rx="4" fill="#9333ea" opacity="1.0"/>
-<text x="901" y="1951" class="value">1.32-1.32 s</text>
-<text x="238" y="1981" text-anchor="end" class="label">7z - encrypted - cold</text>
-<rect x="891" y="1967" width="1" height="18" rx="4" fill="#9333ea" opacity="0.60"/>
-<text x="900" y="1981" class="value">1.32-1.32 s</text>
-<text x="238" y="2011" text-anchor="end" class="label">tar - plain - cold</text>
-<rect x="436" y="1997" width="1" height="18" rx="4" fill="#0891b2" opacity="1.0"/>
-<text x="445" y="2011" class="value">0.38-0.38 s</text>
-<text x="238" y="2041" text-anchor="end" class="label">tar - encrypted - cold</text>
-<rect x="584" y="2027" width="1" height="18" rx="4" fill="#0891b2" opacity="0.60"/>
-<text x="593" y="2041" class="value">0.69-0.69 s</text>
-<text x="238" y="2071" text-anchor="end" class="label">tar.gz - plain - cold</text>
-<rect x="448" y="2057" width="1" height="18" rx="4" fill="#ea580c" opacity="1.0"/>
-<text x="457" y="2071" class="value">0.41-0.41 s</text>
-<text x="238" y="2101" text-anchor="end" class="label">tar.gz - encrypted - cold</text>
-<rect x="575" y="2087" width="1" height="18" rx="4" fill="#ea580c" opacity="0.60"/>
-<text x="584" y="2101" class="value">0.67-0.67 s</text>
-<text x="24" y="2160" class="heading">Extraction time (3 files)</text>
-<line x1="250" y1="2194" x2="250" y2="2794" class="grid"/>
-<text x="250" y="2186" text-anchor="middle" class="axis">0.0</text>
-<line x1="425" y1="2194" x2="425" y2="2794" class="grid"/>
-<text x="425" y="2186" text-anchor="middle" class="axis">0.2</text>
-<line x1="600" y1="2194" x2="600" y2="2794" class="grid"/>
-<text x="600" y="2186" text-anchor="middle" class="axis">0.5</text>
-<line x1="775" y1="2194" x2="775" y2="2794" class="grid"/>
-<text x="775" y="2186" text-anchor="middle" class="axis">0.8</text>
-<line x1="950" y1="2194" x2="950" y2="2794" class="grid"/>
-<text x="950" y="2186" text-anchor="middle" class="axis">1.0</text>
-<text x="238" y="2211" text-anchor="end" class="label">zarlib - plain - hot</text>
-<rect x="290" y="2197" width="14" height="18" rx="4" fill="#2563eb" opacity="1.0"/>
-<text x="312" y="2211" class="value">0.06-0.08 s</text>
-<text x="238" y="2241" text-anchor="end" class="label">zarlib - encrypted - hot</text>
-<rect x="412" y="2227" width="38" height="18" rx="4" fill="#2563eb" opacity="0.60"/>
-<text x="458" y="2241" class="value">0.23-0.29 s</text>
-<text x="238" y="2271" text-anchor="end" class="label">zip - plain - hot</text>
-<rect x="254" y="2257" width="1" height="18" rx="4" fill="#16a34a" opacity="1.0"/>
-<text x="263" y="2271" class="value">0.01-0.01 s</text>
-<text x="238" y="2301" text-anchor="end" class="label">zip - encrypted - hot</text>
-<rect x="260" y="2287" width="1" height="18" rx="4" fill="#16a34a" opacity="0.60"/>
-<text x="269" y="2301" class="value">0.02-0.02 s</text>
-<text x="238" y="2331" text-anchor="end" class="label">7z - plain - hot</text>
-<rect x="407" y="2317" width="5" height="18" rx="4" fill="#9333ea" opacity="1.0"/>
-<text x="420" y="2331" class="value">0.23-0.23 s</text>
-<text x="238" y="2361" text-anchor="end" class="label">7z - encrypted - hot</text>
-<rect x="447" y="2347" width="27" height="18" rx="4" fill="#9333ea" opacity="0.60"/>
-<text x="482" y="2361" class="value">0.28-0.32 s</text>
-<text x="238" y="2391" text-anchor="end" class="label">tar - plain - hot</text>
-<rect x="261" y="2377" width="2" height="18" rx="4" fill="#0891b2" opacity="1.0"/>
-<text x="271" y="2391" class="value">0.02-0.02 s</text>
-<text x="238" y="2421" text-anchor="end" class="label">tar - encrypted - hot</text>
-<rect x="433" y="2407" width="41" height="18" rx="4" fill="#0891b2" opacity="0.60"/>
-<text x="482" y="2421" class="value">0.26-0.32 s</text>
-<text x="238" y="2451" text-anchor="end" class="label">tar.gz - plain - hot</text>
-<rect x="343" y="2437" width="1" height="18" rx="4" fill="#ea580c" opacity="1.0"/>
-<text x="352" y="2451" class="value">0.13-0.13 s</text>
-<text x="238" y="2481" text-anchor="end" class="label">tar.gz - encrypted - hot</text>
-<rect x="512" y="2467" width="15" height="18" rx="4" fill="#ea580c" opacity="0.60"/>
-<text x="535" y="2481" class="value">0.37-0.40 s</text>
-<text x="238" y="2511" text-anchor="end" class="label">zarlib - plain - cold</text>
-<rect x="297" y="2497" width="1" height="18" rx="4" fill="#2563eb" opacity="1.0"/>
-<text x="306" y="2511" class="value">0.07-0.07 s</text>
-<text x="238" y="2541" text-anchor="end" class="label">zarlib - encrypted - cold</text>
-<rect x="439" y="2527" width="1" height="18" rx="4" fill="#2563eb" opacity="0.60"/>
-<text x="448" y="2541" class="value">0.27-0.27 s</text>
-<text x="238" y="2571" text-anchor="end" class="label">zip - plain - cold</text>
-<rect x="260" y="2557" width="1" height="18" rx="4" fill="#16a34a" opacity="1.0"/>
-<text x="269" y="2571" class="value">0.01-0.01 s</text>
-<text x="238" y="2601" text-anchor="end" class="label">zip - encrypted - cold</text>
-<rect x="264" y="2587" width="1" height="18" rx="4" fill="#16a34a" opacity="0.60"/>
-<text x="273" y="2601" class="value">0.02-0.02 s</text>
-<text x="238" y="2631" text-anchor="end" class="label">7z - plain - cold</text>
-<rect x="502" y="2617" width="1" height="18" rx="4" fill="#9333ea" opacity="1.0"/>
-<text x="511" y="2631" class="value">0.36-0.36 s</text>
-<text x="238" y="2661" text-anchor="end" class="label">7z - encrypted - cold</text>
-<rect x="435" y="2647" width="1" height="18" rx="4" fill="#9333ea" opacity="0.60"/>
-<text x="444" y="2661" class="value">0.27-0.27 s</text>
-<text x="238" y="2691" text-anchor="end" class="label">tar - plain - cold</text>
-<rect x="280" y="2677" width="1" height="18" rx="4" fill="#0891b2" opacity="1.0"/>
-<text x="289" y="2691" class="value">0.04-0.04 s</text>
-<text x="238" y="2721" text-anchor="end" class="label">tar - encrypted - cold</text>
-<rect x="451" y="2707" width="1" height="18" rx="4" fill="#0891b2" opacity="0.60"/>
-<text x="460" y="2721" class="value">0.29-0.29 s</text>
-<text x="238" y="2751" text-anchor="end" class="label">tar.gz - plain - cold</text>
-<rect x="357" y="2737" width="1" height="18" rx="4" fill="#ea580c" opacity="1.0"/>
-<text x="366" y="2751" class="value">0.15-0.15 s</text>
-<text x="238" y="2781" text-anchor="end" class="label">tar.gz - encrypted - cold</text>
-<rect x="508" y="2767" width="1" height="18" rx="4" fill="#ea580c" opacity="0.60"/>
-<text x="517" y="2781" class="value">0.37-0.37 s</text>
-<text x="24" y="2850" class="heading">CPU during compression</text>
-<line x1="250" y1="3044" x2="950" y2="3044" class="grid"/>
-<text x="242" y="3048" text-anchor="end" class="axis">0</text>
-<line x1="250" y1="3004" x2="950" y2="3004" class="grid"/>
-<text x="242" y="3008" text-anchor="end" class="axis">22</text>
-<line x1="250" y1="2964" x2="950" y2="2964" class="grid"/>
-<text x="242" y="2968" text-anchor="end" class="axis">44</text>
-<line x1="250" y1="2924" x2="950" y2="2924" class="grid"/>
-<text x="242" y="2928" text-anchor="end" class="axis">66</text>
-<line x1="250" y1="2884" x2="950" y2="2884" class="grid"/>
-<text x="242" y="2888" text-anchor="end" class="axis">88</text>
-<text x="242" y="2870" text-anchor="end" class="axis">CPU (%)</text>
-<text x="250" y="3060" text-anchor="middle" class="axis">0.0s</text>
-<text x="425" y="3060" text-anchor="middle" class="axis">0.8s</text>
-<text x="600" y="3060" text-anchor="middle" class="axis">1.5s</text>
-<text x="775" y="3060" text-anchor="middle" class="axis">2.2s</text>
-<text x="950" y="3060" text-anchor="middle" class="axis">3.0s</text>
-<polyline points="250,2995 483,2889" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
-<polyline points="250,2996 483,2884" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,2998 483,2939 716,2930 950,2950" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
-<polyline points="250,2932 483,2946 716,2944 950,2938" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3006" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray=""/>
-<polyline points="250,3008 483,2972" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,2949 483,2937 716,2921" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
-<polyline points="250,2931 483,2939 716,2941" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,2946 483,2926 716,2931 950,2948" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
-<polyline points="250,2955 483,2957 716,2950 950,2971" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,2957 483,2978" fill="none" stroke="#0891b2" stroke-width="1.5" stroke-dasharray=""/>
-<polyline points="250,2976 483,2989" fill="none" stroke="#0891b2" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,2975 483,2985" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray=""/>
-<polyline points="250,2956 483,2929" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray="6,3"/>
-<text x="250" y="3080" class="axis" font-weight="600">Line colour = archive format; solid = plain, dashed = encrypted</text>
-<text x="24" y="3100" class="heading">RAM during compression</text>
-<line x1="250" y1="3294" x2="950" y2="3294" class="grid"/>
-<text x="242" y="3298" text-anchor="end" class="axis">0.00</text>
-<line x1="250" y1="3254" x2="950" y2="3254" class="grid"/>
-<text x="242" y="3258" text-anchor="end" class="axis">0.08</text>
-<line x1="250" y1="3214" x2="950" y2="3214" class="grid"/>
-<text x="242" y="3218" text-anchor="end" class="axis">0.15</text>
-<line x1="250" y1="3174" x2="950" y2="3174" class="grid"/>
-<text x="242" y="3178" text-anchor="end" class="axis">0.23</text>
-<line x1="250" y1="3134" x2="950" y2="3134" class="grid"/>
-<text x="242" y="3138" text-anchor="end" class="axis">0.31</text>
-<text x="242" y="3120" text-anchor="end" class="axis">RAM (GiB)</text>
-<text x="250" y="3310" text-anchor="middle" class="axis">0.0s</text>
-<text x="425" y="3310" text-anchor="middle" class="axis">0.8s</text>
-<text x="600" y="3310" text-anchor="middle" class="axis">1.5s</text>
-<text x="775" y="3310" text-anchor="middle" class="axis">2.2s</text>
-<text x="950" y="3310" text-anchor="middle" class="axis">3.0s</text>
-<polyline points="250,3292 483,3291" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
-<polyline points="250,3292 483,3291" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3227 483,3184 716,3134 950,3285" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
-<polyline points="250,3228 483,3186 716,3178 950,3196" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3291" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray=""/>
-<polyline points="250,3291 483,3280" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3292 483,3291 716,3291" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
-<polyline points="250,3292 483,3291 716,3291" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3235 483,3200 716,3153 950,3220" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
-<polyline points="250,3230 483,3187 716,3135 950,3284" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3293 483,3293" fill="none" stroke="#0891b2" stroke-width="1.5" stroke-dasharray=""/>
-<polyline points="250,3293 483,3293" fill="none" stroke="#0891b2" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3291 483,3291" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray=""/>
-<polyline points="250,3291 483,3291" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray="6,3"/>
-<text x="250" y="3330" class="axis" font-weight="600">Line colour = archive format; solid = plain, dashed = encrypted</text>
-<text x="24" y="3350" class="heading">CPU during extraction</text>
-<line x1="250" y1="3544" x2="950" y2="3544" class="grid"/>
-<text x="242" y="3548" text-anchor="end" class="axis">0</text>
-<line x1="250" y1="3504" x2="950" y2="3504" class="grid"/>
-<text x="242" y="3508" text-anchor="end" class="axis">24</text>
-<line x1="250" y1="3464" x2="950" y2="3464" class="grid"/>
-<text x="242" y="3468" text-anchor="end" class="axis">49</text>
-<line x1="250" y1="3424" x2="950" y2="3424" class="grid"/>
-<text x="242" y="3428" text-anchor="end" class="axis">73</text>
-<line x1="250" y1="3384" x2="950" y2="3384" class="grid"/>
-<text x="242" y="3388" text-anchor="end" class="axis">97</text>
-<text x="242" y="3370" text-anchor="end" class="axis">CPU (%)</text>
-<text x="250" y="3560" text-anchor="middle" class="axis">0.0s</text>
-<text x="425" y="3560" text-anchor="middle" class="axis">0.2s</text>
-<text x="600" y="3560" text-anchor="middle" class="axis">0.5s</text>
-<text x="775" y="3560" text-anchor="middle" class="axis">0.8s</text>
-<text x="950" y="3560" text-anchor="middle" class="axis">1.0s</text>
-<polyline points="250,3496" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3408 950,3393" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
-<polyline points="250,3416 950,3404" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3473 950,3425" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
-<polyline points="250,3477 950,3434" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3455" fill="none" stroke="#0891b2" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3455" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3463" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3419" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
-<polyline points="250,3442 950,3384" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3481 950,3441" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
-<polyline points="250,3479 950,3436" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3478" fill="none" stroke="#0891b2" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3464" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray="6,3"/>
-<text x="250" y="3580" class="axis" font-weight="600">Line colour = archive format; solid = plain, dashed = encrypted</text>
-<text x="24" y="3600" class="heading">RAM during extraction</text>
-<line x1="250" y1="3794" x2="950" y2="3794" class="grid"/>
-<text x="242" y="3798" text-anchor="end" class="axis">0.00</text>
-<line x1="250" y1="3754" x2="950" y2="3754" class="grid"/>
-<text x="242" y="3758" text-anchor="end" class="axis">0.04</text>
-<line x1="250" y1="3714" x2="950" y2="3714" class="grid"/>
-<text x="242" y="3718" text-anchor="end" class="axis">0.08</text>
-<line x1="250" y1="3674" x2="950" y2="3674" class="grid"/>
-<text x="242" y="3678" text-anchor="end" class="axis">0.12</text>
-<line x1="250" y1="3634" x2="950" y2="3634" class="grid"/>
-<text x="242" y="3638" text-anchor="end" class="axis">0.16</text>
-<text x="242" y="3620" text-anchor="end" class="axis">RAM (GiB)</text>
-<text x="250" y="3810" text-anchor="middle" class="axis">0.0s</text>
-<text x="425" y="3810" text-anchor="middle" class="axis">0.2s</text>
-<text x="600" y="3810" text-anchor="middle" class="axis">0.5s</text>
-<text x="775" y="3810" text-anchor="middle" class="axis">0.8s</text>
-<text x="950" y="3810" text-anchor="middle" class="axis">1.0s</text>
-<polyline points="250,3634" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3791 950,3791" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
-<polyline points="250,3791 950,3791" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3741 950,3738" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
-<polyline points="250,3742 950,3737" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3791" fill="none" stroke="#0891b2" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3789" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3638" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3791" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
-<polyline points="250,3791 950,3791" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3742 950,3738" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
-<polyline points="250,3743 950,3737" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3791" fill="none" stroke="#0891b2" stroke-width="1.5" stroke-dasharray="6,3"/>
-<polyline points="250,3789" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray="6,3"/>
-<text x="250" y="3830" class="axis" font-weight="600">Line colour = archive format; solid = plain, dashed = encrypted</text>
-</g>
+<text x="813" y="441" class="value">28.05 MiB</text>
+<text x="24" y="500" class="heading">Compression time</text>
+<line x1="250" y1="534" x2="250" y2="1134" class="grid"/>
+<text x="250" y="526" text-anchor="middle" class="axis">0.0</text>
+<line x1="425" y1="534" x2="425" y2="1134" class="grid"/>
+<text x="425" y="526" text-anchor="middle" class="axis">0.7</text>
+<line x1="600" y1="534" x2="600" y2="1134" class="grid"/>
+<text x="600" y="526" text-anchor="middle" class="axis">1.4</text>
+<line x1="775" y1="534" x2="775" y2="1134" class="grid"/>
+<text x="775" y="526" text-anchor="middle" class="axis">2.1</text>
+<line x1="950" y1="534" x2="950" y2="1134" class="grid"/>
+<text x="950" y="526" text-anchor="middle" class="axis">2.8</text>
+<text x="238" y="551" text-anchor="end" class="label">zarlib - plain - hot</text>
+<rect x="285" y="537" width="1" height="18" rx="4" fill="#2563eb" opacity="1.0"/>
+<text x="294" y="551" class="value">0.14-0.15 s</text>
+<text x="238" y="581" text-anchor="end" class="label">zarlib - encrypted - hot</text>
+<rect x="326" y="567" width="3" height="18" rx="4" fill="#2563eb" opacity="0.60"/>
+<text x="337" y="581" class="value">0.31-0.32 s</text>
+<text x="238" y="611" text-anchor="end" class="label">zip - plain - hot</text>
+<rect x="504" y="597" width="1" height="18" rx="4" fill="#16a34a" opacity="1.0"/>
+<text x="513" y="611" class="value">1.03-1.04 s</text>
+<text x="238" y="641" text-anchor="end" class="label">zip - encrypted - hot</text>
+<rect x="548" y="627" width="1" height="18" rx="4" fill="#16a34a" opacity="0.60"/>
+<text x="557" y="641" class="value">1.21-1.21 s</text>
+<text x="238" y="671" text-anchor="end" class="label">7z - plain - hot</text>
+<rect x="910" y="657" width="37" height="18" rx="4" fill="#9333ea" opacity="1.0"/>
+<text x="955" y="671" class="value">2.67-2.82 s</text>
+<text x="238" y="701" text-anchor="end" class="label">7z - encrypted - hot</text>
+<rect x="908" y="687" width="41" height="18" rx="4" fill="#9333ea" opacity="0.60"/>
+<text x="957" y="701" class="value">2.66-2.83 s</text>
+<text x="238" y="731" text-anchor="end" class="label">tar - plain - hot</text>
+<rect x="276" y="717" width="1" height="18" rx="4" fill="#0891b2" opacity="1.0"/>
+<text x="285" y="731" class="value">0.11-0.11 s</text>
+<text x="238" y="761" text-anchor="end" class="label">tar - encrypted - hot</text>
+<rect x="334" y="747" width="12" height="18" rx="4" fill="#0891b2" opacity="0.60"/>
+<text x="354" y="761" class="value">0.34-0.39 s</text>
+<text x="238" y="791" text-anchor="end" class="label">tar.gz - plain - hot</text>
+<rect x="472" y="777" width="5" height="18" rx="4" fill="#ea580c" opacity="1.0"/>
+<text x="485" y="791" class="value">0.90-0.92 s</text>
+<text x="238" y="821" text-anchor="end" class="label">tar.gz - encrypted - hot</text>
+<rect x="521" y="807" width="2" height="18" rx="4" fill="#ea580c" opacity="0.60"/>
+<text x="531" y="821" class="value">1.10-1.11 s</text>
+<text x="238" y="851" text-anchor="end" class="label">zarlib - plain - cold</text>
+<rect x="303" y="837" width="1" height="18" rx="4" fill="#2563eb" opacity="1.0"/>
+<text x="312" y="851" class="value">0.22-0.22 s</text>
+<text x="238" y="881" text-anchor="end" class="label">zarlib - encrypted - cold</text>
+<rect x="343" y="867" width="1" height="18" rx="4" fill="#2563eb" opacity="0.60"/>
+<text x="352" y="881" class="value">0.38-0.38 s</text>
+<text x="238" y="911" text-anchor="end" class="label">zip - plain - cold</text>
+<rect x="671" y="897" width="1" height="18" rx="4" fill="#16a34a" opacity="1.0"/>
+<text x="680" y="911" class="value">1.70-1.70 s</text>
+<text x="238" y="941" text-anchor="end" class="label">zip - encrypted - cold</text>
+<rect x="718" y="927" width="1" height="18" rx="4" fill="#16a34a" opacity="0.60"/>
+<text x="727" y="941" class="value">1.89-1.89 s</text>
+<text x="238" y="971" text-anchor="end" class="label">7z - plain - cold</text>
+<rect x="904" y="957" width="1" height="18" rx="4" fill="#9333ea" opacity="1.0"/>
+<text x="913" y="971" class="value">2.65-2.65 s</text>
+<text x="238" y="1001" text-anchor="end" class="label">7z - encrypted - cold</text>
+<rect x="946" y="987" width="1" height="18" rx="4" fill="#9333ea" opacity="0.60"/>
+<text x="955" y="1001" class="value">2.81-2.81 s</text>
+<text x="238" y="1031" text-anchor="end" class="label">tar - plain - cold</text>
+<rect x="452" y="1017" width="1" height="18" rx="4" fill="#0891b2" opacity="1.0"/>
+<text x="461" y="1031" class="value">0.82-0.82 s</text>
+<text x="238" y="1061" text-anchor="end" class="label">tar - encrypted - cold</text>
+<rect x="511" y="1047" width="1" height="18" rx="4" fill="#0891b2" opacity="0.60"/>
+<text x="520" y="1061" class="value">1.06-1.06 s</text>
+<text x="238" y="1091" text-anchor="end" class="label">tar.gz - plain - cold</text>
+<rect x="535" y="1077" width="1" height="18" rx="4" fill="#ea580c" opacity="1.0"/>
+<text x="544" y="1091" class="value">1.15-1.15 s</text>
+<text x="238" y="1121" text-anchor="end" class="label">tar.gz - encrypted - cold</text>
+<rect x="579" y="1107" width="1" height="18" rx="4" fill="#ea580c" opacity="0.60"/>
+<text x="588" y="1121" class="value">1.33-1.33 s</text>
+<text x="24" y="1180" class="heading">Extraction time</text>
+<line x1="250" y1="1214" x2="250" y2="1814" class="grid"/>
+<text x="250" y="1206" text-anchor="middle" class="axis">0.0</text>
+<line x1="425" y1="1214" x2="425" y2="1814" class="grid"/>
+<text x="425" y="1206" text-anchor="middle" class="axis">0.3</text>
+<line x1="600" y1="1214" x2="600" y2="1814" class="grid"/>
+<text x="600" y="1206" text-anchor="middle" class="axis">0.6</text>
+<line x1="775" y1="1214" x2="775" y2="1814" class="grid"/>
+<text x="775" y="1206" text-anchor="middle" class="axis">0.9</text>
+<line x1="950" y1="1214" x2="950" y2="1814" class="grid"/>
+<text x="950" y="1206" text-anchor="middle" class="axis">1.2</text>
+<text x="238" y="1231" text-anchor="end" class="label">zarlib - plain - hot</text>
+<rect x="379" y="1217" width="11" height="18" rx="4" fill="#2563eb" opacity="1.0"/>
+<text x="398" y="1231" class="value">0.22-0.24 s</text>
+<text x="238" y="1261" text-anchor="end" class="label">zarlib - encrypted - hot</text>
+<rect x="498" y="1247" width="2" height="18" rx="4" fill="#2563eb" opacity="0.60"/>
+<text x="508" y="1261" class="value">0.42-0.43 s</text>
+<text x="238" y="1291" text-anchor="end" class="label">zip - plain - hot</text>
+<rect x="621" y="1277" width="12" height="18" rx="4" fill="#16a34a" opacity="1.0"/>
+<text x="641" y="1291" class="value">0.63-0.65 s</text>
+<text x="238" y="1321" text-anchor="end" class="label">zip - encrypted - hot</text>
+<rect x="803" y="1307" width="4" height="18" rx="4" fill="#16a34a" opacity="0.60"/>
+<text x="815" y="1321" class="value">0.94-0.95 s</text>
+<text x="238" y="1351" text-anchor="end" class="label">7z - plain - hot</text>
+<rect x="845" y="1337" width="10" height="18" rx="4" fill="#9333ea" opacity="1.0"/>
+<text x="863" y="1351" class="value">1.02-1.03 s</text>
+<text x="238" y="1381" text-anchor="end" class="label">7z - encrypted - hot</text>
+<rect x="868" y="1367" width="8" height="18" rx="4" fill="#9333ea" opacity="0.60"/>
+<text x="884" y="1381" class="value">1.06-1.07 s</text>
+<text x="238" y="1411" text-anchor="end" class="label">tar - plain - hot</text>
+<rect x="435" y="1397" width="1" height="18" rx="4" fill="#0891b2" opacity="1.0"/>
+<text x="444" y="1411" class="value">0.32-0.32 s</text>
+<text x="238" y="1441" text-anchor="end" class="label">tar - encrypted - hot</text>
+<rect x="547" y="1427" width="11" height="18" rx="4" fill="#0891b2" opacity="0.60"/>
+<text x="566" y="1441" class="value">0.51-0.53 s</text>
+<text x="238" y="1471" text-anchor="end" class="label">tar.gz - plain - hot</text>
+<rect x="440" y="1457" width="14" height="18" rx="4" fill="#ea580c" opacity="1.0"/>
+<text x="462" y="1471" class="value">0.33-0.35 s</text>
+<text x="238" y="1501" text-anchor="end" class="label">tar.gz - encrypted - hot</text>
+<rect x="529" y="1487" width="19" height="18" rx="4" fill="#ea580c" opacity="0.60"/>
+<text x="556" y="1501" class="value">0.48-0.51 s</text>
+<text x="238" y="1531" text-anchor="end" class="label">zarlib - plain - cold</text>
+<rect x="388" y="1517" width="1" height="18" rx="4" fill="#2563eb" opacity="1.0"/>
+<text x="397" y="1531" class="value">0.24-0.24 s</text>
+<text x="238" y="1561" text-anchor="end" class="label">zarlib - encrypted - cold</text>
+<rect x="492" y="1547" width="1" height="18" rx="4" fill="#2563eb" opacity="0.60"/>
+<text x="501" y="1561" class="value">0.41-0.41 s</text>
+<text x="238" y="1591" text-anchor="end" class="label">zip - plain - cold</text>
+<rect x="628" y="1577" width="1" height="18" rx="4" fill="#16a34a" opacity="1.0"/>
+<text x="637" y="1591" class="value">0.65-0.65 s</text>
+<text x="238" y="1621" text-anchor="end" class="label">zip - encrypted - cold</text>
+<rect x="861" y="1607" width="1" height="18" rx="4" fill="#16a34a" opacity="0.60"/>
+<text x="870" y="1621" class="value">1.04-1.04 s</text>
+<text x="238" y="1651" text-anchor="end" class="label">7z - plain - cold</text>
+<rect x="847" y="1637" width="1" height="18" rx="4" fill="#9333ea" opacity="1.0"/>
+<text x="856" y="1651" class="value">1.02-1.02 s</text>
+<text x="238" y="1681" text-anchor="end" class="label">7z - encrypted - cold</text>
+<rect x="950" y="1667" width="1" height="18" rx="4" fill="#9333ea" opacity="0.60"/>
+<text x="959" y="1681" class="value">1.19-1.19 s</text>
+<text x="238" y="1711" text-anchor="end" class="label">tar - plain - cold</text>
+<rect x="451" y="1697" width="1" height="18" rx="4" fill="#0891b2" opacity="1.0"/>
+<text x="460" y="1711" class="value">0.34-0.34 s</text>
+<text x="238" y="1741" text-anchor="end" class="label">tar - encrypted - cold</text>
+<rect x="563" y="1727" width="1" height="18" rx="4" fill="#0891b2" opacity="0.60"/>
+<text x="572" y="1741" class="value">0.53-0.53 s</text>
+<text x="238" y="1771" text-anchor="end" class="label">tar.gz - plain - cold</text>
+<rect x="460" y="1757" width="1" height="18" rx="4" fill="#ea580c" opacity="1.0"/>
+<text x="469" y="1771" class="value">0.36-0.36 s</text>
+<text x="238" y="1801" text-anchor="end" class="label">tar.gz - encrypted - cold</text>
+<rect x="560" y="1787" width="1" height="18" rx="4" fill="#ea580c" opacity="0.60"/>
+<text x="569" y="1801" class="value">0.53-0.53 s</text>
+<text x="24" y="1860" class="heading">Extraction time (3 files)</text>
+<line x1="250" y1="1894" x2="250" y2="2494" class="grid"/>
+<text x="250" y="1886" text-anchor="middle" class="axis">0.0</text>
+<line x1="425" y1="1894" x2="425" y2="2494" class="grid"/>
+<text x="425" y="1886" text-anchor="middle" class="axis">0.2</text>
+<line x1="600" y1="1894" x2="600" y2="2494" class="grid"/>
+<text x="600" y="1886" text-anchor="middle" class="axis">0.5</text>
+<line x1="775" y1="1894" x2="775" y2="2494" class="grid"/>
+<text x="775" y="1886" text-anchor="middle" class="axis">0.8</text>
+<line x1="950" y1="1894" x2="950" y2="2494" class="grid"/>
+<text x="950" y="1886" text-anchor="middle" class="axis">1.0</text>
+<text x="238" y="1911" text-anchor="end" class="label">zarlib - plain - hot</text>
+<rect x="276" y="1897" width="1" height="18" rx="4" fill="#2563eb" opacity="1.0"/>
+<text x="285" y="1911" class="value">0.04-0.04 s</text>
+<text x="238" y="1941" text-anchor="end" class="label">zarlib - encrypted - hot</text>
+<rect x="394" y="1927" width="2" height="18" rx="4" fill="#2563eb" opacity="0.60"/>
+<text x="404" y="1941" class="value">0.21-0.21 s</text>
+<text x="238" y="1971" text-anchor="end" class="label">zip - plain - hot</text>
+<rect x="253" y="1957" width="1" height="18" rx="4" fill="#16a34a" opacity="1.0"/>
+<text x="262" y="1971" class="value">0.00-0.01 s</text>
+<text x="238" y="2001" text-anchor="end" class="label">zip - encrypted - hot</text>
+<rect x="261" y="1987" width="2" height="18" rx="4" fill="#16a34a" opacity="0.60"/>
+<text x="271" y="2001" class="value">0.02-0.02 s</text>
+<text x="238" y="2031" text-anchor="end" class="label">7z - plain - hot</text>
+<rect x="402" y="2017" width="1" height="18" rx="4" fill="#9333ea" opacity="1.0"/>
+<text x="411" y="2031" class="value">0.22-0.22 s</text>
+<text x="238" y="2061" text-anchor="end" class="label">7z - encrypted - hot</text>
+<rect x="422" y="2047" width="4" height="18" rx="4" fill="#9333ea" opacity="0.60"/>
+<text x="434" y="2061" class="value">0.25-0.25 s</text>
+<text x="238" y="2091" text-anchor="end" class="label">tar - plain - hot</text>
+<rect x="263" y="2077" width="1" height="18" rx="4" fill="#0891b2" opacity="1.0"/>
+<text x="272" y="2091" class="value">0.02-0.02 s</text>
+<text x="238" y="2121" text-anchor="end" class="label">tar - encrypted - hot</text>
+<rect x="413" y="2107" width="9" height="18" rx="4" fill="#0891b2" opacity="0.60"/>
+<text x="430" y="2121" class="value">0.23-0.25 s</text>
+<text x="238" y="2151" text-anchor="end" class="label">tar.gz - plain - hot</text>
+<rect x="342" y="2137" width="1" height="18" rx="4" fill="#ea580c" opacity="1.0"/>
+<text x="351" y="2151" class="value">0.13-0.13 s</text>
+<text x="238" y="2181" text-anchor="end" class="label">tar.gz - encrypted - hot</text>
+<rect x="465" y="2167" width="17" height="18" rx="4" fill="#ea580c" opacity="0.60"/>
+<text x="490" y="2181" class="value">0.31-0.33 s</text>
+<text x="238" y="2211" text-anchor="end" class="label">zarlib - plain - cold</text>
+<rect x="285" y="2197" width="1" height="18" rx="4" fill="#2563eb" opacity="1.0"/>
+<text x="294" y="2211" class="value">0.05-0.05 s</text>
+<text x="238" y="2241" text-anchor="end" class="label">zarlib - encrypted - cold</text>
+<rect x="406" y="2227" width="1" height="18" rx="4" fill="#2563eb" opacity="0.60"/>
+<text x="415" y="2241" class="value">0.22-0.22 s</text>
+<text x="238" y="2271" text-anchor="end" class="label">zip - plain - cold</text>
+<rect x="258" y="2257" width="1" height="18" rx="4" fill="#16a34a" opacity="1.0"/>
+<text x="267" y="2271" class="value">0.01-0.01 s</text>
+<text x="238" y="2301" text-anchor="end" class="label">zip - encrypted - cold</text>
+<rect x="265" y="2287" width="1" height="18" rx="4" fill="#16a34a" opacity="0.60"/>
+<text x="274" y="2301" class="value">0.02-0.02 s</text>
+<text x="238" y="2331" text-anchor="end" class="label">7z - plain - cold</text>
+<rect x="405" y="2317" width="1" height="18" rx="4" fill="#9333ea" opacity="1.0"/>
+<text x="414" y="2331" class="value">0.22-0.22 s</text>
+<text x="238" y="2361" text-anchor="end" class="label">7z - encrypted - cold</text>
+<rect x="455" y="2347" width="1" height="18" rx="4" fill="#9333ea" opacity="0.60"/>
+<text x="464" y="2361" class="value">0.29-0.29 s</text>
+<text x="238" y="2391" text-anchor="end" class="label">tar - plain - cold</text>
+<rect x="272" y="2377" width="1" height="18" rx="4" fill="#0891b2" opacity="1.0"/>
+<text x="281" y="2391" class="value">0.03-0.03 s</text>
+<text x="238" y="2421" text-anchor="end" class="label">tar - encrypted - cold</text>
+<rect x="413" y="2407" width="1" height="18" rx="4" fill="#0891b2" opacity="0.60"/>
+<text x="422" y="2421" class="value">0.23-0.23 s</text>
+<text x="238" y="2451" text-anchor="end" class="label">tar.gz - plain - cold</text>
+<rect x="354" y="2437" width="1" height="18" rx="4" fill="#ea580c" opacity="1.0"/>
+<text x="363" y="2451" class="value">0.15-0.15 s</text>
+<text x="238" y="2481" text-anchor="end" class="label">tar.gz - encrypted - cold</text>
+<rect x="472" y="2467" width="1" height="18" rx="4" fill="#ea580c" opacity="0.60"/>
+<text x="481" y="2481" class="value">0.32-0.32 s</text>
+<text x="24" y="2550" class="heading">CPU during compression</text>
+<line x1="250" y1="2744" x2="950" y2="2744" class="grid"/>
+<text x="242" y="2748" text-anchor="end" class="axis">0</text>
+<line x1="250" y1="2704" x2="950" y2="2704" class="grid"/>
+<text x="242" y="2708" text-anchor="end" class="axis">10</text>
+<line x1="250" y1="2664" x2="950" y2="2664" class="grid"/>
+<text x="242" y="2668" text-anchor="end" class="axis">20</text>
+<line x1="250" y1="2624" x2="950" y2="2624" class="grid"/>
+<text x="242" y="2628" text-anchor="end" class="axis">30</text>
+<line x1="250" y1="2584" x2="950" y2="2584" class="grid"/>
+<text x="242" y="2588" text-anchor="end" class="axis">40</text>
+<text x="242" y="2570" text-anchor="end" class="axis">CPU (%)</text>
+<text x="250" y="2760" text-anchor="middle" class="axis">0.0s</text>
+<text x="425" y="2760" text-anchor="middle" class="axis">0.5s</text>
+<text x="600" y="2760" text-anchor="middle" class="axis">1.0s</text>
+<text x="775" y="2760" text-anchor="middle" class="axis">1.5s</text>
+<text x="950" y="2760" text-anchor="middle" class="axis">2.0s</text>
+<polyline points="250,2701" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2679 600,2649" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2661 600,2584 950,2611" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2652 600,2595 950,2612" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2660" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2683 600,2676" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2700 600,2706" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2700 600,2652" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2669 600,2633 950,2629" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2702 600,2625 950,2613" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2693" fill="none" stroke="#0891b2" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2705" fill="none" stroke="#0891b2" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2708 600,2685" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2695 600,2686" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray="6,3"/>
+<text x="250" y="2780" class="axis" font-weight="600">Line colour = archive format; solid = plain, dashed = encrypted</text>
+<text x="24" y="2800" class="heading">RAM during compression</text>
+<line x1="250" y1="2994" x2="950" y2="2994" class="grid"/>
+<text x="242" y="2998" text-anchor="end" class="axis">0.00</text>
+<line x1="250" y1="2954" x2="950" y2="2954" class="grid"/>
+<text x="242" y="2958" text-anchor="end" class="axis">0.08</text>
+<line x1="250" y1="2914" x2="950" y2="2914" class="grid"/>
+<text x="242" y="2918" text-anchor="end" class="axis">0.16</text>
+<line x1="250" y1="2874" x2="950" y2="2874" class="grid"/>
+<text x="242" y="2878" text-anchor="end" class="axis">0.25</text>
+<line x1="250" y1="2834" x2="950" y2="2834" class="grid"/>
+<text x="242" y="2838" text-anchor="end" class="axis">0.33</text>
+<text x="242" y="2820" text-anchor="end" class="axis">RAM (GiB)</text>
+<text x="250" y="3010" text-anchor="middle" class="axis">0.0s</text>
+<text x="425" y="3010" text-anchor="middle" class="axis">0.5s</text>
+<text x="600" y="3010" text-anchor="middle" class="axis">1.0s</text>
+<text x="775" y="3010" text-anchor="middle" class="axis">1.5s</text>
+<text x="950" y="3010" text-anchor="middle" class="axis">2.0s</text>
+<polyline points="250,2992" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2992 600,2991" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2928 600,2879 950,2887" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2928 600,2877 950,2887" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2991" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2991 600,2973" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2992 600,2991" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2992 600,2991" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2929 600,2880 950,2834" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2930 600,2883 950,2913" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2993" fill="none" stroke="#0891b2" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2993" fill="none" stroke="#0891b2" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2991 600,2991" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2991 600,2991" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray="6,3"/>
+<text x="250" y="3030" class="axis" font-weight="600">Line colour = archive format; solid = plain, dashed = encrypted</text>
+<text x="24" y="3050" class="heading">CPU during extraction</text>
+<line x1="250" y1="3244" x2="950" y2="3244" class="grid"/>
+<text x="242" y="3248" text-anchor="end" class="axis">0</text>
+<line x1="250" y1="3204" x2="950" y2="3204" class="grid"/>
+<text x="242" y="3208" text-anchor="end" class="axis">8</text>
+<line x1="250" y1="3164" x2="950" y2="3164" class="grid"/>
+<text x="242" y="3168" text-anchor="end" class="axis">15</text>
+<line x1="250" y1="3124" x2="950" y2="3124" class="grid"/>
+<text x="242" y="3128" text-anchor="end" class="axis">23</text>
+<line x1="250" y1="3084" x2="950" y2="3084" class="grid"/>
+<text x="242" y="3088" text-anchor="end" class="axis">31</text>
+<text x="242" y="3070" text-anchor="end" class="axis">CPU (%)</text>
+<text x="250" y="3260" text-anchor="middle" class="axis">0.0s</text>
+<text x="425" y="3260" text-anchor="middle" class="axis">0.2s</text>
+<text x="600" y="3260" text-anchor="middle" class="axis">0.5s</text>
+<text x="775" y="3260" text-anchor="middle" class="axis">0.8s</text>
+<text x="950" y="3260" text-anchor="middle" class="axis">1.0s</text>
+<polyline points="250,3138" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3141" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,3129" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3127" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,3167" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3122" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,3169" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3084 950,3106" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
+<text x="250" y="3280" class="axis" font-weight="600">Line colour = archive format; solid = plain, dashed = encrypted</text>
+<text x="24" y="3300" class="heading">RAM during extraction</text>
+<line x1="250" y1="3494" x2="950" y2="3494" class="grid"/>
+<text x="242" y="3498" text-anchor="end" class="axis">0.00</text>
+<line x1="250" y1="3454" x2="950" y2="3454" class="grid"/>
+<text x="242" y="3458" text-anchor="end" class="axis">0.03</text>
+<line x1="250" y1="3414" x2="950" y2="3414" class="grid"/>
+<text x="242" y="3418" text-anchor="end" class="axis">0.05</text>
+<line x1="250" y1="3374" x2="950" y2="3374" class="grid"/>
+<text x="242" y="3378" text-anchor="end" class="axis">0.08</text>
+<line x1="250" y1="3334" x2="950" y2="3334" class="grid"/>
+<text x="242" y="3338" text-anchor="end" class="axis">0.10</text>
+<text x="242" y="3320" text-anchor="end" class="axis">RAM (GiB)</text>
+<text x="250" y="3510" text-anchor="middle" class="axis">0.0s</text>
+<text x="425" y="3510" text-anchor="middle" class="axis">0.2s</text>
+<text x="600" y="3510" text-anchor="middle" class="axis">0.5s</text>
+<text x="775" y="3510" text-anchor="middle" class="axis">0.8s</text>
+<text x="950" y="3510" text-anchor="middle" class="axis">1.0s</text>
+<polyline points="250,3489" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3489" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,3404" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3406" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,3489" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3488" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,3405" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3416 950,3401" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
+<text x="250" y="3530" class="axis" font-weight="600">Line colour = archive format; solid = plain, dashed = encrypted</text>
 </svg>

@@ -10,7 +10,9 @@ Run date: 2026-11-20T19:03:10+00:00
 
 ## Results
 
-Source: [`linux-6.1.1.zar`](../../testdata/linux-6.1.1.zar)
+Historical source fixture: `linux-6.1.1.zar` (replaced in the repository by
+[`linux-6.18.67-built.zar`](../../testdata/linux-6.18.67-built.zar); these
+measurements remain specific to Linux 6.1.1).
 Dataset: precompiled Linux kernel tree from a ZAR archive
 Uncompressed source size: 1445.3 MiB
 Regular files verified: 88,384
