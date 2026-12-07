@@ -5175,6 +5175,54 @@ fn drag_preparation_extracts_selected_roots_and_their_children() {
     assert!(!temporary_path.exists());
 }
 
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[test]
+fn drag_preparation_does_not_wait_for_pending_background_validation() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("input.txt");
+    let archive = directory.path().join("archive.zar");
+    std::fs::write(&input, b"dragged content").unwrap();
+    operations::create_archive(archive.to_str().unwrap(), &[input]).unwrap();
+
+    let metadata = std::fs::metadata(&archive).unwrap();
+    let (background_sender, background_receiver) = mpsc::channel();
+    let background = BackgroundExtraction {
+        archive: archive.to_string_lossy().into_owned(),
+        commit: None,
+        to: None,
+        passwords: BTreeMap::new(),
+        size: metadata.len(),
+        modified: metadata.modified().unwrap(),
+        state: Arc::new(Mutex::new(BackgroundExtractionState {
+            receiver: background_receiver,
+            result: None,
+        })),
+    };
+    let mut app = ZargApp {
+        read_archive: archive.to_string_lossy().into_owned(),
+        selected: ["input.txt".to_owned()].into_iter().collect(),
+        background_extraction: Some(background),
+        ..Default::default()
+    };
+
+    app.start_selected_drag();
+    let prepared = app
+        .native_drag_preparation
+        .as_ref()
+        .unwrap()
+        .receiver
+        .recv_timeout(Duration::from_secs(3))
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(
+        std::fs::read(&prepared.paths[0]).unwrap(),
+        b"dragged content"
+    );
+    assert!(app.background_extraction.is_none());
+    drop(background_sender);
+}
+
 #[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn native_drag_prepares_dropped_cached_file_on_worker() {
@@ -5357,6 +5405,21 @@ fn drag_preparation_rejects_special_entries_inside_selected_folder() {
     let archive = directory.path().join("archive.zar");
     operations::create_archive(archive.to_str().unwrap(), &[input]).unwrap();
     let selected = ["input".to_owned()].into_iter().collect();
+    let known_special_entries = ["input/link".to_owned()].into_iter().collect();
+    let known_error = match prepare_drag_with_known_special_entries(
+        archive.to_str().unwrap(),
+        &selected,
+        (None, None, &[]),
+        &PasswordSet::default(),
+        None,
+        Some(&known_special_entries),
+        (None, false),
+    ) {
+        Ok(_) => panic!("special entry must not be silently omitted"),
+        Err(error) => error,
+    };
+    assert!(known_error.to_string().contains("input/link"));
+
     let error = match prepare_drag(
         archive.to_str().unwrap(),
         &selected,
