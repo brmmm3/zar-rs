@@ -6,12 +6,14 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.FilterInputStream;
+import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -38,6 +40,33 @@ final class RecoveryStreamTest {
         };
     }
 
+    private static ZarLibrary.RecoveryConnection receiverConnection(
+            Socket socket, AtomicInteger closes) throws IOException {
+        // This test deliberately resets the socket; generic SocketException is not retryable.
+        InputStream input = new FilterInputStream(socket.getInputStream()) {
+            @Override public int read(byte[] bytes, int offset, int length) throws IOException {
+                try { return super.read(bytes, offset, length); }
+                catch (SocketException error) {
+                    throw new ZarLibrary.RecoveryException(
+                            ZarLibrary.RecoveryErrorKind.CONNECTION_RESET, "simulated disconnect", error);
+                }
+            }
+        };
+        OutputStream output = new FilterOutputStream(socket.getOutputStream()) {
+            @Override public void write(byte[] bytes, int offset, int length) throws IOException {
+                try { out.write(bytes, offset, length); }
+                catch (SocketException error) {
+                    throw new ZarLibrary.RecoveryException(
+                            ZarLibrary.RecoveryErrorKind.CONNECTION_RESET, "simulated disconnect", error);
+                }
+            }
+        };
+        return connection(input, output, () -> {
+            closes.incrementAndGet();
+            socket.close();
+        });
+    }
+
     @Test
     void retriesLostAcknowledgementAndSuppressesDuplicate() throws Exception {
         byte[] data = new byte[1_100_000];
@@ -59,10 +88,7 @@ final class RecoveryStreamTest {
                     Socket socket = listener.accept();
                     socket.setSoTimeout(5000);
                     receiverConnections.incrementAndGet();
-                    return connection(socket.getInputStream(), socket.getOutputStream(), () -> {
-                        receiverCloses.incrementAndGet();
-                        socket.close();
-                    });
+                    return receiverConnection(socket, receiverCloses);
                 }, OPTIONS);
                 return null;
             });
@@ -70,6 +96,7 @@ final class RecoveryStreamTest {
                 Socket socket = new Socket(InetAddress.getLoopbackAddress(), listener.getLocalPort());
                 socket.setSoTimeout(5000);
                 int number = senderConnections.incrementAndGet();
+                if (number == 1) socket.setSoLinger(true, 0);
                 InputStream input = new FilterInputStream(socket.getInputStream()) {
                     @Override public int read(byte[] bytes, int offset, int length) throws IOException {
                         int count = super.read(bytes, offset, Math.min(length, 5));
