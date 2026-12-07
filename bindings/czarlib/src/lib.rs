@@ -1360,9 +1360,12 @@ fn references(request: &Value) -> Result<Value, String> {
 fn list(request: &Value) -> Result<Value, String> {
     let passwords = passwords(request)?;
     let names = string_list(request, "commit_names")?;
+    let from = optional_string(request, "from")?;
+    let to = optional_string(request, "to")?;
+    let has_selection = from.is_some() || !names.is_empty();
     let selection = operations::CommitSelection {
-        from: optional_string(request, "from")?,
-        to: optional_string(request, "to")?,
+        from,
+        to,
         names: &names,
     };
     let archive = required_string(request, "archive")?;
@@ -1374,8 +1377,12 @@ fn list(request: &Value) -> Result<Value, String> {
                 .map_err(|error| error.to_string())?;
         Ok(toc_json(&toc, Some(&details)))
     } else {
-        let toc = operations::list_archive_with_selection(archive, selection, &passwords)
-            .map_err(|error| error.to_string())?;
+        let toc = if has_selection {
+            operations::list_archive_with_selection(archive, selection, &passwords)
+        } else {
+            operations::list_archive_with_passwords(archive, to, &passwords)
+        }
+        .map_err(|error| error.to_string())?;
         Ok(toc_json(&toc, None))
     }
 }
