@@ -724,6 +724,9 @@ desktop entry.
   standalone `.gz` file among Create or Add inputs to import its contents.
 - Open those formats directly for read-only browsing and extraction; zarg
   creates a temporary ZAR snapshot and leaves the source archive unchanged.
+- The Extract here and Extract to context actions extract foreign archives
+  without creating a ZAR snapshot. Files are staged temporarily and copied in
+  parallel; independent ZIP entries can also be decompressed in parallel.
 - Remove selected archive entries or paths.
 - Join a contiguous range of commits, or remove an inclusive range through
   Tools → Remove commits. At least one commit must remain; removing commits

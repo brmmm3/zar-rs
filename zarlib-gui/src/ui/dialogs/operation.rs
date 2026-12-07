@@ -292,7 +292,7 @@ impl ZargApp {
         } else if kind == OperationKind::RemoveCommits {
             [440.0, 190.0]
         } else if kind == OperationKind::ExtractArchive {
-            [500.0, 240.0]
+            [500.0, 260.0]
         } else if kind == OperationKind::UndoCommits {
             [500.0, 100.0]
         } else if kind == OperationKind::ChangeCommits {

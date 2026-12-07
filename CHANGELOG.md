@@ -69,6 +69,9 @@ until a version is released.
   and a bounded streaming fallback for frames without a known output size.
 - Optimized zarg drag-out preparation to avoid waiting for pending full-archive
   validation and to extract selected indexed frames.
+- zarg's Extract here and Extract to actions extract foreign archives without
+  creating a temporary ZAR. Independent ZIP entries decompress in parallel;
+  extracted files are staged temporarily before being copied to the destination.
 
 ### Fixed
 

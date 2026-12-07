@@ -1,6 +1,6 @@
 use super::archive_input::{
     ImportArchiveKind, extract_7z, extract_gzip_file, extract_iso, extract_rar, extract_tar,
-    extract_zip, import_archive_kind,
+    extract_zip_parallel, import_archive_kind,
 };
 use super::common::*;
 use super::filters::FilterSet;
@@ -1047,8 +1047,9 @@ fn extract_external_archive(
             .tempdir_in(parent)?
     };
     let temporary_root = temporary.path().canonicalize()?;
+    progress.set_message("Unpacking archive");
     match kind {
-        ImportArchiveKind::Zip => extract_zip(archive, &temporary_root, &progress)?,
+        ImportArchiveKind::Zip => extract_zip_parallel(archive, &temporary_root, &progress)?,
         ImportArchiveKind::SevenZip => extract_7z(archive, &temporary_root, &progress)?,
         ImportArchiveKind::Rar => extract_rar(archive, &temporary_root, &progress)?,
         ImportArchiveKind::Iso => extract_iso(archive, &temporary_root, &progress)?,

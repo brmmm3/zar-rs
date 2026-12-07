@@ -1797,6 +1797,90 @@ fn extract_here_context_action_extracts_and_requests_exit_when_finished() {
 }
 
 #[test]
+fn foreign_context_extraction_avoids_zar_conversion() {
+    let directory = tempfile::tempdir().unwrap();
+    let archive = directory.path().join("sample.gz");
+    std::fs::write(
+        &archive,
+        [
+            0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x4b, 0xcb, 0x2f, 0x4a,
+            0xcd, 0x4c, 0xcf, 0x53, 0x48, 0xce, 0xcf, 0x2b, 0x49, 0xcd, 0x2b, 0x01, 0x00, 0xfd,
+            0x1b, 0xdb, 0x11, 0x0f, 0x00, 0x00, 0x00,
+        ],
+    )
+    .unwrap();
+    let settings = crate::settings::Settings::default();
+    let mut here =
+        ZargApp::from_context_action(ContextAction::ExtractHere, vec![archive.clone()], &settings)
+            .unwrap();
+    wait_for_worker(&mut here);
+    assert!(here.report.is_none(), "{:?}", here.report);
+    assert_eq!(
+        std::fs::read(directory.path().join("sample")).unwrap(),
+        b"foreign content"
+    );
+
+    let mut to =
+        ZargApp::from_context_action(ContextAction::ExtractTo, vec![archive.clone()], &settings)
+            .unwrap();
+    let destination = directory.path().join("output");
+    to.operation.destination = destination.to_string_lossy().into_owned();
+    let form = std::mem::take(&mut to.operation);
+    to.start_operation(form);
+    wait_for_worker(&mut to);
+    assert!(to.report.is_none(), "{:?}", to.report);
+    assert_eq!(
+        std::fs::read(destination.join("sample")).unwrap(),
+        b"foreign content"
+    );
+
+    let mut direct =
+        ZargApp::from_context_action(ContextAction::ExtractTo, vec![archive], &settings).unwrap();
+    direct.operation.destination = directory
+        .path()
+        .join("direct")
+        .to_string_lossy()
+        .into_owned();
+    let (events, received) = std::sync::mpsc::channel();
+    let (_answers, answer_receiver) = std::sync::mpsc::channel();
+    let progress = UiProgress {
+        events: events.clone(),
+        answers: Arc::new(Mutex::new(answer_receiver)),
+        cancellation: None,
+        limit_status_updates: false,
+        last_status_update: Mutex::new(None),
+    };
+    build_job(
+        OperationKind::ExtractArchive,
+        std::mem::take(&mut direct.operation),
+        events,
+        progress,
+        None,
+        ExtractionChecksum::Never,
+    )
+    .unwrap()()
+    .unwrap();
+    let messages: Vec<_> = received
+        .try_iter()
+        .filter_map(|event| match event {
+            UiEvent::Message(message) => Some(message),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|message| message == "Unpacking archive")
+    );
+    assert!(messages.iter().any(|message| message == "Extracting files"));
+    assert!(
+        !messages
+            .iter()
+            .any(|message| message == "Reading archive headers")
+    );
+}
+
+#[test]
 fn extract_to_archive_folder_ignores_remembered_destination() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("input.txt");

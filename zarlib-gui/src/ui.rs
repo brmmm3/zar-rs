@@ -4149,6 +4149,8 @@ impl ZargApp {
                 .to_string_lossy()
                 .into_owned()
         });
+        let foreign_extract = kind == OperationKind::ExtractArchive
+            && operations::is_supported_import_archive(Path::new(&archive));
         form.archive.clone_from(&archive);
         if kind == OperationKind::UndoCommits
             && (!self.has_unsaved_changes
@@ -4380,6 +4382,7 @@ impl ZargApp {
                 None => result(),
             };
             if outcome.is_ok()
+                && !foreign_extract
                 && let Some((password, to)) = supplied_operation_password
             {
                 match operations::info_archive(&archive, false) {
@@ -4532,7 +4535,7 @@ impl ZargApp {
             {
                 let _ = events_tx.send(UiEvent::EntriesRemoved(paths));
                 let _ = events_tx.send(UiEvent::SelectedCommit(String::new()));
-            } else if outcome.is_ok() {
+            } else if outcome.is_ok() && !foreign_extract {
                 let list_password = if kind == OperationKind::ChangeCommits && !explicit_output {
                     None
                 } else {
@@ -9537,37 +9540,7 @@ fn build_job(
                 password_set(&form.archive_passwords, None)
             };
             Box::new(move || {
-                let imported_directory = if import_archive {
-                    Some(
-                        tempfile::Builder::new()
-                            .prefix("zarg-extract-archive-")
-                            .tempdir()
-                            .map_err(|error| error.to_string())?,
-                    )
-                } else {
-                    None
-                };
-                let archive_to_extract = if let Some(directory) = &imported_directory {
-                    let imported_path = directory
-                        .path()
-                        .join("imported.zar")
-                        .to_string_lossy()
-                        .into_owned();
-                    operations::create_archive_with_password_progress(
-                        &imported_path,
-                        &[PathBuf::from(&archive)],
-                        false,
-                        operations::EncodingOptions::default(),
-                        None,
-                        Some(progress.as_ref()),
-                        false,
-                    )
-                    .map_err(|error| error.to_string())?;
-                    imported_path
-                } else {
-                    archive.clone()
-                };
-                let validate_blocks = checksum.recheck(Path::new(&archive_to_extract));
+                let validate_blocks = !import_archive && checksum.recheck(Path::new(&archive));
                 let options = ExtractionOptions {
                     dry_run,
                     to: if names.is_empty() {
@@ -9582,7 +9555,7 @@ fn build_job(
                     restore_devices,
                     strip_top_level,
                 };
-                let prepared = if let Some(background) = background {
+                let prepared = if let Some(background) = background.filter(|_| !import_archive) {
                     progress.message("Waiting for background validation");
                     match background.wait(Some(progress.as_ref())) {
                         Ok(prepared) if background.unchanged() => Some(prepared),
@@ -9597,9 +9570,9 @@ fn build_job(
                 } else {
                     None
                 };
-                let result = if first.is_some() || !names.is_empty() {
+                let result = if !import_archive && (first.is_some() || !names.is_empty()) {
                     operations::extract_archive_with_selection(
-                        &archive_to_extract,
+                        &archive,
                         &destination,
                         options,
                         operations::CommitSelection {
@@ -9636,7 +9609,7 @@ fn build_job(
                     )
                 } else {
                     operations::extract_archive_with_validation_options(
-                        &archive_to_extract,
+                        &archive,
                         &destination,
                         options,
                         &passwords,
