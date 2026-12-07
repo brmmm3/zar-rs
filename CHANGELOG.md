@@ -56,6 +56,7 @@ until a version is released.
   winget installation example, and winget release hashes.
 - Switched Windows zarmount ProjFS support to `projfs-rs`, removing the
   GPL-2.0-licensed `windows-projfs` dependency.
+- Replace testdata linux-6.1.1 by linux-6.18.67-built.
 
 ### Optimized
 

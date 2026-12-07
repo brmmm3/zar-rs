@@ -2668,8 +2668,9 @@ mod tests {
     #[ignore = "requires the kernel fixture and a zarc binary"]
     fn folder_snapshot_handles_extracted_kernel_fixture() {
         let temp = tempfile::tempdir().unwrap();
-        let source = temp.path().join("linux-6.1.1-source");
-        let archive = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/linux-6.1.1.zar");
+        let source = temp.path().join("linux-6.18.67-built-source");
+        let archive =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/linux-6.18.67-built.zar");
         let zarc = std::env::var_os("ZARC_TEST_BIN").expect("set ZARC_TEST_BIN");
         let output = std::process::Command::new(zarc)
             .args([

@@ -246,7 +246,7 @@ More recent dataset reports, each with a linked chart, are available for:
 | Dataset | Linux, Core i7-10700 | Windows, Core Ultra 7 265HX |
 | --- | --- | --- |
 | Linux 4.0.1 source | [Report](./doc/benchmarks/benchmark-report-linux-x86_64-core-i7-linux-4.0.1.md) | [Report](./doc/benchmarks/benchmark-report-windows-x86_64-core-u7-linux-4.0.1.md) |
-| Linux 6.1.1 | [Report](./doc/benchmarks/benchmark-report-linux-x86_64-core-i7-linux-6.1.1.md) | [Report](./doc/benchmarks/benchmark-report-windows-x86_64-core-u7-linux-6.1.1.md) |
+| Historical Linux 6.18.67 | [Report](./doc/benchmarks/benchmark-report-linux-x86_64-core-i7-linux-6.18.67.md) | [Report](./doc/benchmarks/benchmark-report-windows-x86_64-core-u7-linux-6.18.67.md) |
 | Duplicate icon tree | [Report](./doc/benchmarks/benchmark-report-linux-x86_64-core-i7-duplicates.md) | [Report](./doc/benchmarks/benchmark-report-windows-x86_64-core-u7-duplicates.md) |
 | Icons | [Report](./doc/benchmarks/benchmark-report-linux-x86_64-core-i7-icons.md) | [Report](./doc/benchmarks/benchmark-report-windows-x86_64-core-u7-icons.md) |
 | Small archive | [Report](./doc/benchmarks/benchmark-report-linux-x86_64-core-i7-small_archive.md) | [Report](./doc/benchmarks/benchmark-report-windows-x86_64-core-u7-small_archive.md) |
