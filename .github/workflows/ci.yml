@@ -203,7 +203,7 @@ jobs:
           name: czarlib-debug-linux-x86_64
           path: target/debug
       - name: Build and test Lua binding
-        run: make -C luazarlib test
+        run: make -C bindings/luazarlib test
 
   wasizarlib:
     name: Build wasizarlib (WASI Preview 2)
