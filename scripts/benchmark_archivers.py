@@ -229,7 +229,15 @@ def _cpu_model() -> str:
 
 def _linux_storage_info(location: str, path: Path) -> StorageInfo:
     try:
-        device_number = path.stat().st_dev
+        candidate = path
+        while True:
+            try:
+                device_number = candidate.stat().st_dev
+                break
+            except FileNotFoundError:
+                if candidate.parent == candidate or candidate.is_symlink():
+                    raise
+                candidate = candidate.parent
     except OSError as error:
         return StorageInfo(
             location,
