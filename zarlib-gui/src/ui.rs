@@ -4653,10 +4653,13 @@ impl ZargApp {
         Some(
             self.entries
                 .iter()
-                .filter(|&(_path, entry)| matches!(
+                .filter(|&(_path, entry)| {
+                    matches!(
                         entry,
                         EntryData::Symlink(_) | EntryData::NamedPipe | EntryData::Device(_)
-                    )).map(|(path, _entry)| path.clone())
+                    )
+                })
+                .map(|(path, _entry)| path.clone())
                 .collect(),
         )
     }
