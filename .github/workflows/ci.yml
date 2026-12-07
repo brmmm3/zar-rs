@@ -529,7 +529,7 @@ jobs:
           MODULE: ${{ matrix.module }}
         run: |
           mkdir -p "dist/$MODULE"
-          cp "$MODULE/target/$MODULE-"*.jar "dist/$MODULE/"
+          cp "bindings/$MODULE/target/$MODULE-"*.jar "dist/$MODULE/"
           if [ "$MODULE" = jzarlib-ffm ]; then
             cp target/release/libczarlib.so "dist/$MODULE/"
           else
@@ -542,7 +542,7 @@ jobs:
           MODULE: ${{ matrix.module }}
         run: |
           mkdir -p "dist/$MODULE"
-          cp "$MODULE/target/$MODULE-"*.jar "dist/$MODULE/"
+          cp "bindings/$MODULE/target/$MODULE-"*.jar "dist/$MODULE/"
           if [ "$MODULE" = jzarlib-ffm ]; then
             cp target/release/libczarlib.dylib "dist/$MODULE/"
           else
@@ -572,7 +572,7 @@ jobs:
         run: |
           $dist = Join-Path $PWD "dist/$env:MODULE"
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
-          Copy-Item "$env:MODULE/target/$env:MODULE-*.jar" $dist
+          Copy-Item "bindings/$env:MODULE/target/$env:MODULE-*.jar" $dist
           if ($env:MODULE -eq 'jzarlib-ffm') {
             Copy-Item 'target/release/czarlib.dll' $dist
           } else {
