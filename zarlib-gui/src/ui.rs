@@ -1136,6 +1136,23 @@ impl BackgroundExtraction {
             }
         }
     }
+
+    fn try_result(&self) -> Option<PreparedResult> {
+        let mut state = self.state.lock().ok()?;
+        if let Some(result) = &state.result {
+            return Some(result.clone());
+        }
+        match state.receiver.try_recv() {
+            Ok(result) => {
+                state.result = Some(result.clone());
+                Some(result)
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                Some(Err("Background validation stopped unexpectedly".to_owned()))
+            }
+            Err(mpsc::TryRecvError::Empty) => None,
+        }
+    }
 }
 
 struct OverlayCache {
@@ -1293,13 +1310,28 @@ struct PreparedDrag {
     paths: Vec<PathBuf>,
 }
 
-#[cfg(any(test, windows, target_os = "macos", target_os = "linux"))]
+#[cfg(test)]
 fn prepare_drag(
     archive: &str,
     selected: &BTreeSet<String>,
     commits: (Option<&str>, Option<&str>, &[String]),
     passwords: &PasswordSet,
     progress: Option<&dyn Progress>,
+    extraction: (Option<&operations::PreparedExtraction>, bool),
+) -> Result<PreparedDrag, Box<dyn std::error::Error>> {
+    prepare_drag_with_known_special_entries(
+        archive, selected, commits, passwords, progress, None, extraction,
+    )
+}
+
+#[cfg(any(test, windows, target_os = "macos", target_os = "linux"))]
+fn prepare_drag_with_known_special_entries(
+    archive: &str,
+    selected: &BTreeSet<String>,
+    commits: (Option<&str>, Option<&str>, &[String]),
+    passwords: &PasswordSet,
+    progress: Option<&dyn Progress>,
+    known_special_entries: Option<&BTreeSet<String>>,
     extraction: (Option<&operations::PreparedExtraction>, bool),
 ) -> Result<PreparedDrag, Box<dyn std::error::Error>> {
     let (first, commit, names) = commits;
@@ -1323,26 +1355,35 @@ fn prepare_drag(
     let directory = tempfile::Builder::new().prefix("zarg-drag-").tempdir()?;
     let mut filters = FilterSet::default();
     filters.restrict_to_paths(paths.clone());
-    let loaded_toc;
-    let toc = if let Some(prepared) = prepared {
-        prepared.toc()
-    } else {
-        loaded_toc = operations::list_archive_with_selection(
-            archive,
-            operations::CommitSelection {
-                from: first,
-                to: commit,
-                names,
-            },
-            passwords,
-        )?;
-        &loaded_toc
-    };
-    for (path, entry) in toc.iter() {
-        if !matches!(entry, TocEntry::File(_) | TocEntry::Directory)
-            && filters.includes(path.as_str(), false)
+    if let Some(known_special_entries) = known_special_entries {
+        if let Some(path) = known_special_entries
+            .iter()
+            .find(|path| filters.includes(path, false))
         {
             return Err(format!("Cannot drag special archive entry: {path}").into());
+        }
+    } else {
+        let loaded_toc;
+        let toc = if let Some(prepared) = prepared {
+            prepared.toc()
+        } else {
+            loaded_toc = operations::list_archive_with_selection(
+                archive,
+                operations::CommitSelection {
+                    from: first,
+                    to: commit,
+                    names,
+                },
+                passwords,
+            )?;
+            &loaded_toc
+        };
+        for (path, entry) in toc.iter() {
+            if !matches!(entry, TocEntry::File(_) | TocEntry::Directory)
+                && filters.includes(path.as_str(), false)
+            {
+                return Err(format!("Cannot drag special archive entry: {path}").into());
+            }
         }
     }
     let options = ExtractionOptions {
@@ -1369,7 +1410,7 @@ fn prepare_drag(
             progress,
             &filters,
             operations::ExtractionFrameValidation {
-                skip_unselected: false,
+                skip_unselected: true,
                 validate_on_read: validate_blocks,
             },
         )?;
@@ -1393,7 +1434,7 @@ fn prepare_drag(
             progress,
             &filters,
             operations::ExtractionFrameValidation {
-                skip_unselected: false,
+                skip_unselected: true,
                 validate_on_read: validate_blocks,
             },
         )?;
@@ -1411,7 +1452,7 @@ fn prepare_drag(
     Ok(PreparedDrag { directory, paths })
 }
 
-#[cfg(any(test, windows, target_os = "macos", target_os = "linux"))]
+#[cfg(test)]
 fn prepare_drag_with_overlay(
     archive: &str,
     overlay: Option<&Path>,
@@ -1419,6 +1460,22 @@ fn prepare_drag_with_overlay(
     commits: (Option<&str>, Option<&str>, &[String]),
     passwords: &PasswordSet,
     progress: Option<&dyn Progress>,
+    extraction: (Option<&operations::PreparedExtraction>, ExtractionChecksum),
+) -> Result<PreparedDrag, Box<dyn std::error::Error>> {
+    prepare_drag_with_overlay_and_special_entries(
+        archive, overlay, selected, commits, passwords, progress, None, extraction,
+    )
+}
+
+#[cfg(any(test, windows, target_os = "macos", target_os = "linux"))]
+fn prepare_drag_with_overlay_and_special_entries(
+    archive: &str,
+    overlay: Option<&Path>,
+    selected: &BTreeSet<String>,
+    commits: (Option<&str>, Option<&str>, &[String]),
+    passwords: &PasswordSet,
+    progress: Option<&dyn Progress>,
+    known_special_entries: Option<&BTreeSet<String>>,
     extraction: (Option<&operations::PreparedExtraction>, ExtractionChecksum),
 ) -> Result<PreparedDrag, Box<dyn std::error::Error>> {
     let (prepared, checksum) = extraction;
@@ -1451,12 +1508,13 @@ fn prepare_drag_with_overlay(
             .ok_or("Temporary archive path is not valid UTF-8")?,
         None => archive,
     };
-    prepare_drag(
+    prepare_drag_with_known_special_entries(
         source,
         selected,
         commits,
         passwords,
         progress,
+        known_special_entries,
         (
             prepared.filter(|_| view.is_none()),
             checksum.recheck(Path::new(source)),
@@ -4583,6 +4641,45 @@ impl ZargApp {
             .cloned()
     }
 
+    fn drag_special_entries(
+        &self,
+        first: Option<&str>,
+        names: &[String],
+    ) -> Option<BTreeSet<String>> {
+        if first.is_some() || !names.is_empty() || self.selected_commit_pattern.is_some() {
+            return None;
+        }
+        Some(
+            self.entries
+                .iter()
+                .filter_map(|(path, entry)| {
+                    matches!(
+                        entry,
+                        EntryData::Symlink(_) | EntryData::NamedPipe | EntryData::Device(_)
+                    )
+                    .then(|| path.clone())
+                })
+                .collect(),
+        )
+    }
+
+    fn ready_drag_background(
+        &mut self,
+        archive: &str,
+        commit: Option<&str>,
+    ) -> Option<Arc<operations::PreparedExtraction>> {
+        let background = self.matching_background(archive, commit)?;
+        let prepared = background
+            .try_result()
+            .and_then(Result::ok)
+            .filter(|_| background.unchanged());
+        if prepared.is_none() {
+            self.background_extraction = None;
+        }
+        drop(background);
+        prepared
+    }
+
     fn drag_supported(&self) -> bool {
         #[cfg(target_os = "linux")]
         {
@@ -4618,7 +4715,8 @@ impl ZargApp {
         let first =
             (!self.selected_first_commit.is_empty()).then(|| self.selected_first_commit.clone());
         let names: Vec<_> = self.selected_commit_pattern.iter().cloned().collect();
-        let background = self.matching_background(&archive, commit.as_deref());
+        let known_special_entries = self.drag_special_entries(first.as_deref(), &names);
+        let prepared = self.ready_drag_background(&archive, commit.as_deref());
         let checksum = self.validate_blocks_on_extraction;
         let (sender, receiver) = mpsc::channel();
         let (events_tx, events_rx) = mpsc::channel();
@@ -4638,19 +4736,14 @@ impl ZargApp {
             Some(Arc::clone(&cancellation)),
         );
         std::thread::spawn(move || {
-            let prepared = background.and_then(|background| {
-                background
-                    .wait(Some(&progress))
-                    .ok()
-                    .filter(|_| background.unchanged())
-            });
-            let result = prepare_drag_with_overlay(
+            let result = prepare_drag_with_overlay_and_special_entries(
                 &archive,
                 overlay.as_deref(),
                 &selected,
                 (first.as_deref(), commit.as_deref(), &names),
                 &passwords,
                 Some(&progress),
+                known_special_entries.as_ref(),
                 (prepared.as_deref(), checksum),
             )
             .map_err(|error| error.to_string());
@@ -4754,7 +4847,8 @@ impl ZargApp {
             (!self.selected_first_commit.is_empty()).then(|| self.selected_first_commit.clone());
         let names: Vec<_> = self.selected_commit_pattern.iter().cloned().collect();
         let passwords = password_set(&self.archive_passwords, self.archive_password.as_deref());
-        let background = self.matching_background(&archive, commit.as_deref());
+        let known_special_entries = self.drag_special_entries(first.as_deref(), &names);
+        let prepared = self.ready_drag_background(&archive, commit.as_deref());
         let checksum = self.validate_blocks_on_extraction;
         let (sender, receiver) = mpsc::channel();
         let (events_tx, events_rx) = mpsc::channel();
@@ -4774,19 +4868,14 @@ impl ZargApp {
             Some(Arc::clone(&cancellation)),
         );
         let thread = std::thread::spawn(move || {
-            let prepared = background.and_then(|background| {
-                background
-                    .wait(Some(&progress))
-                    .ok()
-                    .filter(|_| background.unchanged())
-            });
-            let result = prepare_drag_with_overlay(
+            let result = prepare_drag_with_overlay_and_special_entries(
                 &archive,
                 overlay.as_deref(),
                 &selected,
                 (first.as_deref(), commit.as_deref(), &names),
                 &passwords,
                 Some(&progress),
+                known_special_entries.as_ref(),
                 (prepared.as_deref(), checksum),
             )
             .map_err(|error| error.to_string());
