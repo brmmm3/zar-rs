@@ -18,6 +18,53 @@ import pytest
 from scripts import benchmark_archivers
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux sysfs")
+@pytest.mark.parametrize(("rotational", "expected"), [
+    ("0", "SSD / non-rotational (may be virtual)"),
+    ("1", "HDD / rotational"),
+])
+def test_linux_storage_detects_device_for_missing_output_directory(
+    tmp_path, monkeypatch, rotational, expected
+) -> None:
+    sys_block = tmp_path / "sys-dev-block"
+    sys_block.mkdir()
+    disk = tmp_path / "devices" / "nvme0n1"
+    partition = disk / "nvme0n1p1"
+    partition.mkdir(parents=True)
+    (partition / "partition").write_text("1")
+    (disk / "queue").mkdir()
+    (disk / "queue" / "rotational").write_text(rotational)
+    (disk / "device").mkdir()
+    (disk / "device" / "model").write_text("Test drive\n")
+    device = tmp_path.stat().st_dev
+    (sys_block / f"{os.major(device)}:{os.minor(device)}").symlink_to(partition)
+    monkeypatch.setattr(
+        benchmark_archivers, "Path",
+        lambda value: sys_block if value == "/sys/dev/block" else Path(value),
+    )
+
+    existing = benchmark_archivers._linux_storage_info("output", tmp_path)
+    missing = benchmark_archivers._linux_storage_info("output", tmp_path / "new" / "output")
+
+    assert existing == missing
+    assert missing == benchmark_archivers.StorageInfo(
+        "output", expected, "Test drive", "nvme0n1"
+    )
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux sysfs")
+def test_linux_storage_does_not_hide_unusable_path(tmp_path) -> None:
+    parent = tmp_path / "file"
+    parent.write_text("not a directory")
+    result = benchmark_archivers._linux_storage_info("output", parent / "output")
+    assert result.media_type == "Unknown (could not inspect benchmark path)"
+
+    link = tmp_path / "broken-link"
+    link.symlink_to(tmp_path / "missing-target")
+    result = benchmark_archivers._linux_storage_info("output", link / "output")
+    assert result.media_type == "Unknown (could not inspect benchmark path)"
+
+
 @pytest.mark.parametrize("fails", [False, True])
 def test_progress_flushes_updates_and_stops_on_exit(monkeypatch, fails) -> None:
     messages = []
