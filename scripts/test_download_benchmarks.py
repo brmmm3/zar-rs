@@ -22,7 +22,20 @@ class DownloadBenchmarksTests(unittest.TestCase):
         )
         with patch.object(download_benchmarks.subprocess, "run", return_value=response) as run:
             self.assertEqual(download_benchmarks.latest_run_id(), "123")
-        self.assertEqual(run.call_args.args[0][:5], ["gh", "run", "list", "--workflow", "Archive benchmarks"])
+        self.assertEqual(
+            run.call_args.args[0],
+            [
+                "gh",
+                "run",
+                "list",
+                "--workflow",
+                "Archive benchmarks",
+                "--limit",
+                "1",
+                "--json",
+                "databaseId,status,workflowName",
+            ],
+        )
 
         response.stdout = json.dumps(
             [{"databaseId": 124, "status": "in_progress", "workflowName": "Archive benchmarks"}]
@@ -30,6 +43,52 @@ class DownloadBenchmarksTests(unittest.TestCase):
         with patch.object(download_benchmarks.subprocess, "run", return_value=response):
             with self.assertRaisesRegex(RuntimeError, "is not completed"):
                 download_benchmarks.latest_run_id()
+
+    def test_negative_run_offset_selects_older_history_entry(self):
+        response = subprocess.CompletedProcess(
+            args=[],
+            returncode=0,
+            stdout=json.dumps(
+                [
+                    {"databaseId": 123, "status": "completed", "workflowName": "Archive benchmarks"},
+                    {"databaseId": 122, "status": "completed", "workflowName": "Archive benchmarks"},
+                    {"databaseId": 121, "status": "completed", "workflowName": "Archive benchmarks"},
+                ]
+            ),
+            stderr="",
+        )
+        with patch.object(download_benchmarks.subprocess, "run", return_value=response) as run:
+            self.assertEqual(download_benchmarks.latest_run_id(-2), "121")
+        self.assertEqual(run.call_args.args[0][6], "3")
+
+    def test_run_offset_rejects_nonnegative_values_and_missing_history(self):
+        with self.assertRaisesRegex(ValueError, "must be negative"):
+            download_benchmarks.latest_run_id(1)
+
+        response = subprocess.CompletedProcess(
+            args=[],
+            returncode=0,
+            stdout=json.dumps(
+                [{"databaseId": 123, "status": "completed", "workflowName": "Archive benchmarks"}]
+            ),
+            stderr="",
+        )
+        with patch.object(download_benchmarks.subprocess, "run", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "cannot go back 1 run"):
+                download_benchmarks.latest_run_id(-1)
+
+        for value in ("0", "1"):
+            with contextlib.redirect_stderr(io.StringIO()):
+                with (
+                    self.subTest(value=value),
+                    self.assertRaises(SystemExit) as error,
+                    patch.object(
+                        download_benchmarks, "download_latest_benchmarks"
+                    ) as download,
+                ):
+                    download_benchmarks.main([value])
+            self.assertEqual(error.exception.code, 2)
+            download.assert_not_called()
 
     def test_download_copies_results_corresponding_to_each_artifact(self):
         with tempfile.TemporaryDirectory() as temporary:
