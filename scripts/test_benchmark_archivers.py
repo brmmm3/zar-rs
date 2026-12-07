@@ -976,6 +976,33 @@ def test_precompiled_dataset_tar_round_trip(tmp_path, monkeypatch) -> None:
     benchmark_archivers.verify_partial_extraction(source, benchmark_archivers.KERNEL_PARTIAL_FILES)
 
 
+def test_compress_encrypted_tar_uses_cms_streaming(tmp_path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    with patch.object(benchmark_archivers, "run_command") as run_command:
+        benchmark_archivers.compress_tar(
+            "tar",
+            "tar",
+            "openssl",
+            tmp_path / "archive.tar.cms",
+            True,
+            tmp_path / "cert.pem",
+            tmp_path / "key.pem",
+            tmp_path,
+            source,
+        )
+
+    cms_command = run_command.call_args_list[1].args[0]
+    assert cms_command[:6] == [
+        "openssl",
+        "cms",
+        "-encrypt",
+        "-binary",
+        "-stream",
+        "-aes-256-gcm",
+    ]
+
+
 @pytest.mark.parametrize("platform", ["posix", "nt"])
 @pytest.mark.parametrize("encrypted", [False, True])
 def test_compress_zip_uses_platform_options(tmp_path, monkeypatch, platform, encrypted) -> None:
