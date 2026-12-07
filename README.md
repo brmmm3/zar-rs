@@ -125,7 +125,9 @@ Highlights:
   or the [Python API](./bindings/pyzarlib/README.md#searching-archive-files).
 - **Desktop workflows.** `zarg` supports drag-and-drop, selected-file
   extraction, archive testing and benchmarking, and file-manager context
-  actions for creating, opening, extracting, and testing archives.
+  actions for creating, opening, extracting, and testing archives. Dragging
+  entries out prepares the selected files for the desktop's file-transfer
+  operation.
 - **Configurable defaults.** `zarc.json` supplies per-command defaults from
   the current directory or user configuration directory. Command-line options
   override these settings, and `--no-config` disables them.
@@ -635,10 +637,20 @@ and attach their assets to the same release. The tag must match the workspace
 and Python package versions. CI also runs for pull requests and supports
 manual dispatch.
 
-The normal workflows build baseline x86-64 binaries, wheels, and packages.
+The normal workflows build baseline x86-64 (x86-64-v1) binaries, wheels, and
+packages; they do not compile for the CPU running CI. Runtime CPU-feature
+detection in optimized dependencies can select accelerated implementations
+when the host supports them and use portable implementations otherwise. For
+example, XXH3 selects AVX-512 or AVX2 hashing at runtime when available, while
+Zstandard can use runtime BMI2 dispatch on supported build configurations.
+These optimizations do not raise the baseline CPU requirement.
+
 The separate v3 workflows target `x86-64-v3`, which requires AVX2 and other
-CPU features. Their binary archives and package filenames end in `-v3` before
-the extension. ARM assets are not affected by the x86-64 CPU target.
+CPU features. These assets may contain v3 instructions outside runtime-
+dispatched dependency code, so dependency fallbacks do not make a v3 binary
+compatible with older CPUs. Their binary archives and package filenames end
+in `-v3` before the extension. ARM assets are not affected by the x86-64 CPU
+target.
 
 The v3 Python wheels are grouped in `pyzarlib-wheels-*-v3.zip` assets;
 extract the ZIP before installing a wheel. Wheel filenames inside the ZIP use
@@ -662,6 +674,11 @@ Alternatively, build for the current machine:
 ```sh
 RUSTFLAGS="-C target-cpu=native" cargo build --release --bins
 ```
+
+`target-cpu=native` may emit instructions unavailable on older processors.
+Use it only when the binary will run on a compatible CPU; the baseline release
+build retains broad x86-64 compatibility while using runtime-dispatched
+optimizations where available.
 
 ## License
 
