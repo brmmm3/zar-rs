@@ -421,7 +421,7 @@ jobs:
     name: Build Java native library (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     env:
-      RUSTFLAGS: ${{ matrix.os != 'macos-latest' && '-C target-cpu=x86-64' || '' }}
+      RUSTFLAGS: -C target-cpu=x86-64
       CFLAGS: ${{ matrix.os == 'ubuntu-latest' && '-march=x86-64' || '' }}
       CXXFLAGS: ${{ matrix.os == 'ubuntu-latest' && '-march=x86-64' || '' }}
     strategy:
@@ -429,7 +429,6 @@ jobs:
       matrix:
         os:
           - ubuntu-latest
-          - macos-latest
           - windows-latest
     steps:
       - name: Checkout
@@ -450,7 +449,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: czarlib-release-java-${{ matrix.os }}
-          path: ${{ runner.os == 'Linux' && 'target/release/libczarlib.so' || runner.os == 'macOS' && 'target/release/libczarlib.dylib' || 'target/x86_64-pc-windows-msvc/release/czarlib.dll*' }}
+          path: ${{ runner.os == 'Linux' && 'target/release/libczarlib.so' || 'target/x86_64-pc-windows-msvc/release/czarlib.dll*' }}
           if-no-files-found: error
 
   java-bindings:
@@ -465,7 +464,6 @@ jobs:
           - jzarlib-jni
         os:
           - ubuntu-latest
-          - macos-latest
           - windows-latest
     steps:
       - name: Checkout
@@ -490,7 +488,6 @@ jobs:
         run: |
           $files = switch ($env:RUNNER_OS) {
             'Linux' { @('libczarlib.so') }
-            'macOS' { @('libczarlib.dylib') }
             'Windows' { @('czarlib.dll', 'czarlib.dll.lib') }
             default { throw "Unsupported runner OS: $env:RUNNER_OS" }
           }
@@ -500,9 +497,6 @@ jobs:
           }
       - name: Build JNI library (Linux)
         if: matrix.module == 'jzarlib-jni' && runner.os == 'Linux'
-        run: sh bindings/jzarlib-jni/build-native.sh --skip-czarlib-build
-      - name: Build JNI library (macOS)
-        if: matrix.module == 'jzarlib-jni' && runner.os == 'macOS'
         run: sh bindings/jzarlib-jni/build-native.sh --skip-czarlib-build
       - name: Build JNI library (Windows)
         if: matrix.module == 'jzarlib-jni' && runner.os == 'Windows'
@@ -535,35 +529,6 @@ jobs:
           else
             cp bindings/jzarlib-jni/target/native/libzarlib_jni.so target/release/libczarlib.so "dist/$MODULE/"
           fi
-      - name: Stage macOS distribution
-        if: runner.os == 'macOS'
-        shell: bash
-        env:
-          MODULE: ${{ matrix.module }}
-        run: |
-          mkdir -p "dist/$MODULE"
-          cp "bindings/$MODULE/target/$MODULE-"*.jar "dist/$MODULE/"
-          if [ "$MODULE" = jzarlib-ffm ]; then
-            cp target/release/libczarlib.dylib "dist/$MODULE/"
-          else
-            cp bindings/jzarlib-jni/target/native/libzarlib_jni.dylib target/release/libczarlib.dylib "dist/$MODULE/"
-          fi
-      - name: Smoke test macOS JNI distribution
-        if: runner.os == 'macOS' && matrix.module == 'jzarlib-jni'
-        shell: bash
-        run: |
-          temp_dir="$(mktemp -d)"
-          trap 'rm -rf "$temp_dir"' EXIT
-          printf 'JNI distribution test\n' > "$temp_dir/input.txt"
-          jars=(dist/jzarlib-jni/jzarlib-jni-*.jar)
-          if [[ ${#jars[@]} -ne 1 || ! -f "${jars[0]}" ]]; then
-            echo "Expected exactly one JNI JAR" >&2
-            exit 1
-          fi
-          java --enable-native-access=ALL-UNNAMED \
-            "-Dzar.jni.library=$PWD/dist/jzarlib-jni/libzarlib_jni.dylib" \
-            -cp "${jars[0]}" org.zar.jarlib.jni.examples.BasicExample \
-            "$temp_dir/test.zar" "$temp_dir/input.txt"
       - name: Stage Windows distribution
         if: runner.os == 'Windows'
         shell: pwsh
@@ -634,12 +599,6 @@ jobs:
             linker: musl-gcc
             linker-env: CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER
             static: true
-          - name: macos-aarch64
-            runner: macos-latest
-            target: aarch64-apple-darwin
-          - name: macos-x86_64
-            runner: macos-15-intel
-            target: x86_64-apple-darwin
           - name: windows-x86_64
             runner: windows-latest
             target: x86_64-pc-windows-msvc
@@ -760,12 +719,6 @@ jobs:
             runner: ubuntu-latest
             target: aarch64
             manylinux: auto
-          - name: macos-x86_64
-            runner: macos-15-intel
-            target: x86_64
-          - name: macos-aarch64
-            runner: macos-latest
-            target: aarch64
           - name: windows-x64
             runner: windows-latest
             target: x64
@@ -862,7 +815,7 @@ jobs:
         run: |
           shopt -s nullglob
           distributions=(java-artifacts/jzarlib-*)
-          test "${#distributions[@]}" -eq 6
+          test "${#distributions[@]}" -eq 4
           for distribution in "${distributions[@]}"; do
             name=${distribution##*/}
             jars=("$distribution"/*.jar)
