@@ -1,0 +1,410 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="3580" viewBox="0 0 1120 3580" role="img" aria-labelledby="title description">
+<title id="title">linux x86_64 archive benchmark charts</title>
+<desc id="description">Archive size, compression time, full and three-file extraction time, CPU utilisation, and RAM usage for archive formats with and without encryption, with hot and cold file caches where available. Source size: 2360.1 MiB. Operating system: Linux-5.15.0-198-generic-x86_64-with-glibc2.35. CPU: Intel(R) Core(TM) i7-10700 CPU @ 2.90GHz (x86_64, 16 logical cores). Storage (Source and archives): SSD / non-rotational (may be virtual); model: Samsung SSD 990 PRO 1TB; device: nvme0n1; Storage (Extraction output): SSD / non-rotational (may be virtual); model: Samsung SSD 990 PRO 1TB; device: nvme0n1</desc>
+<style>
+  text { font-family: system-ui, sans-serif; fill: #172033; }
+  .heading { font-size: 19px; font-weight: 700; }
+  .label { font-size: 13px; }
+  .metadata { font-size: 12px; fill: #475569; }
+  .axis { font-size: 11px; fill: #64748b; }
+  .value { font-size: 12px; font-weight: 600; }
+  .grid { stroke: #dbe3ee; stroke-width: 1; }
+</style>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="24" y="24" class="heading">Benchmark system</text>
+<text x="24" y="46" class="metadata">Operating system: Linux-5.15.0-198-generic-x86_64-with-glibc2.35</text>
+<text x="24" y="64" class="metadata">CPU: Intel(R) Core(TM) i7-10700 CPU @ 2.90GHz (x86_64, 16 logical cores)</text>
+<text x="24" y="82" class="metadata">Storage (Source and archives): SSD / non-rotational (may be virtual); model: Samsung SSD 990 PRO 1TB; device: nvme0n1</text>
+<text x="24" y="100" class="metadata">Storage (Extraction output): SSD / non-rotational (may be virtual); model: Samsung SSD 990 PRO 1TB; device: nvme0n1</text>
+<text x="24" y="120" class="heading">Archive size</text>
+<line x1="250" y1="154" x2="250" y2="454" class="grid"/>
+<text x="250" y="146" text-anchor="middle" class="axis">0.0</text>
+<line x1="425" y1="154" x2="425" y2="454" class="grid"/>
+<text x="425" y="146" text-anchor="middle" class="axis">609.6</text>
+<line x1="600" y1="154" x2="600" y2="454" class="grid"/>
+<text x="600" y="146" text-anchor="middle" class="axis">1219.1</text>
+<line x1="775" y1="154" x2="775" y2="454" class="grid"/>
+<text x="775" y="146" text-anchor="middle" class="axis">1828.7</text>
+<line x1="950" y1="154" x2="950" y2="454" class="grid"/>
+<text x="950" y="146" text-anchor="middle" class="axis">2438.2</text>
+<text x="238" y="171" text-anchor="end" class="label">zarlib - plain</text>
+<rect x="250" y="157" width="129" height="18" rx="4" fill="#2563eb" opacity="1.0"/>
+<text x="387" y="171" class="value">451.26 MiB</text>
+<text x="238" y="201" text-anchor="end" class="label">zarlib - encrypted</text>
+<rect x="250" y="187" width="129" height="18" rx="4" fill="#2563eb" opacity="0.60"/>
+<text x="387" y="201" class="value">451.90 MiB</text>
+<text x="238" y="231" text-anchor="end" class="label">zip - plain</text>
+<rect x="250" y="217" width="160" height="18" rx="4" fill="#16a34a" opacity="1.0"/>
+<text x="418" y="231" class="value">559.27 MiB</text>
+<text x="238" y="261" text-anchor="end" class="label">zip - encrypted</text>
+<rect x="250" y="247" width="161" height="18" rx="4" fill="#16a34a" opacity="0.60"/>
+<text x="419" y="261" class="value">562.01 MiB</text>
+<text x="238" y="291" text-anchor="end" class="label">7z - plain</text>
+<rect x="250" y="277" width="83" height="18" rx="4" fill="#9333ea" opacity="1.0"/>
+<text x="341" y="291" class="value">291.03 MiB</text>
+<text x="238" y="321" text-anchor="end" class="label">7z - encrypted</text>
+<rect x="250" y="307" width="83" height="18" rx="4" fill="#9333ea" opacity="0.60"/>
+<text x="341" y="321" class="value">291.03 MiB</text>
+<text x="238" y="351" text-anchor="end" class="label">tar - plain</text>
+<rect x="250" y="337" width="700" height="18" rx="4" fill="#0891b2" opacity="1.0"/>
+<text x="958" y="351" class="value">2438.20 MiB</text>
+<text x="238" y="381" text-anchor="end" class="label">tar - encrypted</text>
+<text x="258" y="381" class="value">FAILED</text>
+<text x="238" y="411" text-anchor="end" class="label">tar.gz - plain</text>
+<rect x="250" y="397" width="145" height="18" rx="4" fill="#ea580c" opacity="1.0"/>
+<text x="403" y="411" class="value">508.44 MiB</text>
+<text x="238" y="441" text-anchor="end" class="label">tar.gz - encrypted</text>
+<rect x="250" y="427" width="145" height="18" rx="4" fill="#ea580c" opacity="0.60"/>
+<text x="403" y="441" class="value">508.44 MiB</text>
+<text x="24" y="500" class="heading">Compression time</text>
+<line x1="250" y1="534" x2="250" y2="1134" class="grid"/>
+<text x="250" y="526" text-anchor="middle" class="axis">0.0</text>
+<line x1="425" y1="534" x2="425" y2="1134" class="grid"/>
+<text x="425" y="526" text-anchor="middle" class="axis">23.1</text>
+<line x1="600" y1="534" x2="600" y2="1134" class="grid"/>
+<text x="600" y="526" text-anchor="middle" class="axis">46.2</text>
+<line x1="775" y1="534" x2="775" y2="1134" class="grid"/>
+<text x="775" y="526" text-anchor="middle" class="axis">69.3</text>
+<line x1="950" y1="534" x2="950" y2="1134" class="grid"/>
+<text x="950" y="526" text-anchor="middle" class="axis">92.4</text>
+<text x="238" y="551" text-anchor="end" class="label">zarlib - plain - hot</text>
+<rect x="270" y="537" width="1" height="18" rx="4" fill="#2563eb" opacity="1.0"/>
+<text x="279" y="551" class="value">2.73-2.83 s</text>
+<text x="238" y="581" text-anchor="end" class="label">zarlib - encrypted - hot</text>
+<rect x="271" y="567" width="1" height="18" rx="4" fill="#2563eb" opacity="0.60"/>
+<text x="280" y="581" class="value">2.85-2.86 s</text>
+<text x="238" y="611" text-anchor="end" class="label">zip - plain - hot</text>
+<rect x="599" y="597" width="1" height="18" rx="4" fill="#16a34a" opacity="1.0"/>
+<text x="608" y="611" class="value">46.10-46.29 s</text>
+<text x="238" y="641" text-anchor="end" class="label">zip - encrypted - hot</text>
+<rect x="614" y="627" width="3" height="18" rx="4" fill="#16a34a" opacity="0.60"/>
+<text x="625" y="641" class="value">48.13-48.55 s</text>
+<text x="238" y="671" text-anchor="end" class="label">7z - plain - hot</text>
+<rect x="928" y="657" width="1" height="18" rx="4" fill="#9333ea" opacity="1.0"/>
+<text x="937" y="671" class="value">89.57-89.80 s</text>
+<text x="238" y="701" text-anchor="end" class="label">7z - encrypted - hot</text>
+<rect x="922" y="687" width="4" height="18" rx="4" fill="#9333ea" opacity="0.60"/>
+<text x="934" y="701" class="value">88.73-89.26 s</text>
+<text x="238" y="731" text-anchor="end" class="label">tar - plain - hot</text>
+<rect x="263" y="717" width="1" height="18" rx="4" fill="#0891b2" opacity="1.0"/>
+<text x="272" y="731" class="value">1.82-1.84 s</text>
+<text x="238" y="761" text-anchor="end" class="label">tar - encrypted - hot</text>
+<text x="258" y="761" class="value">FAILED</text>
+<text x="238" y="791" text-anchor="end" class="label">tar.gz - plain - hot</text>
+<rect x="618" y="777" width="1" height="18" rx="4" fill="#ea580c" opacity="1.0"/>
+<text x="627" y="791" class="value">48.58-48.72 s</text>
+<text x="238" y="821" text-anchor="end" class="label">tar.gz - encrypted - hot</text>
+<rect x="629" y="807" width="2" height="18" rx="4" fill="#ea580c" opacity="0.60"/>
+<text x="639" y="821" class="value">50.13-50.42 s</text>
+<text x="238" y="851" text-anchor="end" class="label">zarlib - plain - cold</text>
+<rect x="273" y="837" width="1" height="18" rx="4" fill="#2563eb" opacity="1.0"/>
+<text x="282" y="851" class="value">3.08-3.08 s</text>
+<text x="238" y="881" text-anchor="end" class="label">zarlib - encrypted - cold</text>
+<rect x="275" y="867" width="1" height="18" rx="4" fill="#2563eb" opacity="0.60"/>
+<text x="284" y="881" class="value">3.33-3.33 s</text>
+<text x="238" y="911" text-anchor="end" class="label">zip - plain - cold</text>
+<rect x="650" y="897" width="1" height="18" rx="4" fill="#16a34a" opacity="1.0"/>
+<text x="659" y="911" class="value">52.90-52.90 s</text>
+<text x="238" y="941" text-anchor="end" class="label">zip - encrypted - cold</text>
+<rect x="662" y="927" width="1" height="18" rx="4" fill="#16a34a" opacity="0.60"/>
+<text x="671" y="941" class="value">54.40-54.40 s</text>
+<text x="238" y="971" text-anchor="end" class="label">7z - plain - cold</text>
+<rect x="941" y="957" width="1" height="18" rx="4" fill="#9333ea" opacity="1.0"/>
+<text x="950" y="971" class="value">91.27-91.27 s</text>
+<text x="238" y="1001" text-anchor="end" class="label">7z - encrypted - cold</text>
+<rect x="950" y="987" width="1" height="18" rx="4" fill="#9333ea" opacity="0.60"/>
+<text x="959" y="1001" class="value">92.37-92.37 s</text>
+<text x="238" y="1031" text-anchor="end" class="label">tar - plain - cold</text>
+<rect x="321" y="1017" width="1" height="18" rx="4" fill="#0891b2" opacity="1.0"/>
+<text x="330" y="1031" class="value">9.49-9.49 s</text>
+<text x="238" y="1061" text-anchor="end" class="label">tar - encrypted - cold</text>
+<text x="258" y="1061" class="value">FAILED</text>
+<text x="238" y="1091" text-anchor="end" class="label">tar.gz - plain - cold</text>
+<rect x="624" y="1077" width="1" height="18" rx="4" fill="#ea580c" opacity="1.0"/>
+<text x="633" y="1091" class="value">49.42-49.42 s</text>
+<text x="238" y="1121" text-anchor="end" class="label">tar.gz - encrypted - cold</text>
+<rect x="636" y="1107" width="1" height="18" rx="4" fill="#ea580c" opacity="0.60"/>
+<text x="645" y="1121" class="value">50.95-50.95 s</text>
+<text x="24" y="1180" class="heading">Extraction time</text>
+<line x1="250" y1="1214" x2="250" y2="1814" class="grid"/>
+<text x="250" y="1206" text-anchor="middle" class="axis">0.0</text>
+<line x1="425" y1="1214" x2="425" y2="1814" class="grid"/>
+<text x="425" y="1206" text-anchor="middle" class="axis">4.9</text>
+<line x1="600" y1="1214" x2="600" y2="1814" class="grid"/>
+<text x="600" y="1206" text-anchor="middle" class="axis">9.7</text>
+<line x1="775" y1="1214" x2="775" y2="1814" class="grid"/>
+<text x="775" y="1206" text-anchor="middle" class="axis">14.6</text>
+<line x1="950" y1="1214" x2="950" y2="1814" class="grid"/>
+<text x="950" y="1206" text-anchor="middle" class="axis">19.5</text>
+<text x="238" y="1231" text-anchor="end" class="label">zarlib - plain - hot</text>
+<rect x="317" y="1217" width="1" height="18" rx="4" fill="#2563eb" opacity="1.0"/>
+<text x="326" y="1231" class="value">1.88-1.89 s</text>
+<text x="238" y="1261" text-anchor="end" class="label">zarlib - encrypted - hot</text>
+<rect x="333" y="1247" width="9" height="18" rx="4" fill="#2563eb" opacity="0.60"/>
+<text x="350" y="1261" class="value">2.32-2.58 s</text>
+<text x="238" y="1291" text-anchor="end" class="label">zip - plain - hot</text>
+<rect x="722" y="1277" width="14" height="18" rx="4" fill="#16a34a" opacity="1.0"/>
+<text x="744" y="1291" class="value">13.16-13.57 s</text>
+<text x="238" y="1321" text-anchor="end" class="label">zip - encrypted - hot</text>
+<rect x="874" y="1307" width="1" height="18" rx="4" fill="#16a34a" opacity="0.60"/>
+<text x="883" y="1321" class="value">17.38-17.42 s</text>
+<text x="238" y="1351" text-anchor="end" class="label">7z - plain - hot</text>
+<rect x="934" y="1337" width="1" height="18" rx="4" fill="#9333ea" opacity="1.0"/>
+<text x="943" y="1351" class="value">19.06-19.11 s</text>
+<text x="238" y="1381" text-anchor="end" class="label">7z - encrypted - hot</text>
+<rect x="938" y="1367" width="7" height="18" rx="4" fill="#9333ea" opacity="0.60"/>
+<text x="953" y="1381" class="value">19.16-19.37 s</text>
+<text x="238" y="1411" text-anchor="end" class="label">tar - plain - hot</text>
+<rect x="348" y="1397" width="1" height="18" rx="4" fill="#0891b2" opacity="1.0"/>
+<text x="357" y="1411" class="value">2.74-2.74 s</text>
+<text x="238" y="1441" text-anchor="end" class="label">tar - encrypted - hot</text>
+<text x="258" y="1441" class="value">FAILED</text>
+<text x="238" y="1471" text-anchor="end" class="label">tar.gz - plain - hot</text>
+<rect x="577" y="1457" width="3" height="18" rx="4" fill="#ea580c" opacity="1.0"/>
+<text x="588" y="1471" class="value">9.13-9.22 s</text>
+<text x="238" y="1501" text-anchor="end" class="label">tar.gz - encrypted - hot</text>
+<rect x="626" y="1487" width="3" height="18" rx="4" fill="#ea580c" opacity="0.60"/>
+<text x="637" y="1501" class="value">10.49-10.57 s</text>
+<text x="238" y="1531" text-anchor="end" class="label">zarlib - plain - cold</text>
+<rect x="326" y="1517" width="1" height="18" rx="4" fill="#2563eb" opacity="1.0"/>
+<text x="335" y="1531" class="value">2.12-2.12 s</text>
+<text x="238" y="1561" text-anchor="end" class="label">zarlib - encrypted - cold</text>
+<rect x="344" y="1547" width="1" height="18" rx="4" fill="#2563eb" opacity="0.60"/>
+<text x="353" y="1561" class="value">2.63-2.63 s</text>
+<text x="238" y="1591" text-anchor="end" class="label">zip - plain - cold</text>
+<rect x="724" y="1577" width="1" height="18" rx="4" fill="#16a34a" opacity="1.0"/>
+<text x="733" y="1591" class="value">13.21-13.21 s</text>
+<text x="238" y="1621" text-anchor="end" class="label">zip - encrypted - cold</text>
+<rect x="882" y="1607" width="1" height="18" rx="4" fill="#16a34a" opacity="0.60"/>
+<text x="891" y="1621" class="value">17.59-17.59 s</text>
+<text x="238" y="1651" text-anchor="end" class="label">7z - plain - cold</text>
+<rect x="950" y="1637" width="1" height="18" rx="4" fill="#9333ea" opacity="1.0"/>
+<text x="959" y="1651" class="value">19.48-19.48 s</text>
+<text x="238" y="1681" text-anchor="end" class="label">7z - encrypted - cold</text>
+<rect x="946" y="1667" width="1" height="18" rx="4" fill="#9333ea" opacity="0.60"/>
+<text x="955" y="1681" class="value">19.38-19.38 s</text>
+<text x="238" y="1711" text-anchor="end" class="label">tar - plain - cold</text>
+<rect x="360" y="1697" width="1" height="18" rx="4" fill="#0891b2" opacity="1.0"/>
+<text x="369" y="1711" class="value">3.09-3.09 s</text>
+<text x="238" y="1741" text-anchor="end" class="label">tar - encrypted - cold</text>
+<text x="258" y="1741" class="value">FAILED</text>
+<text x="238" y="1771" text-anchor="end" class="label">tar.gz - plain - cold</text>
+<rect x="590" y="1757" width="1" height="18" rx="4" fill="#ea580c" opacity="1.0"/>
+<text x="599" y="1771" class="value">9.47-9.47 s</text>
+<text x="238" y="1801" text-anchor="end" class="label">tar.gz - encrypted - cold</text>
+<rect x="636" y="1787" width="1" height="18" rx="4" fill="#ea580c" opacity="0.60"/>
+<text x="645" y="1801" class="value">10.77-10.77 s</text>
+<text x="24" y="1860" class="heading">Extraction time (3 files)</text>
+<line x1="250" y1="1894" x2="250" y2="2494" class="grid"/>
+<text x="250" y="1886" text-anchor="middle" class="axis">0.0</text>
+<line x1="425" y1="1894" x2="425" y2="2494" class="grid"/>
+<text x="425" y="1886" text-anchor="middle" class="axis">2.7</text>
+<line x1="600" y1="1894" x2="600" y2="2494" class="grid"/>
+<text x="600" y="1886" text-anchor="middle" class="axis">5.3</text>
+<line x1="775" y1="1894" x2="775" y2="2494" class="grid"/>
+<text x="775" y="1886" text-anchor="middle" class="axis">8.0</text>
+<line x1="950" y1="1894" x2="950" y2="2494" class="grid"/>
+<text x="950" y="1886" text-anchor="middle" class="axis">10.7</text>
+<text x="238" y="1911" text-anchor="end" class="label">zarlib - plain - hot</text>
+<rect x="263" y="1897" width="1" height="18" rx="4" fill="#2563eb" opacity="1.0"/>
+<text x="272" y="1911" class="value">0.20-0.22 s</text>
+<text x="238" y="1941" text-anchor="end" class="label">zarlib - encrypted - hot</text>
+<rect x="268" y="1927" width="1" height="18" rx="4" fill="#2563eb" opacity="0.60"/>
+<text x="277" y="1941" class="value">0.29-0.29 s</text>
+<text x="238" y="1971" text-anchor="end" class="label">zip - plain - hot</text>
+<rect x="251" y="1957" width="1" height="18" rx="4" fill="#16a34a" opacity="1.0"/>
+<text x="260" y="1971" class="value">0.02-0.02 s</text>
+<text x="238" y="2001" text-anchor="end" class="label">zip - encrypted - hot</text>
+<rect x="251" y="1987" width="1" height="18" rx="4" fill="#16a34a" opacity="0.60"/>
+<text x="260" y="2001" class="value">0.03-0.03 s</text>
+<text x="238" y="2031" text-anchor="end" class="label">7z - plain - hot</text>
+<rect x="872" y="2017" width="1" height="18" rx="4" fill="#9333ea" opacity="1.0"/>
+<text x="881" y="2031" class="value">9.48-9.50 s</text>
+<text x="238" y="2061" text-anchor="end" class="label">7z - encrypted - hot</text>
+<rect x="881" y="2047" width="9" height="18" rx="4" fill="#9333ea" opacity="0.60"/>
+<text x="898" y="2061" class="value">9.61-9.76 s</text>
+<text x="238" y="2091" text-anchor="end" class="label">tar - plain - hot</text>
+<rect x="258" y="2077" width="1" height="18" rx="4" fill="#0891b2" opacity="1.0"/>
+<text x="267" y="2091" class="value">0.13-0.13 s</text>
+<text x="238" y="2121" text-anchor="end" class="label">tar - encrypted - hot</text>
+<text x="258" y="2121" class="value">FAILED</text>
+<text x="238" y="2151" text-anchor="end" class="label">tar.gz - plain - hot</text>
+<rect x="841" y="2137" width="3" height="18" rx="4" fill="#ea580c" opacity="1.0"/>
+<text x="852" y="2151" class="value">9.00-9.05 s</text>
+<text x="238" y="2181" text-anchor="end" class="label">tar.gz - encrypted - hot</text>
+<rect x="930" y="2167" width="1" height="18" rx="4" fill="#ea580c" opacity="0.60"/>
+<text x="939" y="2181" class="value">10.36-10.39 s</text>
+<text x="238" y="2211" text-anchor="end" class="label">zarlib - plain - cold</text>
+<rect x="266" y="2197" width="1" height="18" rx="4" fill="#2563eb" opacity="1.0"/>
+<text x="275" y="2211" class="value">0.26-0.26 s</text>
+<text x="238" y="2241" text-anchor="end" class="label">zarlib - encrypted - cold</text>
+<rect x="272" y="2227" width="1" height="18" rx="4" fill="#2563eb" opacity="0.60"/>
+<text x="281" y="2241" class="value">0.35-0.35 s</text>
+<text x="238" y="2271" text-anchor="end" class="label">zip - plain - cold</text>
+<rect x="251" y="2257" width="1" height="18" rx="4" fill="#16a34a" opacity="1.0"/>
+<text x="260" y="2271" class="value">0.03-0.03 s</text>
+<text x="238" y="2301" text-anchor="end" class="label">zip - encrypted - cold</text>
+<rect x="252" y="2287" width="1" height="18" rx="4" fill="#16a34a" opacity="0.60"/>
+<text x="261" y="2301" class="value">0.04-0.04 s</text>
+<text x="238" y="2331" text-anchor="end" class="label">7z - plain - cold</text>
+<rect x="877" y="2317" width="1" height="18" rx="4" fill="#9333ea" opacity="1.0"/>
+<text x="886" y="2331" class="value">9.54-9.54 s</text>
+<text x="238" y="2361" text-anchor="end" class="label">7z - encrypted - cold</text>
+<rect x="884" y="2347" width="1" height="18" rx="4" fill="#9333ea" opacity="0.60"/>
+<text x="893" y="2361" class="value">9.65-9.65 s</text>
+<text x="238" y="2391" text-anchor="end" class="label">tar - plain - cold</text>
+<rect x="335" y="2377" width="1" height="18" rx="4" fill="#0891b2" opacity="1.0"/>
+<text x="344" y="2391" class="value">1.29-1.29 s</text>
+<text x="238" y="2421" text-anchor="end" class="label">tar - encrypted - cold</text>
+<text x="258" y="2421" class="value">FAILED</text>
+<text x="238" y="2451" text-anchor="end" class="label">tar.gz - plain - cold</text>
+<rect x="858" y="2437" width="1" height="18" rx="4" fill="#ea580c" opacity="1.0"/>
+<text x="867" y="2451" class="value">9.27-9.27 s</text>
+<text x="238" y="2481" text-anchor="end" class="label">tar.gz - encrypted - cold</text>
+<rect x="950" y="2467" width="1" height="18" rx="4" fill="#ea580c" opacity="0.60"/>
+<text x="959" y="2481" class="value">10.65-10.65 s</text>
+<text x="24" y="2550" class="heading">CPU during compression</text>
+<line x1="250" y1="2744" x2="950" y2="2744" class="grid"/>
+<text x="242" y="2748" text-anchor="end" class="axis">0</text>
+<line x1="250" y1="2704" x2="950" y2="2704" class="grid"/>
+<text x="242" y="2708" text-anchor="end" class="axis">25</text>
+<line x1="250" y1="2664" x2="950" y2="2664" class="grid"/>
+<text x="242" y="2668" text-anchor="end" class="axis">50</text>
+<line x1="250" y1="2624" x2="950" y2="2624" class="grid"/>
+<text x="242" y="2628" text-anchor="end" class="axis">75</text>
+<line x1="250" y1="2584" x2="950" y2="2584" class="grid"/>
+<text x="242" y="2588" text-anchor="end" class="axis">100</text>
+<text x="242" y="2570" text-anchor="end" class="axis">CPU (%)</text>
+<text x="250" y="2760" text-anchor="middle" class="axis">0.0s</text>
+<text x="425" y="2760" text-anchor="middle" class="axis">22.8s</text>
+<text x="600" y="2760" text-anchor="middle" class="axis">45.5s</text>
+<text x="775" y="2760" text-anchor="middle" class="axis">68.2s</text>
+<text x="950" y="2760" text-anchor="middle" class="axis">91.0s</text>
+<polyline points="250,2744 257,2586 265,2597" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2731 257,2592 265,2600" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2714 257,2730 265,2732 273,2732 280,2724 288,2725 296,2732 303,2731 311,2732 319,2732 326,2730 334,2732 342,2732 350,2731 357,2733 365,2727 373,2730 380,2724 388,2731 396,2733 403,2732 411,2730 419,2733 426,2732 434,2730 442,2732 450,2734 457,2732 465,2732 473,2733 480,2730 488,2732 496,2732 503,2732 511,2727 519,2726 526,2733 534,2731 542,2733 550,2733 557,2726 565,2719 573,2731 580,2717 588,2720 596,2725" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2736 257,2715 265,2732 273,2715 280,2726 288,2730 296,2728 303,2725 311,2718 319,2733 326,2731 334,2732 342,2732 350,2732 357,2728 365,2731 373,2733 380,2731 388,2730 396,2732 403,2732 411,2728 419,2727 426,2728 434,2728 442,2732 450,2733 457,2733 465,2732 473,2732 480,2733 488,2732 496,2730 503,2731 511,2726 519,2728 526,2729 534,2732 542,2730 550,2733 557,2733 565,2729 573,2732 580,2732 588,2731 596,2730 603,2732 611,2732 619,2729" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2716 257,2630 265,2605 273,2613 280,2609 288,2604 296,2603 303,2604 311,2608 319,2607 326,2611 334,2614 342,2619 350,2608 357,2609 365,2627 373,2634 380,2643 388,2649 396,2669 403,2635 411,2627 419,2630 426,2630 434,2627 442,2629 450,2635 457,2650 465,2681 473,2692 480,2688 488,2680 496,2622 503,2626 511,2626 519,2626 526,2618 534,2624 542,2614 550,2616 557,2619 565,2619 573,2620 580,2622 588,2623 596,2618 603,2616 611,2615 619,2615 626,2620 634,2614 642,2615 650,2626 657,2614 665,2635 673,2649 680,2643 688,2648 696,2648 703,2655 711,2664 719,2664 726,2673 734,2687 742,2688 750,2692 757,2708 765,2720 773,2664 780,2651 788,2652 796,2658 803,2650 811,2653 819,2652 826,2658 834,2651 842,2645 850,2645 857,2662 865,2667 873,2712 880,2721 888,2728 896,2730 903,2731 911,2729 919,2732 926,2732 934,2731" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2724 257,2632 265,2608 273,2612 280,2610 288,2603 296,2610 303,2610 311,2610 319,2611 326,2611 334,2612 342,2620 350,2609 357,2611 365,2626 373,2631 380,2647 388,2659 396,2658 403,2624 411,2627 419,2633 426,2628 434,2629 442,2631 450,2625 457,2664 465,2683 473,2688 480,2691 488,2668 496,2620 503,2627 511,2623 519,2625 526,2638 534,2619 542,2617 550,2618 557,2619 565,2616 573,2620 580,2619 588,2619 596,2621 603,2613 611,2614 619,2619 626,2613 634,2616 642,2623 650,2615 657,2618 665,2645 673,2637 680,2638 688,2643 696,2649 703,2662 711,2663 719,2671 726,2683 734,2680 742,2685 750,2711 757,2727 765,2711 773,2655 780,2650 788,2655 796,2653 803,2650 811,2644 819,2653 826,2659 834,2646 842,2648 850,2657 857,2665 865,2692 873,2723 880,2728 888,2730 896,2732 903,2731 911,2726 919,2726 926,2730 934,2723" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2711 257,2728" fill="none" stroke="#0891b2" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2697 257,2731 265,2724 273,2725 280,2731 288,2733 296,2731 303,2732 311,2731 319,2732 326,2732 334,2732 342,2734 350,2721 357,2725 365,2729 373,2728 380,2732 388,2731 396,2732 403,2732 411,2732 419,2730 426,2730 434,2732 442,2732 450,2732 457,2732 465,2732 473,2731 480,2730 488,2732 496,2726 503,2724 511,2731 519,2728 526,2727 534,2732 542,2732 550,2733 557,2732 565,2732 573,2729 580,2728 588,2724 596,2731 603,2732 611,2733 619,2725" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2704 257,2727 265,2725 273,2731 280,2732 288,2731 296,2733 303,2732 311,2731 319,2732 326,2732 334,2732 342,2732 350,2730 357,2729 365,2731 373,2730 380,2729 388,2732 396,2732 403,2733 411,2732 419,2732 426,2726 434,2729 442,2726 450,2730 457,2732 465,2732 473,2731 480,2725 488,2731 496,2724 503,2728 511,2732 519,2731 526,2732 534,2729 542,2732 550,2732 557,2732 565,2733 573,2732 580,2732 588,2732 596,2732 603,2728 611,2734 619,2731 626,2730 634,2734" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2730 257,2597 265,2584" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2728 257,2606 265,2586" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2734 257,2733 265,2732 273,2732 280,2732 288,2732 296,2732 303,2734 311,2733 319,2731 326,2733 334,2720 342,2733 350,2732 357,2733 365,2733 373,2723 380,2727 388,2726 396,2734 403,2734 411,2735 419,2733 426,2734 434,2734 442,2735 450,2734 457,2734 465,2733 473,2734 480,2734 488,2729 496,2733 503,2732 511,2734 519,2732 526,2732 534,2732 542,2735 550,2734 557,2731 565,2731 573,2735 580,2733 588,2733 596,2735 603,2714 611,2721 619,2719 626,2732 634,2733 642,2728 650,2734" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2732 257,2733 265,2731 273,2732 280,2714 288,2717 296,2732 303,2733 311,2735 319,2731 326,2730 334,2734 342,2734 350,2733 357,2732 365,2731 373,2732 380,2735 388,2733 396,2725 403,2734 411,2734 419,2734 426,2734 434,2735 442,2734 450,2734 457,2732 465,2734 473,2733 480,2730 488,2735 496,2733 503,2733 511,2717 519,2716 526,2734 534,2722 542,2731 550,2734 557,2729 565,2734 573,2733 580,2734 588,2734 596,2733 603,2735 611,2735 619,2734 626,2735 634,2732 642,2732 650,2731 657,2734 665,2735" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2734 257,2707 265,2645 273,2616 280,2610 288,2605 296,2612 303,2606 311,2612 319,2611 326,2608 334,2611 342,2616 350,2614 357,2613 365,2606 373,2590 380,2622 388,2631 396,2657 403,2675 411,2631 419,2631 426,2630 434,2622 442,2632 450,2635 457,2636 465,2656 473,2686 480,2689 488,2689 496,2691 503,2683 511,2635 519,2627 526,2626 534,2627 542,2616 550,2619 557,2625 565,2619 573,2619 580,2616 588,2623 596,2611 603,2612 611,2604 619,2613 626,2618 634,2621 642,2626 650,2626 657,2635 665,2654 673,2647 680,2650 688,2645 696,2644 703,2651 711,2664 719,2663 726,2676 734,2682 742,2684 750,2681 757,2689 765,2699 773,2724 780,2726 788,2659 796,2651 803,2655 811,2660 819,2647 826,2651 834,2639 842,2641 850,2653 857,2649 865,2659 873,2674 880,2666 888,2702 896,2722 903,2730 911,2732 919,2729 926,2731 934,2731 942,2733" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2733 257,2705 265,2642 273,2622 280,2609 288,2612 296,2610 303,2606 311,2609 319,2606 326,2601 334,2594 342,2611 350,2612 357,2619 365,2613 373,2616 380,2641 388,2648 396,2667 403,2669 411,2628 419,2622 426,2630 434,2625 442,2619 450,2633 457,2636 465,2658 473,2683 480,2689 488,2690 496,2691 503,2697 511,2648 519,2622 526,2628 534,2626 542,2620 550,2605 557,2619 565,2607 573,2621 580,2614 588,2620 596,2621 603,2624 611,2621 619,2625 626,2621 634,2625 642,2623 650,2632 657,2626 665,2648 673,2646 680,2649 688,2649 696,2645 703,2647 711,2667 719,2664 726,2661 734,2673 742,2675 750,2683 757,2686 765,2697 773,2717 780,2712 788,2706 796,2641 803,2650 811,2655 819,2662 826,2652 834,2653 842,2652 850,2659 857,2653 865,2654 873,2664 880,2667 888,2670 896,2711 903,2715 911,2729 919,2731 926,2730 934,2732 942,2732 950,2732" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2732 257,2740 265,2725 273,2722 280,2736 288,2732 296,2736 303,2739 311,2740 319,2738" fill="none" stroke="#0891b2" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2734 257,2732 265,2732 273,2725 280,2729 288,2732 296,2732 303,2732 311,2730 319,2733 326,2731 334,2731 342,2731 350,2733 357,2732 365,2731 373,2731 380,2726 388,2730 396,2732 403,2731 411,2733 419,2732 426,2730 434,2717 442,2714 450,2706 457,2727 465,2728 473,2732 480,2731 488,2732 496,2732 503,2732 511,2732 519,2733 526,2730 534,2731 542,2732 550,2732 557,2732 565,2733 573,2733 580,2731 588,2732 596,2726 603,2733 611,2733 619,2730 626,2727" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2732 257,2732 265,2733 273,2732 280,2732 288,2732 296,2732 303,2732 311,2731 319,2732 326,2719 334,2719 342,2708 350,2731 357,2730 365,2729 373,2731 380,2732 388,2731 396,2732 403,2732 411,2733 419,2732 426,2727 434,2732 442,2733 450,2732 457,2732 465,2731 473,2730 480,2732 488,2732 496,2732 503,2726 511,2731 519,2732 526,2731 534,2732 542,2732 550,2732 557,2716 565,2720 573,2729 580,2732 588,2728 596,2730 603,2732 611,2732 619,2732 626,2731 634,2730" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray="6,3"/>
+<text x="250" y="2780" class="axis" font-weight="600">Line colour = archive format; solid = plain, dashed = encrypted</text>
+<text x="24" y="2800" class="heading">RAM during compression</text>
+<line x1="250" y1="2994" x2="950" y2="2994" class="grid"/>
+<text x="242" y="2998" text-anchor="end" class="axis">0.00</text>
+<line x1="250" y1="2954" x2="950" y2="2954" class="grid"/>
+<text x="242" y="2958" text-anchor="end" class="axis">0.50</text>
+<line x1="250" y1="2914" x2="950" y2="2914" class="grid"/>
+<text x="242" y="2918" text-anchor="end" class="axis">0.99</text>
+<line x1="250" y1="2874" x2="950" y2="2874" class="grid"/>
+<text x="242" y="2878" text-anchor="end" class="axis">1.49</text>
+<line x1="250" y1="2834" x2="950" y2="2834" class="grid"/>
+<text x="242" y="2838" text-anchor="end" class="axis">1.99</text>
+<text x="242" y="2820" text-anchor="end" class="axis">RAM (GiB)</text>
+<text x="250" y="3010" text-anchor="middle" class="axis">0.0s</text>
+<text x="425" y="3010" text-anchor="middle" class="axis">22.8s</text>
+<text x="600" y="3010" text-anchor="middle" class="axis">45.5s</text>
+<text x="775" y="3010" text-anchor="middle" class="axis">68.2s</text>
+<text x="950" y="3010" text-anchor="middle" class="axis">91.0s</text>
+<polyline points="250,2944 257,2876 265,2897" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2969 257,2883 265,2897" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2991 257,2991 265,2991 273,2991 280,2991 288,2991 296,2991 303,2991 311,2991 319,2991 326,2990 334,2990 342,2990 350,2990 357,2990 365,2990 373,2990 380,2990 388,2990 396,2990 403,2990 411,2990 419,2990 426,2990 434,2990 442,2990 450,2990 457,2990 465,2990 473,2990 480,2990 488,2990 496,2990 503,2990 511,2990 519,2990 526,2990 534,2989 542,2989 550,2989 557,2989 565,2989 573,2989 580,2989 588,2989 596,2989" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2991 257,2991 265,2991 273,2991 280,2991 288,2991 296,2991 303,2991 311,2991 319,2991 326,2991 334,2990 342,2990 350,2990 357,2990 365,2990 373,2990 380,2990 388,2990 396,2990 403,2990 411,2990 419,2990 426,2990 434,2990 442,2990 450,2990 457,2990 465,2990 473,2990 480,2990 488,2990 496,2990 503,2990 511,2990 519,2990 526,2990 534,2990 542,2990 550,2989 557,2989 565,2989 573,2989 580,2989 588,2989 596,2989 603,2989 611,2989 619,2989" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2984 257,2916 265,2891 273,2873 280,2854 288,2845 296,2843 303,2842 311,2842 319,2842 326,2841 334,2841 342,2841 350,2840 357,2840 365,2840 373,2839 380,2839 388,2839 396,2839 403,2839 411,2839 419,2839 426,2839 434,2839 442,2838 450,2838 457,2838 465,2838 473,2838 480,2838 488,2838 496,2838 503,2838 511,2838 519,2838 526,2838 534,2838 542,2838 550,2838 557,2838 565,2838 573,2838 580,2838 588,2838 596,2838 603,2838 611,2838 619,2838 626,2838 634,2838 642,2838 650,2838 657,2838 665,2838 673,2838 680,2838 688,2838 696,2838 703,2838 711,2838 719,2838 726,2838 734,2838 742,2838 750,2838 757,2838 765,2838 773,2835 780,2835 788,2835 796,2835 803,2835 811,2835 819,2835 826,2835 834,2835 842,2835 850,2835 857,2835 865,2835 873,2835 880,2843 888,2947 896,2985 903,2985 911,2985 919,2985 926,2985 934,2985" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2987 257,2917 265,2892 273,2874 280,2855 288,2846 296,2843 303,2842 311,2842 319,2842 326,2841 334,2841 342,2841 350,2840 357,2840 365,2839 373,2839 380,2839 388,2839 396,2839 403,2839 411,2839 419,2839 426,2839 434,2838 442,2838 450,2838 457,2838 465,2838 473,2838 480,2838 488,2838 496,2838 503,2838 511,2838 519,2838 526,2838 534,2838 542,2838 550,2838 557,2838 565,2838 573,2838 580,2838 588,2838 596,2838 603,2838 611,2838 619,2838 626,2838 634,2838 642,2838 650,2838 657,2838 665,2838 673,2838 680,2838 688,2838 696,2838 703,2838 711,2838 719,2838 726,2838 734,2838 742,2838 750,2838 757,2838 765,2836 773,2835 780,2835 788,2835 796,2835 803,2835 811,2835 819,2835 826,2835 834,2835 842,2835 850,2835 857,2835 865,2835 873,2834 880,2947 888,2985 896,2985 903,2985 911,2985 919,2985 926,2985 934,2985" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2994 257,2994" fill="none" stroke="#0891b2" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2994 257,2994 265,2994 273,2994 280,2994 288,2994 296,2994 303,2994 311,2994 319,2994 326,2994 334,2994 342,2994 350,2994 357,2994 365,2994 373,2994 380,2994 388,2994 396,2994 403,2994 411,2994 419,2994 426,2994 434,2994 442,2994 450,2994 457,2994 465,2994 473,2994 480,2994 488,2994 496,2994 503,2994 511,2994 519,2994 526,2994 534,2994 542,2994 550,2994 557,2994 565,2994 573,2994 580,2994 588,2994 596,2994 603,2994 611,2994 619,2994" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2994 257,2994 265,2994 273,2994 280,2994 288,2994 296,2994 303,2994 311,2994 319,2994 326,2994 334,2994 342,2994 350,2994 357,2994 365,2994 373,2994 380,2994 388,2994 396,2994 403,2994 411,2994 419,2994 426,2994 434,2994 442,2994 450,2994 457,2994 465,2994 473,2994 480,2994 488,2994 496,2994 503,2994 511,2994 519,2994 526,2994 534,2994 542,2994 550,2994 557,2994 565,2994 573,2994 580,2994 588,2994 596,2994 603,2994 611,2994 619,2994 626,2962 634,2927" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2970 257,2888 265,2904" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2972 257,2904 265,2894" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2992 257,2991 265,2991 273,2991 280,2991 288,2991 296,2991 303,2991 311,2991 319,2991 326,2991 334,2991 342,2990 350,2990 357,2990 365,2990 373,2990 380,2990 388,2990 396,2990 403,2990 411,2990 419,2990 426,2990 434,2990 442,2990 450,2990 457,2990 465,2990 473,2990 480,2990 488,2990 496,2990 503,2990 511,2990 519,2990 526,2990 534,2990 542,2990 550,2990 557,2990 565,2990 573,2989 580,2989 588,2989 596,2989 603,2989 611,2989 619,2989 626,2989 634,2989 642,2989 650,2989" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2992 257,2991 265,2991 273,2991 280,2991 288,2991 296,2991 303,2991 311,2991 319,2991 326,2991 334,2991 342,2990 350,2990 357,2990 365,2990 373,2990 380,2990 388,2990 396,2990 403,2990 411,2990 419,2990 426,2990 434,2990 442,2990 450,2990 457,2990 465,2990 473,2990 480,2990 488,2990 496,2990 503,2990 511,2990 519,2990 526,2990 534,2990 542,2990 550,2990 557,2990 565,2990 573,2990 580,2990 588,2989 596,2989 603,2989 611,2989 619,2989 626,2989 634,2989 642,2989 650,2989 657,2989 665,2989" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2993 257,2968 265,2925 273,2895 280,2871 288,2856 296,2847 303,2843 311,2842 319,2842 326,2842 334,2841 342,2841 350,2841 357,2840 365,2840 373,2840 380,2839 388,2839 396,2839 403,2839 411,2839 419,2839 426,2839 434,2839 442,2838 450,2838 457,2838 465,2838 473,2838 480,2838 488,2838 496,2838 503,2838 511,2838 519,2838 526,2838 534,2838 542,2838 550,2838 557,2838 565,2838 573,2838 580,2838 588,2838 596,2838 603,2838 611,2838 619,2838 626,2838 634,2838 642,2838 650,2838 657,2838 665,2838 673,2838 680,2838 688,2838 696,2838 703,2838 711,2838 719,2838 726,2838 734,2838 742,2838 750,2838 757,2838 765,2838 773,2838 780,2835 788,2835 796,2835 803,2835 811,2835 819,2835 826,2835 834,2835 842,2835 850,2835 857,2835 865,2835 873,2835 880,2835 888,2835 896,2893 903,2985 911,2985 919,2985 926,2985 934,2985 942,2985" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2993 257,2969 265,2928 273,2898 280,2873 288,2858 296,2848 303,2844 311,2842 319,2842 326,2842 334,2841 342,2841 350,2841 357,2840 365,2840 373,2840 380,2839 388,2839 396,2839 403,2839 411,2839 419,2839 426,2839 434,2839 442,2838 450,2838 457,2838 465,2838 473,2838 480,2838 488,2838 496,2838 503,2838 511,2838 519,2838 526,2838 534,2838 542,2838 550,2838 557,2838 565,2838 573,2838 580,2838 588,2838 596,2838 603,2838 611,2838 619,2838 626,2838 634,2838 642,2838 650,2838 657,2838 665,2838 673,2838 680,2838 688,2838 696,2838 703,2838 711,2838 719,2838 726,2838 734,2838 742,2838 750,2838 757,2838 765,2838 773,2838 780,2838 788,2835 796,2835 803,2835 811,2835 819,2835 826,2835 834,2835 842,2835 850,2835 857,2835 865,2835 873,2835 880,2835 888,2835 896,2835 903,2835 911,2985 919,2985 926,2985 934,2985 942,2985 950,2985" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,2994 257,2994 265,2994 273,2994 280,2994 288,2994 296,2994 303,2994 311,2994 319,2994" fill="none" stroke="#0891b2" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2994 257,2994 265,2994 273,2994 280,2994 288,2994 296,2994 303,2994 311,2994 319,2994 326,2994 334,2994 342,2994 350,2994 357,2994 365,2994 373,2994 380,2994 388,2994 396,2994 403,2994 411,2994 419,2994 426,2994 434,2994 442,2994 450,2994 457,2994 465,2994 473,2994 480,2994 488,2994 496,2994 503,2994 511,2994 519,2994 526,2994 534,2994 542,2994 550,2994 557,2994 565,2994 573,2994 580,2994 588,2994 596,2994 603,2994 611,2994 619,2994 626,2994" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,2994 257,2994 265,2994 273,2994 280,2994 288,2994 296,2994 303,2994 311,2994 319,2994 326,2994 334,2994 342,2994 350,2994 357,2994 365,2994 373,2994 380,2994 388,2994 396,2994 403,2994 411,2994 419,2994 426,2994 434,2994 442,2994 450,2994 457,2994 465,2994 473,2994 480,2994 488,2994 496,2994 503,2994 511,2994 519,2994 526,2994 534,2994 542,2994 550,2994 557,2994 565,2994 573,2994 580,2994 588,2994 596,2994 603,2994 611,2994 619,2994 626,2990 634,2945" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray="6,3"/>
+<text x="250" y="3030" class="axis" font-weight="600">Line colour = archive format; solid = plain, dashed = encrypted</text>
+<text x="24" y="3050" class="heading">CPU during extraction</text>
+<line x1="250" y1="3244" x2="950" y2="3244" class="grid"/>
+<text x="242" y="3248" text-anchor="end" class="axis">0</text>
+<line x1="250" y1="3204" x2="950" y2="3204" class="grid"/>
+<text x="242" y="3208" text-anchor="end" class="axis">24</text>
+<line x1="250" y1="3164" x2="950" y2="3164" class="grid"/>
+<text x="242" y="3168" text-anchor="end" class="axis">48</text>
+<line x1="250" y1="3124" x2="950" y2="3124" class="grid"/>
+<text x="242" y="3128" text-anchor="end" class="axis">72</text>
+<line x1="250" y1="3084" x2="950" y2="3084" class="grid"/>
+<text x="242" y="3088" text-anchor="end" class="axis">96</text>
+<text x="242" y="3070" text-anchor="end" class="axis">CPU (%)</text>
+<text x="250" y="3260" text-anchor="middle" class="axis">0.0s</text>
+<text x="425" y="3260" text-anchor="middle" class="axis">4.8s</text>
+<text x="600" y="3260" text-anchor="middle" class="axis">9.5s</text>
+<text x="775" y="3260" text-anchor="middle" class="axis">14.2s</text>
+<text x="950" y="3260" text-anchor="middle" class="axis">19.0s</text>
+<polyline points="250,3197 286,3162" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3190 286,3189 323,3084" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,3220 286,3222 323,3230 360,3231 397,3228 434,3233 471,3233 507,3230 544,3213 581,3225 618,3221 655,3221 692,3232 728,3232" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3231 286,3229 323,3232 360,3232 397,3224 434,3218 471,3230 507,3232 544,3231 581,3230 618,3229 655,3231 692,3233 728,3228 765,3230 802,3231 839,3226 876,3223" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,3230 286,3230 323,3231 360,3232 397,3232 434,3232 471,3225 507,3228 544,3229 581,3232 618,3232 655,3229 692,3232 728,3231 765,3233 802,3231 839,3228 876,3227 913,3224" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3226 286,3232 323,3231 360,3232 397,3232 434,3229 471,3228 507,3231 544,3232 581,3233 618,3231 655,3232 692,3230 728,3233 765,3231 802,3232 839,3230 876,3225 913,3219 950,3232" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,3230 286,3230 323,3228" fill="none" stroke="#0891b2" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3231 286,3228 323,3229 360,3227 397,3227 434,3228 471,3227 507,3226 544,3229" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3228 286,3230 323,3228 360,3221 397,3222 434,3216 471,3224 507,3229 544,3229 581,3228 618,3222" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,3226 286,3186 323,3124" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3206 286,3194 323,3135" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,3231 286,3230 323,3232 360,3230 397,3232 434,3232 471,3233 507,3231 544,3231 581,3232 618,3232 655,3230 692,3234 728,3231" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3231 286,3230 323,3230 360,3232 397,3232 434,3221 471,3230 507,3232 544,3227 581,3222 618,3218 655,3232 692,3233 728,3231 765,3232 802,3232 839,3232 876,3231" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,3231 286,3228 323,3232 360,3232 397,3232 434,3233 471,3232 507,3231 544,3232 581,3232 618,3232 655,3233 692,3230 728,3229 765,3215 802,3211 839,3232 876,3232 913,3232 950,3229" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3231 286,3230 323,3232 360,3232 397,3233 434,3233 471,3219 507,3221 544,3224 581,3232 618,3232 655,3232 692,3223 728,3217 765,3229 802,3232 839,3232 876,3233 913,3232 950,3231" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,3233 286,3232 323,3232" fill="none" stroke="#0891b2" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3231 286,3229 323,3229 360,3229 397,3215 434,3220 471,3222 507,3224 544,3226 581,3231" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3232 286,3221 323,3227 360,3229 397,3228 434,3230 471,3229 507,3229 544,3229 581,3228 618,3232" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray="6,3"/>
+<text x="250" y="3280" class="axis" font-weight="600">Line colour = archive format; solid = plain, dashed = encrypted</text>
+<text x="24" y="3300" class="heading">RAM during extraction</text>
+<line x1="250" y1="3494" x2="950" y2="3494" class="grid"/>
+<text x="242" y="3498" text-anchor="end" class="axis">0.00</text>
+<line x1="250" y1="3454" x2="950" y2="3454" class="grid"/>
+<text x="242" y="3458" text-anchor="end" class="axis">0.20</text>
+<line x1="250" y1="3414" x2="950" y2="3414" class="grid"/>
+<text x="242" y="3418" text-anchor="end" class="axis">0.40</text>
+<line x1="250" y1="3374" x2="950" y2="3374" class="grid"/>
+<text x="242" y="3378" text-anchor="end" class="axis">0.60</text>
+<line x1="250" y1="3334" x2="950" y2="3334" class="grid"/>
+<text x="242" y="3338" text-anchor="end" class="axis">0.79</text>
+<text x="242" y="3320" text-anchor="end" class="axis">RAM (GiB)</text>
+<text x="250" y="3510" text-anchor="middle" class="axis">0.0s</text>
+<text x="425" y="3510" text-anchor="middle" class="axis">4.8s</text>
+<text x="600" y="3510" text-anchor="middle" class="axis">9.5s</text>
+<text x="775" y="3510" text-anchor="middle" class="axis">14.2s</text>
+<text x="950" y="3510" text-anchor="middle" class="axis">19.0s</text>
+<polyline points="250,3400 286,3369" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3402 286,3382 323,3336" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,3494 286,3494 323,3494 360,3494 397,3494 434,3494 471,3494 507,3494 544,3494 581,3494 618,3493 655,3493 692,3493 728,3493" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3494 286,3494 323,3494 360,3494 397,3494 434,3494 471,3494 507,3494 544,3494 581,3494 618,3494 655,3494 692,3494 728,3494 765,3493 802,3493 839,3493 876,3493" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,3489 286,3486 323,3486 360,3486 397,3486 434,3486 471,3486 507,3486 544,3486 581,3486 618,3486 655,3486 692,3486 728,3486 765,3486 802,3486 839,3486 876,3486 913,3486" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3489 286,3486 323,3486 360,3486 397,3486 434,3486 471,3486 507,3486 544,3486 581,3486 618,3486 655,3486 692,3486 728,3486 765,3486 802,3486 839,3486 876,3486 913,3486 950,3486" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,3494 286,3494 323,3494" fill="none" stroke="#0891b2" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3494 286,3494 323,3494 360,3494 397,3494 434,3494 471,3494 507,3494 544,3494" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3379 286,3443 323,3494 360,3494 397,3494 434,3494 471,3494 507,3494 544,3494 581,3494 618,3494" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,3414 286,3363 323,3334" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3418 286,3402 323,3344" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,3494 286,3494 323,3494 360,3494 397,3494 434,3494 471,3494 507,3494 544,3494 581,3494 618,3493 655,3493 692,3493 728,3493" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3494 286,3494 323,3494 360,3494 397,3494 434,3494 471,3494 507,3494 544,3494 581,3494 618,3494 655,3494 692,3494 728,3494 765,3493 802,3493 839,3493 876,3493" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,3489 286,3486 323,3486 360,3486 397,3486 434,3486 471,3486 507,3486 544,3486 581,3486 618,3486 655,3486 692,3486 728,3486 765,3486 802,3486 839,3486 876,3486 913,3486 950,3486" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3489 286,3486 323,3486 360,3486 397,3486 434,3486 471,3486 507,3486 544,3486 581,3486 618,3486 655,3486 692,3486 728,3486 765,3486 802,3486 839,3486 876,3486 913,3486 950,3486" fill="none" stroke="#9333ea" stroke-width="1.5" stroke-dasharray="6,3"/>
+<polyline points="250,3494 286,3494 323,3494" fill="none" stroke="#0891b2" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3494 286,3494 323,3494 360,3494 397,3494 434,3494 471,3494 507,3494 544,3494 581,3494" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray=""/>
+<polyline points="250,3406 286,3443 323,3494 360,3494 397,3494 434,3494 471,3494 507,3494 544,3494 581,3494 618,3494" fill="none" stroke="#ea580c" stroke-width="1.5" stroke-dasharray="6,3"/>
+<text x="250" y="3530" class="axis" font-weight="600">Line colour = archive format; solid = plain, dashed = encrypted</text>
+</svg>
