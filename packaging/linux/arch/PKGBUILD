@@ -76,6 +76,11 @@ package() {
     "$pkgdir/usr/share/kio/servicemenus/zarg-files.desktop"
   install -Dm644 packaging/linux/dolphin-archives.desktop \
     "$pkgdir/usr/share/kio/servicemenus/zarg-archives.desktop"
+  install -Dm644 packaging/linux/dolphin-zar.desktop \
+    "$pkgdir/usr/share/kio/servicemenus/zarg-zar.desktop"
+  install -Dm644 packaging/linux/dolphin-convert.desktop \
+    "$pkgdir/usr/share/kio/servicemenus/zarg-convert.desktop"
+  install -Dm755 packaging/context-action.sh "$pkgdir/usr/bin/zarg-context"
   install -Dm755 packaging/linux/nautilus-script.sh "$pkgdir/usr/lib/$pkgname/nautilus-script"
   install -Dm644 packaging/linux/thunar-uca.xml "$pkgdir/usr/share/zar-rs/thunar-uca.xml"
   install -Dm755 packaging/linux/install-thunar-actions.py \
@@ -97,6 +102,8 @@ package() {
     "ZAR - Open Archive" \
     "ZAR - Extract here" \
     "ZAR - Extract to..." \
+    "ZAR - Extract to archive folder" \
+    "ZAR - Test Archive" \
     "ZAR - Create Archive..." \
     "ZAR - Convert to ZAR" \
     "ZAR - Mount Archive"; do

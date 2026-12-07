@@ -90,6 +90,7 @@ make_app() {
     mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
     cp "$BIN_DIR/zarg" "$APP/Contents/MacOS/zarg"
     cp "$BIN_DIR/zarc" "$APP/Contents/Resources/zarc"
+    install -m755 "$ROOT/packaging/context-action.sh" "$APP/Contents/Resources/zarg-context"
     cp "$ROOT/LICENSE-MIT" "$ROOT/LICENSE-APACHE" "$APP/Contents/Resources/"
     local font_licenses="$ROOT/packaging/third-party-licenses/egui-default-fonts-0.38.0"
     local font_license_dir="$APP/Contents/Resources/ThirdPartyLicenses/egui-default-fonts-0.38.0"
@@ -115,7 +116,7 @@ make_services() {
     while IFS='|' read -r action title; do
         bundle="$services/ZAR - $title.workflow"
         mkdir -p "$bundle/Contents"
-        script="exec \"/Applications/Zarg.app/Contents/MacOS/zarg\" --context $action -- \"\$@\""
+        script="exec \"/Applications/Zarg.app/Contents/Resources/zarg-context\" \"/Applications/Zarg.app/Contents/MacOS/zarg\" - $action \"\$@\""
         cat > "$bundle/Contents/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -192,6 +193,8 @@ EOF
 open|Open Archive
 extract-here|Extract here
 extract-to|Extract to...
+extract-to-folder|Extract to archive folder
+test|Test Archive
 create|Create Archive...
 convert-to-zar|Convert to ZAR
 EOF

@@ -32,6 +32,7 @@ cp -a %{stage_dir}/. %{buildroot}/
 /usr/bin/zarg
 /usr/bin/zarmount
 /usr/bin/zarg-install-thunar-actions
+/usr/bin/zarg-context
 /usr/share/applications/zarg.desktop
 /usr/share/applications/zarg-error.desktop
 /usr/share/icons/hicolor/256x256/apps/zarg.png
@@ -39,6 +40,8 @@ cp -a %{stage_dir}/. %{buildroot}/
 /usr/share/icons/hicolor/64x64/mimetypes/application-x-zar.png
 /usr/share/kio/servicemenus/zarg-files.desktop
 /usr/share/kio/servicemenus/zarg-archives.desktop
+/usr/share/kio/servicemenus/zarg-zar.desktop
+/usr/share/kio/servicemenus/zarg-convert.desktop
 /usr/share/mime/packages/zar-rs.xml
 /usr/libexec/zar-rs/nautilus-script
 /usr/share/nautilus/scripts/*

@@ -1,34 +1,20 @@
 [Desktop Entry]
 Type=Service
-MimeType=application/x-zar;
-Actions=openArchive;extractHere;extractTo;extractToFolder;testArchive;mountArchive
+MimeType=application/x-zar;application/zip;application/x-7z-compressed;application/vnd.rar;application/x-rar;application/vnd.efi.iso;application/x-cd-image;application/x-tar;application/x-compressed-tar;application/gzip;application/x-gzip;
+Actions=openArchive;extractHere;extractTo;
+X-KDE-Submenu=ZAR
 
 [Desktop Action openArchive]
 Name=Open Archive
 Icon=zarg
-Exec=zarg --context open -- %F
+Exec=zarg-context zarg zarmount open %F
 
 [Desktop Action extractHere]
 Name=Extract here
 Icon=zarg
-Exec=zarg --context extract-here -- %F
+Exec=zarg-context zarg zarmount extract-here %F
 
 [Desktop Action extractTo]
 Name=Extract to...
 Icon=zarg
-Exec=zarg --context extract-to -- %F
-
-[Desktop Action extractToFolder]
-Name=Extract to archive folder
-Icon=zarg
-Exec=zarg --context extract-to-folder -- %F
-
-[Desktop Action testArchive]
-Name=Test Archive
-Icon=zarg
-Exec=zarg --context test -- %F
-
-[Desktop Action mountArchive]
-Name=Mount Archive
-Icon=zarg
-Exec=zarmount --ask %F
+Exec=zarg-context zarg zarmount extract-to %F

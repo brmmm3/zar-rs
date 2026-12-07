@@ -185,9 +185,11 @@ environment.systemPackages = [
 
 The GUI needs a working X11 or Wayland desktop and an XDG desktop portal for
 native file dialogs. `zarmount` needs access to `/dev/fuse` and the system
-`fusermount3` helper; see the [mount guide](../zarmount/README.md). File-manager
-context menus are not installed by this expression. The package is not
-published to Nixpkgs.
+`fusermount3` helper; see the [mount guide](../zarmount/README.md). The package
+also installs Dolphin menus, a Thunar action template and Nautilus scripts.
+Run `zarg-install-thunar-actions` for Thunar; Nautilus users can link the
+scripts from the package's `share/nautilus/scripts` directory into their own
+scripts directory. The package is not published to Nixpkgs.
 
 ### Arch Linux
 
@@ -207,7 +209,8 @@ excluded when unpacking the build sources. `check()` runs the tests for the
 packaged programs and `zarlib`. For new releases, update `_commit` to the
 release's commit and run `updpkgsums`; the version updater sets `pkgver`.
 
-Thunar users should run `zarg-install-thunar-actions` once after installation.
+Thunar users should run `zarg-install-thunar-actions` after installation or
+upgrade. It updates unchanged packaged actions and preserves customized commands.
 Nautilus uses per-user scripts, so each user can enable the packaged actions
 without overwriting existing scripts:
 
@@ -242,13 +245,17 @@ deb, rpm and AppImage are assembled from the release binaries
 The AppImage starts `zarg`; invoked through a symlink named `zarc` (or with
 `ZAR_CLI=1`) it starts the CLI.
 
-The deb and rpm packages register Nautilus scripts and a Dolphin service menu,
-including an action to extract into a folder named after the archive.
+The deb and rpm packages install Nautilus scripts and Dolphin service menus.
 They also install a Thunar action template and the
 `zarg-install-thunar-actions` helper. Thunar keeps actions in each user's
 configuration, so run that helper once as the user to merge the ZAR actions
 without replacing existing ones. Nautilus actions apply to local selections;
 its script interface cannot represent filenames containing newlines.
+The menus provide Open Archive, Extract here, Extract to, Create Archive,
+Convert to ZAR, Extract to archive folder, Test Archive and Mount Archive.
+Create uses the complete selection in one window; the other actions run once per
+selected item. Dolphin filters actions by MIME type and Thunar by filename;
+Nautilus scripts are visible for all selections.
 The packages declare `application/x-zar` and install the supplied MIME icon.
 AppImage and Flatpak include the MIME metadata and icon but do not register
 host file-manager actions.
@@ -269,7 +276,11 @@ Must run on macOS. Builds `Zarg.app` (with `zarc` bundled in
 `.pkg`; the pkg also installs `zarc` to `/usr/local/bin` and Finder Quick
 Actions under `/Library/Services`. The DMG includes the same workflows in a
 `Finder Quick Actions` folder; copy them to `~/Library/Services` to install
-them for only the current user. The app registers `.zar` as an alternate
+them for only the current user. The workflows invoke the app in `/Applications`
+and provide the same actions as Windows except Mount Archive. Create opens one
+window for the complete selection; the other actions run once per selected item.
+Finder's workflows are offered for filesystem items regardless of extension.
+The app registers `.zar` as an alternate
 archive viewer without changing the default handler, using the icon derived
 from `application-x-zar.png`. `zarmount` and its Finder mount action are not
 included because mounting is not supported on macOS. Packages are ad-hoc signed unless

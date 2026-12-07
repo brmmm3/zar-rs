@@ -1,13 +1,16 @@
 import importlib.util
+import configparser
 import json
 import os
 import platform
+import plistlib
 import shutil
 import subprocess
 import tarfile
 import tempfile
 import textwrap
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
@@ -24,6 +27,200 @@ def workflow_step(workflow, name):
     text = (run_packaging.ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
     step = text.split(f"      - name: {name}\n", 1)[1].split("\n      - name:", 1)[0]
     return textwrap.dedent(step.split("\n        run: |\n", 1)[1])
+
+
+class FileManagerContextTests(unittest.TestCase):
+    def test_context_dispatch_preserves_selection_and_reports_failure(self):
+        helper = run_packaging.ROOT / "packaging/context-action.sh"
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            fake = root / "fake"
+            fake.write_text(
+                "#!/bin/sh\n"
+                "for arg do last=$arg; done\n"
+                "printf '%s\\n' \"$@\" > \"$TEST_LOG/$(basename \"$last\").log\"\n"
+                "case \"$last\" in *failure*) exit 7;; esac\n",
+                encoding="utf-8",
+            )
+            fake.chmod(0o755)
+            env = os.environ | {"TEST_LOG": str(root)}
+            paths = ["/tmp/first file.zar", "/tmp/Grüße.zar"]
+            subprocess.run(
+                ["sh", str(helper), str(fake), str(fake), "create", *paths],
+                env=env, check=True,
+            )
+            self.assertEqual(
+                (root / "Grüße.zar.log").read_text().splitlines(),
+                ["--context", "create", "--", *paths],
+            )
+            for action in ("open", "extract-here", "extract-to", "extract-to-folder",
+                           "test", "convert-to-zar", "mount"):
+                with self.subTest(action=action):
+                    subprocess.run(
+                        ["sh", str(helper), str(fake), str(fake), action, *paths],
+                        env=env, check=True,
+                    )
+                    for path in paths:
+                        expected = (["--ask", "--", path] if action == "mount"
+                                    else ["--context", action, "--", path])
+                        self.assertEqual(
+                            (root / f"{Path(path).name}.log").read_text().splitlines(),
+                            expected,
+                        )
+            failed = subprocess.run(
+                ["sh", str(helper), str(fake), str(fake), "open",
+                 "/tmp/failure.zar", paths[0]],
+                env=env, capture_output=True,
+            )
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertNotEqual(
+                subprocess.run(["sh", str(helper), str(fake), str(fake), "open"],
+                               capture_output=True).returncode, 0
+            )
+
+    def test_nautilus_uses_complete_selection_from_environment(self):
+        source = run_packaging.ROOT / "packaging/linux/nautilus-script.sh"
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name in ("zarg", "zarmount"):
+                program = root / name
+                program.write_text(
+                    "#!/bin/sh\n"
+                    "for arg do last=$arg; done\n"
+                    "printf '%s\\n' \"$@\" > \"$TEST_LOG/$(basename \"$last\").log\"\n",
+                    encoding="utf-8",
+                )
+                program.chmod(0o755)
+            helper = root / "zarg-context"
+            shutil.copyfile(run_packaging.ROOT / "packaging/context-action.sh", helper)
+            helper.chmod(0o755)
+            action = root / "ZAR - Create Archive..."
+            action.symlink_to(source)
+            paths = ["/tmp/first file", "/tmp/Grüße folder"]
+            env = os.environ | {
+                "PATH": f"{root}:{os.environ['PATH']}",
+                "TEST_LOG": str(root),
+                "NAUTILUS_SCRIPT_SELECTED_FILE_PATHS": "\n".join(paths),
+            }
+            subprocess.run(["sh", str(action)], env=env, check=True)
+            self.assertEqual(
+                (root / "Grüße folder.log").read_text().splitlines(),
+                ["--context", "create", "--", *paths],
+            )
+
+    @unittest.skipUnless(shutil.which("dpkg-deb"), "requires dpkg-deb")
+    def test_deb_contains_context_menus_and_dispatcher(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            binaries = root / "bin"
+            binaries.mkdir()
+            for name in ("zarg", "zarc", "zarmount"):
+                (binaries / name).symlink_to("/usr/bin/true")
+            subprocess.run(
+                ["bash", str(run_packaging.ROOT / "packaging/linux/build-packages.sh"), "deb"],
+                env=os.environ | {
+                    "SKIP_BUILD": "1",
+                    "BIN_DIR": str(binaries),
+                    "DIST_DIR": str(root / "dist"),
+                    "SOURCE_DATE_EPOCH": "1",
+                },
+                check=True, capture_output=True,
+            )
+            package = next((root / "dist").glob("*.deb"))
+            extracted = root / "extracted"
+            subprocess.run(["dpkg-deb", "-x", str(package), str(extracted)], check=True)
+            self.assertTrue(os.access(extracted / "usr/bin/zarg-context", os.X_OK))
+            for name in ("files", "archives", "zar", "convert"):
+                self.assertTrue(
+                    (extracted / f"usr/share/kio/servicemenus/zarg-{name}.desktop").is_file()
+                )
+            for title in ("Extract to archive folder", "Test Archive"):
+                self.assertTrue(
+                    (extracted / f"usr/share/nautilus/scripts/ZAR - {title}").is_symlink()
+                )
+
+    def test_thunar_upgrades_unmodified_actions_without_replacing_custom_commands(self):
+        source = run_packaging.ROOT / "packaging/linux/install-thunar-actions.py"
+        spec = importlib.util.spec_from_file_location("thunar_actions", source)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        template = run_packaging.ROOT / "packaging/linux/thunar-uca.xml"
+        incoming = ET.parse(template).getroot()
+        existing = ET.fromstring(
+            "<actions>"
+            "<action><unique-id>2026061004</unique-id>"
+            "<command>zarg --context open -- %F</command><patterns>*.zar</patterns></action>"
+            "<action><unique-id>2026061005</unique-id>"
+            "<command>my-custom-command %F</command><patterns>*.zar</patterns></action>"
+            "</actions>"
+        )
+        module.merge_actions(existing, incoming)
+        actions = {a.findtext("unique-id"): a for a in existing.findall("action")}
+        self.assertEqual(actions["2026061004"].findtext("command"),
+                         "zarg-context zarg zarmount open %F")
+        self.assertIn("*.zip", actions["2026061004"].findtext("patterns"))
+        self.assertEqual(actions["2026061005"].findtext("command"), "my-custom-command %F")
+        self.assertEqual(actions["2026061005"].findtext("patterns"), "*.zar")
+        self.assertIn("2026061011", actions)
+        self.assertIn("2026061012", actions)
+        module.merge_actions(existing, ET.parse(template).getroot())
+        self.assertEqual(len(existing.findall("action")), len(actions))
+
+    def test_dolphin_actions_have_windows_selection_scope(self):
+        directory = run_packaging.ROOT / "packaging/linux"
+        files = {}
+        for name in ("files", "archives", "zar", "convert"):
+            parser = configparser.ConfigParser(interpolation=None)
+            parser.read(directory / f"dolphin-{name}.desktop", encoding="utf-8")
+            files[name] = parser
+            self.assertEqual(parser["Desktop Entry"]["X-KDE-Submenu"], "ZAR")
+        self.assertEqual(files["files"]["Desktop Entry"]["Actions"], "createArchive;")
+        self.assertIn("application/zip;", files["archives"]["Desktop Entry"]["MimeType"])
+        self.assertEqual(files["zar"]["Desktop Entry"]["MimeType"], "application/x-zar;")
+        self.assertNotIn("application/x-zar;", files["convert"]["Desktop Entry"]["MimeType"])
+        self.assertIn("inode/directory;", files["convert"]["Desktop Entry"]["MimeType"])
+        for parser in files.values():
+            for section in parser.sections():
+                if section.startswith("Desktop Action "):
+                    self.assertTrue(parser[section]["Exec"].startswith("zarg-context "))
+                    self.assertTrue(parser[section]["Exec"].endswith(" %F"))
+
+    def test_macos_workflows_include_all_actions_except_mount(self):
+        script = (run_packaging.ROOT / "packaging/macos/build-packages.sh").read_text()
+        function = "make_services() {\n" + script.split("make_services() {\n", 1)[1].split(
+            "\n}\n\nbuild_dmg()", 1
+        )[0] + "\n}\nmake_services\n"
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            tools = root / "tools"
+            tools.mkdir()
+            (tools / "plutil").symlink_to("/usr/bin/true")
+            subprocess.run(
+                ["bash", "-e", "-c", function],
+                env=os.environ | {"WORK": str(root), "PATH": f"{tools}:{os.environ['PATH']}"},
+                check=True,
+            )
+            services = root / "Services"
+            expected = {
+                "Open Archive": "open",
+                "Extract here": "extract-here",
+                "Extract to...": "extract-to",
+                "Extract to archive folder": "extract-to-folder",
+                "Test Archive": "test",
+                "Create Archive...": "create",
+                "Convert to ZAR": "convert-to-zar",
+            }
+            self.assertEqual(len(list(services.glob("*.workflow"))), len(expected))
+            for title, action in expected.items():
+                bundle = services / f"ZAR - {title}.workflow/Contents"
+                with (bundle / "Info.plist").open("rb") as file:
+                    info = plistlib.load(file)
+                self.assertEqual(info["NSServices"][0]["NSMenuItem"]["default"], f"ZAR/{title}")
+                with (bundle / "document.wflow").open("rb") as file:
+                    workflow = plistlib.load(file)
+                command = workflow["workflowActions"][0]["actionParameters"]["script"]
+                self.assertIn("/Contents/Resources/zarg-context", command)
+                self.assertIn(f" - {action} ", command)
 
 
 class PackagingDispatchTests(unittest.TestCase):
