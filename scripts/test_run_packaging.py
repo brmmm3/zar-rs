@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import os
 import platform
 import shutil
@@ -119,6 +120,15 @@ class PackagingDispatchTests(unittest.TestCase):
     def test_flatpak_state_is_on_custom_staging_filesystem(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
+            manifest = root / "io.github.brmmm3.Zarg.yml"
+            original = (run_packaging.ROOT / "packaging/linux/io.github.brmmm3.Zarg.yml").read_text(
+                encoding="utf-8"
+            ).replace(
+                "    CARGO_HOME: /run/build/zar-rs/cargo\n",
+                "    CARGO_HOME: /run/build/zar-rs/cargo\n"
+                '    RUSTFLAGS: "-C target-cpu=x86-64"\n',
+            )
+            manifest.write_text(original, encoding="utf-8")
             tools = root / "tools"
             tools.mkdir()
             builder = tools / "flatpak-builder"
@@ -130,22 +140,30 @@ class PackagingDispatchTests(unittest.TestCase):
                 "for arg do\n"
                 "  [ \"$arg\" = \"$expected\" ] && found_state=1\n"
                 "  [ \"$arg\" = \"$epoch\" ] && found_epoch=1\n"
-                "  case \"$arg\" in *flatpak-manifest*) grep -Fxq \"    SOURCE_DATE_EPOCH: $SOURCE_DATE_EPOCH\" \"$arg\" || exit 2 ;; esac\n"
+                "  case \"$arg\" in *flatpak-manifest*)\n"
+                "    case \"$arg\" in *.yml|*.yaml) ;; *) echo 'manifest must retain a YAML suffix' >&2; exit 2 ;; esac\n"
+                "    grep -Fxq \"    SOURCE_DATE_EPOCH: \\\"$SOURCE_DATE_EPOCH\\\"\" \"$arg\" || exit 2\n"
+                "    [ -z \"${REAL_BUILDER:-}\" ] || \"$REAL_BUILDER\" --show-manifest \"$arg\" >\"$PARSED_MANIFEST\" || exit 3\n"
+                "  ;; esac\n"
                 "done\n"
                 "[ \"$found_state\" = 1 ] && [ \"$found_epoch\" = 1 ] || {\n"
                 "  echo 'Flatpak build is missing state directory or source epoch' >&2\n"
                 "  exit 1\n"
-                "}\n",
+                "}\n"
+                "exit \"${BUILDER_EXIT:-0}\"\n",
                 encoding="utf-8",
             )
             flatpak = tools / "flatpak"
-            flatpak.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            flatpak.write_text("#!/bin/sh\nexit \"${BUNDLE_EXIT:-0}\"\n", encoding="utf-8")
             builder.chmod(0o755)
             flatpak.chmod(0o755)
             env = os.environ | {
                 "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
                 "DIST_DIR": str(root / "dist"),
                 "SOURCE_DATE_EPOCH": "1700000000",
+                "FLATPAK_MANIFEST": str(manifest),
+                "REAL_BUILDER": shutil.which("flatpak-builder") or "",
+                "PARSED_MANIFEST": str(root / "parsed.json"),
             }
             subprocess.run(
                 ["bash", str(run_packaging.ROOT / "packaging/linux/build-packages.sh"), "flatpak"],
@@ -155,10 +173,26 @@ class PackagingDispatchTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
-            self.assertEqual(
-                list((run_packaging.ROOT / "packaging/linux").glob(".flatpak-manifest.*")),
-                [],
-            )
+            self.assertEqual(list(root.glob(".flatpak-manifest.*")), [])
+            self.assertEqual(manifest.read_text(encoding="utf-8"), original)
+            if env["REAL_BUILDER"]:
+                parsed = json.loads((root / "parsed.json").read_text(encoding="utf-8"))
+                self.assertIn("env", parsed["build-options"], parsed)
+                self.assertEqual(parsed["build-options"]["env"]["CARGO_HOME"], "/run/build/zar-rs/cargo")
+                self.assertEqual(parsed["build-options"]["env"]["SOURCE_DATE_EPOCH"], "1700000000")
+                self.assertEqual(parsed["build-options"]["env"]["RUSTFLAGS"], "-C target-cpu=x86-64")
+            for variable, code in (("BUILDER_EXIT", 42), ("BUNDLE_EXIT", 43)):
+                with self.subTest(failure=variable):
+                    failed = subprocess.run(
+                        ["bash", str(run_packaging.ROOT / "packaging/linux/build-packages.sh"), "flatpak"],
+                        cwd=run_packaging.ROOT,
+                        env=env | {variable: str(code)},
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(failed.returncode, code, failed.stderr)
+                    self.assertNotIn("unbound variable", failed.stderr)
+                    self.assertEqual(list(root.glob(".flatpak-manifest.*")), [])
 
     def test_compiler_environment_matches_baseline_and_v3(self):
         with (

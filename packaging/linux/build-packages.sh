@@ -198,7 +198,7 @@ build_appimage() {
     echo "Created $DIST/ZAR-${VERSION}-$(uname -m).AppImage"
 }
 
-build_flatpak() {
+build_flatpak() (
     need flatpak-builder
     need flatpak
     local work="$DIST/work/flatpak"
@@ -209,16 +209,16 @@ build_flatpak() {
         echo "error: cannot locate the Flatpak build environment in $manifest" >&2
         exit 1
     fi
-    epoch_manifest="$(mktemp "$(dirname "$manifest")/.flatpak-manifest.XXXXXX")"
-    trap 'rm -f "$epoch_manifest"' EXIT
+    epoch_manifest="$(mktemp "$(dirname "$manifest")/.flatpak-manifest.XXXXXX.yml")"
+    trap 'rm -f -- "$epoch_manifest"' EXIT
     awk -v epoch="$SOURCE_DATE_EPOCH" '
         /^    SOURCE_DATE_EPOCH:/ {
-            if (!inserted++) print "    SOURCE_DATE_EPOCH: " epoch
+            if (!inserted++) print "    SOURCE_DATE_EPOCH: \"" epoch "\""
             next
         }
         /^    CARGO_HOME:/ {
             print
-            if (!inserted++) print "    SOURCE_DATE_EPOCH: " epoch
+            if (!inserted++) print "    SOURCE_DATE_EPOCH: \"" epoch "\""
             next
         }
         { print }
@@ -233,10 +233,8 @@ build_flatpak() {
         --override-source-date-epoch="$SOURCE_DATE_EPOCH" \
         "${state_arg[@]}" --repo="$work/repo" "$work/build" "$epoch_manifest"
     flatpak build-bundle "$work/repo" "$DIST/zar-rs-${VERSION}-$(uname -m).flatpak" "$APP_ID"
-    rm -f "$epoch_manifest"
-    trap - EXIT
     echo "Created $DIST/zar-rs-${VERSION}-$(uname -m).flatpak"
-}
+)
 
 formats=("$@")
 [ ${#formats[@]} -eq 0 ] && formats=(all)
