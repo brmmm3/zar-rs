@@ -139,7 +139,7 @@ def test_windows_worker_with_real_binaries(
         check=True,
         capture_output=True,
     )
-    shutil.copyfile(archive, data / "linux-6.1.1.zar")
+    shutil.copyfile(archive, data / "linux-6.18.67-built.zar")
     shutil.copyfile(archive, data / "archive_with_history.zar")
     monkeypatch.setattr(benchmark, "ROOT", tmp_path)
     run_command = benchmark.command_result

@@ -465,13 +465,13 @@ def run_transfer_suite(
         )
         results.append((label, elapsed, transferred))
 
-    linux_6_archive = work / "linux-6.1.1.zar"
+    linux_6_archive = work / "linux-6.18.67-built.zar"
     record(
-        "Download linux-6.1.1",
+        "Download linux-6.18.67-built",
         download_command(
             client_binary,
             client_config,
-            "linux-6.1.1.zar",
+            "linux-6.18.67-built.zar",
             linux_6_archive,
         ),
         linux_6_archive,
@@ -506,7 +506,7 @@ def run_transfer_suite(
             previous_size,
         )
 
-    linux_6_tree = work / "linux-6.1.1-source"
+    linux_6_tree = work / "linux-6.18.67-built-source"
     extract_command = [
         str(zarc_binary),
         "extract",
@@ -520,9 +520,9 @@ def run_transfer_suite(
     extract_command.extend((str(linux_6_archive), "--output", str(linux_6_tree)))
     command_result(extract_command)
     suffix = "client" if rate is None else str(rate)
-    filtered_upload = f"benchmark-linux-6.1.1-c-h-{suffix}.zar"
+    filtered_upload = f"benchmark-linux-6.18.67-built-c-h-{suffix}.zar"
     if remote_root is None:
-        upload_measure = work / "linux-6.1.1-c-h-measure.zar"
+        upload_measure = work / "linux-6.18.67-built-c-h-measure.zar"
         upload_size = create_upload_size_estimate(
             zarc_binary,
             linux_6_tree,
@@ -532,7 +532,7 @@ def run_transfer_suite(
         upload_measure = remote_root / filtered_upload
         upload_size = None
     record(
-        "Upload linux-6.1.1 C/H files",
+        "Upload linux-6.18.67-built C/H files",
         upload_command(
             client_binary,
             client_config,

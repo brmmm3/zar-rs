@@ -39,6 +39,6 @@ testdata/small_archive/
 testdata/icons/
 testdata/duplicates/
 testdata/linux-4.0.1/
-testdata/linux-6.1.1/
+testdata/linux-6.18.67-built/
 tmpdata/
 userdata/

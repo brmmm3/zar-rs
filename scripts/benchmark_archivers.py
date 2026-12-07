@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Benchmark archivers with the Linux 4.0.1 and precompiled 6.1.1 ZAR datasets.
+"""Benchmark archivers with Linux 4.0.1 and precompiled Linux 6.18.67 ZAR datasets.
 
 Every format is measured with a hot file cache (the source tree is read once
 beforehand) and, when running with root/administrator rights, with a cold cache
@@ -90,7 +90,7 @@ PARTIAL_FILES = (
     "lib/xz/xz_dec_test.c",
     "tools/perf/util/build-id.h",
 )
-KERNEL_NAME = "linux-6.1.1"
+KERNEL_NAME = "linux-6.18.67-built"
 DATASET_URL = "https://media.githubusercontent.com/media/brmmm3/zar-rs/master/testdata"
 KERNEL_PARTIAL_FILES = ("Makefile", "COPYING", "kernel/sched/core.c")
 DUPLICATES_PARTIAL_FILES = (
@@ -118,7 +118,7 @@ DATASET_DESCRIPTIONS = {
     "icons": "icon collection from a ZAR archive",
     "duplicates": "duplicate icon tree from a ZAR archive",
     SOURCE_NAME: "Linux 4.0.1 source tree from a ZAR archive",
-    KERNEL_NAME: "precompiled Linux kernel tree from a ZAR archive",
+    KERNEL_NAME: "precompiled Linux 6.18.67 kernel tree from a ZAR archive",
 }
 ENCRYPTED_PASSWORD = secrets.token_urlsafe(24)
 PROMPT_RE = re.compile(rb"(?im)^[^\r\n]*(?:password|passphrase)[^\r\n]*:\s*$")
