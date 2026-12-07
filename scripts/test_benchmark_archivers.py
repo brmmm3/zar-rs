@@ -343,7 +343,8 @@ def test_missing_dataset_archive_downloads_and_extraction_is_reused(
         commands.append(command)
         if command[1] == "extract":
             output = Path(command[command.index("--output") + 1])
-            source = output / dataset_name
+            archive_root = "linux-6.18.67" if dataset_name == benchmark_archivers.KERNEL_NAME else dataset_name
+            source = output / archive_root
             (source / "init").mkdir(parents=True)
             (source / "Makefile").write_bytes(b"makefile")
             if dataset_name == benchmark_archivers.KERNEL_NAME:
@@ -367,6 +368,47 @@ def test_missing_dataset_archive_downloads_and_extraction_is_reused(
     assert not list(extraction_dir.iterdir())
     benchmark_archivers.ensure_dataset_source(Path("zarc"), dataset_name)
     assert sum(command[1] == "extract" for command in commands) == 1
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows directory replacement errors")
+@pytest.mark.parametrize("failures", [2, 5])
+@pytest.mark.parametrize("winerror", [5, 32, 33])
+def test_dataset_replace_retries_windows_access_denied(
+    tmp_path, monkeypatch, failures, winerror
+) -> None:
+    source = tmp_path / "source"
+    destination = tmp_path / "destination"
+    source.mkdir()
+    original_replace = Path.replace
+    attempts = []
+
+    def replace(path, target):
+        attempts.append(path)
+        if len(attempts) <= failures:
+            raise OSError(None, "Directory is in use", str(path), winerror)
+        return original_replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", replace)
+    monkeypatch.setattr(benchmark_archivers.time, "sleep", lambda _seconds: None)
+    with pytest.raises(OSError) if failures == 5 else nullcontext():
+        benchmark_archivers._replace_dataset_with_retry(source, destination)
+
+    assert len(attempts) == min(failures + 1, 5)
+    assert destination.exists() == (failures < 5)
+
+
+def test_dataset_replace_does_not_retry_other_errors(tmp_path, monkeypatch) -> None:
+    attempts = []
+
+    def replace(path, target):
+        attempts.append(path)
+        raise OSError("disk error")
+
+    monkeypatch.setattr(Path, "replace", replace)
+    with pytest.raises(OSError, match="disk error"):
+        benchmark_archivers._replace_dataset_with_retry(tmp_path / "source", tmp_path / "target")
+
+    assert len(attempts) == 1
 
 
 def test_dataset_archive_download_replaces_local_lfs_pointer(tmp_path, monkeypatch) -> None:

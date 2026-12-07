@@ -1142,6 +1142,17 @@ def _remove_with_retry(path: Path, max_attempts: int = 5) -> None:
             time.sleep(0.5)
 
 
+def _replace_dataset_with_retry(source: Path, destination: Path, max_attempts: int = 5) -> None:
+    for attempt in range(max_attempts):
+        try:
+            source.replace(destination)
+            return
+        except OSError as error:
+            if os.name != "nt" or error.winerror not in (5, 32, 33) or attempt == max_attempts - 1:
+                raise
+            time.sleep(0.5)
+
+
 def source_manifest(source_dir: Path) -> tuple[list[tuple[str, int]], list[str], int]:
     print("Generating source manifest...")
     files: list[tuple[str, int]] = []
@@ -2411,7 +2422,7 @@ def ensure_dataset_source(binary: Path, dataset_name: str) -> Path:
             )
         if source_dir.exists():
             _rmtree_with_retry(source_dir)
-        extracted_source.replace(source_dir)
+        _replace_dataset_with_retry(extracted_source, source_dir)
     marker.write_text(f"{archive_hash}\n", encoding="ascii")
     return source_dir
 
