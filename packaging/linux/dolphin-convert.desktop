@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Service
+MimeType=inode/directory;application/zip;application/x-7z-compressed;application/vnd.rar;application/x-rar;application/vnd.efi.iso;application/x-cd-image;application/x-tar;application/x-compressed-tar;application/gzip;application/x-gzip;
+Actions=convertToZar;
+X-KDE-Submenu=ZAR
+
+[Desktop Action convertToZar]
+Name=Convert to ZAR
+Icon=zarg
+Exec=zarg-context zarg zarmount convert-to-zar %F

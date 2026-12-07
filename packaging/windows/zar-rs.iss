@@ -107,13 +107,14 @@ Root: HKCU; Subkey: "Environment"; \
 ; ZAR context-menu submenu for all filesystem objects.
 ;
 ; The top-level "ZAR" entry uses Explorer's SubCommands registry pattern to
-; produce a cascading menu.  Each verb uses the "Player" selection model so
-; that multiple selected paths arrive together (including paths with spaces).
+; produce a cascading menu. Create uses a COM drop target to receive the full
+; selection; the other legacy commands operate on individual paths.
 ;
 ; When the "allusers" task is selected the entries go under HKLM (machine-wide);
 ; otherwise they go under HKCU (current user only, no elevation needed).
 ; ---------------------------------------------------------------------------
 #define ClassesRoot "Software\Classes"
+#define CreateVerbClsid "{{B3C0CE8E-5F37-43C2-A0B8-3CC65CD40939}"
 
 Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR"; \
   ValueType: string; ValueName: "MUIVerb"; ValueData: "ZAR"; \
@@ -257,8 +258,16 @@ Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05creat
 Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create"; \
   ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
   Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+; Remove legacy commands on upgrade so Explorer uses the drop target.
 Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create\command"; \
-  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --context create -- ""%1"""; \
+  Flags: deletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create\DropTarget"; \
+  ValueType: string; ValueName: "Clsid"; ValueData: "{#CreateVerbClsid}"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\CLSID\{#CreateVerbClsid}\LocalServer32"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --shell-create-server"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\CLSID\{#CreateVerbClsid}"; \
   Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
 Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create"; \
   ValueType: string; ValueName: "MUIVerb"; ValueData: "Create Archive..."; \
@@ -267,7 +276,14 @@ Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05creat
   ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
   Flags: uninsdeletekey; Check: not IsAllUsers
 Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create\command"; \
-  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --context create -- ""%1"""; \
+  Flags: deletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create\DropTarget"; \
+  ValueType: string; ValueName: "Clsid"; ValueData: "{#CreateVerbClsid}"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\CLSID\{#CreateVerbClsid}\LocalServer32"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --shell-create-server"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\CLSID\{#CreateVerbClsid}"; \
   Flags: uninsdeletekey; Check: not IsAllUsers
 
 ; --- Convert to ZAR ---
