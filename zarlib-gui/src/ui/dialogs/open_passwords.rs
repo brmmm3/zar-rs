@@ -645,17 +645,19 @@ mod tests {
         context.set_embed_viewports(false);
         let viewport_id = egui::ViewportId::from_hash_of("open-archive-passwords");
         let (answers, _) = mpsc::channel();
-        let mut app = ZargApp::default();
-        app.open_password_dialog = Some(OpenPasswordDialog {
-            rows: Vec::new(),
-            answers,
-            error: None,
-            busy: false,
-            presentation_started: Some(0.0),
-            presented_at: Some(0.3),
-            delayed_focus_done: true,
-            centered: false,
-        });
+        let mut app = ZargApp {
+            open_password_dialog: Some(OpenPasswordDialog {
+                rows: Vec::new(),
+                answers,
+                error: None,
+                busy: false,
+                presentation_started: Some(0.0),
+                presented_at: Some(0.3),
+                delayed_focus_done: true,
+                centered: false,
+            }),
+            ..Default::default()
+        };
         for (outer_rect, expected_position) in [
             (None, false),
             (
