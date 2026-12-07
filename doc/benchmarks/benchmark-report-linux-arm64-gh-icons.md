@@ -1,10 +1,10 @@
 # icons Archive Benchmark
 
-Run date: 2026-11-20T17:37:07+00:00
-- Operating system: Linux-7.0.0-1017-azure-aarch64-with-glibc2.39
+Run date: 2026-12-07T18:11:05+00:00
+- Operating system: Linux-7.0.0-1020-azure-aarch64-with-glibc2.39
 - CPU: Not reported by operating system (aarch64, 4 logical cores)
-- Benchmark storage (Source and archives): HDD / rotational; model: Virtual Disk; device: sda
-- Benchmark storage (Extraction output): HDD / rotational; model: Virtual Disk; device: sda
+- Benchmark storage (Source and archives): SSD / non-rotational (may be virtual); model: MSFT NVMe Accelerator v1.0; device: nvme0n1
+- Benchmark storage (Extraction output): SSD / non-rotational (may be virtual); model: MSFT NVMe Accelerator v1.0; device: nvme0n1
 
 ![Host OS, CPU and storage information, archive size, compression time, full and three-file extraction times, and separate CPU and RAM charts](./benchmark-charts-linux-arm64-gh-icons.svg)
 
@@ -18,16 +18,16 @@ Symbolic links excluded from path/size verification: 0
 
 | Format | Encryption | Cache | Archive size | Compression (min-max) | Extraction (min-max) | Extract 3 files (min-max) | Temp space (3 files) | CPU / RAM (compress) | CPU / RAM (extract) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| zarlib | No | hot | 23.5 MiB | 0.08-0.08 s (376.3-385.2 MiB/s) | 0.14-0.35 s (83.9-216.2 MiB/s) | 0.018-0.020 s | 0 B | N/A | N/A |
-| zarlib | Yes | hot | 23.5 MiB | 0.18-0.20 s (145.7-165.1 MiB/s) | 0.24-0.24 s (120.5-120.6 MiB/s) | 0.121-0.124 s | 0 B | N/A | N/A |
-| zip | No | hot | 30.9 MiB | 0.72-0.73 s (40.6-40.7 MiB/s) | 0.32-0.33 s (90.5-91.0 MiB/s) | 0.003-0.003 s | 0 B | 0 % / 0.01 GiB | N/A |
-| zip | Yes | hot | 31.1 MiB | 0.86-0.86 s (34.3-34.4 MiB/s) | 0.61-0.61 s (48.3-48.3 MiB/s) | 0.009-0.009 s | 0 B | 0 % / 0.01 GiB | 25 % / 0.00 GiB |
-| 7z | No | hot | 21.9 MiB | 2.17-2.18 s (13.5-13.6 MiB/s) | 0.97-0.98 s (30.0-30.5 MiB/s) | 0.291-0.291 s | 0 B | 38 % / 0.11 GiB | 25 % / 0.05 GiB |
-| 7z | Yes | hot | 21.9 MiB | 2.18-2.20 s (13.4-13.5 MiB/s) | 1.00-1.00 s (29.5-29.5 MiB/s) | 0.318-0.318 s | 0 B | 35 % / 0.11 GiB | 26 % / 0.05 GiB |
-| tar | No | hot | 35.4 MiB | 0.06-0.06 s (475.8-486.0 MiB/s) | 0.12-0.12 s (239.3-240.6 MiB/s) | 0.013-0.013 s | 0 B | N/A | N/A |
-| tar | Yes | hot | 35.4 MiB | 0.19-0.20 s (145.0-153.6 MiB/s) | 0.22-0.23 s (126.9-134.4 MiB/s) | 0.123-0.313 s | 0 B | N/A | N/A |
-| tar.gz | No | hot | 28.0 MiB | 0.75-0.75 s (39.4-39.5 MiB/s) | 0.20-0.20 s (144.5-144.7 MiB/s) | 0.189-0.189 s | 0 B | 11 % / 0.01 GiB | N/A |
-| tar.gz | Yes | hot | 28.0 MiB | 0.85-0.91 s (32.2-34.8 MiB/s) | 0.29-0.31 s (96.4-100.3 MiB/s) | 0.293-0.340 s | 0 B | 25 % / 0.01 GiB | N/A |
+| zarlib | No | hot | 23.5 MiB | 0.06-0.06 s (526.3-527.3 MiB/s) | 0.10-0.58 s (50.7-281.2 MiB/s) | 0.013-0.013 s | 0 B | N/A | 0 % / 0.12 GiB |
+| zarlib | Yes | hot | 23.5 MiB | 0.13-0.13 s (230.6-231.3 MiB/s) | 0.18-0.19 s (158.7-161.2 MiB/s) | 0.084-0.084 s | 0 B | N/A | N/A |
+| zip | No | hot | 30.9 MiB | 0.66-0.66 s (44.5-44.6 MiB/s) | 0.29-0.29 s (102.9-103.0 MiB/s) | 0.002-0.002 s | 0 B | 10 % / 0.01 GiB | N/A |
+| zip | Yes | hot | 31.1 MiB | 0.86-0.86 s (34.3-34.4 MiB/s) | 0.59-0.60 s (49.5-49.6 MiB/s) | 0.006-0.006 s | 0 B | 10 % / 0.01 GiB | 25 % / 0.00 GiB |
+| 7z | No | hot | 21.9 MiB | 1.30-1.44 s (20.5-22.7 MiB/s) | 0.94-0.98 s (30.2-31.5 MiB/s) | 0.293-0.294 s | 0 B | 33 % / 0.18 GiB | 26 % / 0.05 GiB |
+| 7z | Yes | hot | 21.9 MiB | 1.33-1.37 s (21.5-22.2 MiB/s) | 0.97-0.98 s (30.1-30.4 MiB/s) | 0.320-0.322 s | 0 B | 33 % / 0.18 GiB | 28 % / 0.05 GiB |
+| tar | No | hot | 35.4 MiB | 0.04-0.04 s (669.7-688.2 MiB/s) | 0.09-0.09 s (325.5-326.9 MiB/s) | 0.008-0.009 s | 0 B | N/A | N/A |
+| tar | Yes | hot | 35.4 MiB | 0.14-0.26 s (114.6-213.4 MiB/s) | 0.16-0.23 s (127.4-185.9 MiB/s) | 0.152-0.210 s | 0 B | N/A | N/A |
+| tar.gz | No | hot | 28.0 MiB | 0.69-0.70 s (42.2-42.7 MiB/s) | 0.20-0.20 s (146.8-147.3 MiB/s) | 0.197-0.198 s | 0 B | 22 % / 0.01 GiB | N/A |
+| tar.gz | Yes | hot | 28.0 MiB | 0.76-0.85 s (34.8-38.6 MiB/s) | 0.26-0.28 s (104.1-112.6 MiB/s) | 0.333-0.360 s | 0 B | 10 % / 0.01 GiB | N/A |
 
 
 
@@ -60,8 +60,9 @@ The time-series charts plot CPU and RAM on separate axes for compression and
 extraction, with one line per archive format (solid = plain, dashed = encrypted).
 The CPU model and operating system are collected from the host. Storage details
 describe the volumes holding the source/archive files and extraction output.
-The operating system may not expose physical media behind virtual or layered
-storage; such cases are identified as unknown or non-rotational/possibly virtual.
+On Linux, visible backing block devices are followed through layered storage.
+The operating system may not expose physical media; such cases are identified
+as unknown or non-rotational/possibly virtual.
 
 ## Method
 
@@ -94,8 +95,7 @@ storage; such cases are identified as unknown or non-rotational/possibly virtual
   AES-256-GCM encryption. It is decrypted before extraction. A temporary
   self-signed RSA certificate is used to wrap the CMS content key; the
   temporary private key is deleted when the benchmark exits.
-- Compression and extraction are measured twice per hot-cache configuration
-  and once per cold-cache configuration. The report shows the minimum and
+- Compression and extraction are measured twice per hot-cache configuration and once per cold-cache configuration. The report shows the minimum and
   maximum runtime across those runs. If an archiver command fails in any
   repetition, its configuration is marked FAILED and its error is shown above;
   other runs continue. The runner waits 3 seconds between
@@ -105,15 +105,15 @@ storage; such cases are identified as unknown or non-rotational/possibly virtual
 
 ## Tool versions
 
-- `zarlib`: `0.15.0`
-- `cargo`: `cargo 1.100.0 (3acc79c0c 2026-11-05)`
+- `zarlib`: `0.20.0`
+- `cargo`: `cargo 1.100.1 (3acc79c0c 2026-11-05)`
 - `tar`: `tar (GNU tar) 1.35`
 - `openssl`: `OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)`
 - `7z`: `7-Zip 23.01 (arm64) : Copyright (c) 1999-2023 Igor Pavlov : 2023-06-20`
 - `gzip`: `gzip 1.12`
 - `zip`: `This is Zip 3.0 (July 5th 2008), by Info-ZIP.`
 - `unzip`: `UnZip 6.00 of 20 April 2009, by Debian. Original by Info-ZIP.`
-- `zarc`: `zarc 0.15.0 (mimalloc)`
+- `zarc`: `zarc 0.20.0 (mimalloc)`
 
 The generated archives and temporary key material are removed after the run.
 The source ZAR archives remain in `testdata/`; extracted source trees remain in
