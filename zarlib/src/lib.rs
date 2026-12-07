@@ -10,6 +10,7 @@ use std::io::{self, Read, Write};
 mod archive_path;
 #[cfg(not(target_os = "wasi"))]
 pub mod auth;
+mod checksum;
 mod commit;
 mod commit_name;
 mod crypto;

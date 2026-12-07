@@ -2,7 +2,7 @@ use super::common::*;
 use crate::{
     BlockFrame, COMMIT_HEADER_FIXED_SIZE, CONTAINER_HEADER_SIZE, CommitHeader,
     CommitValidationLimits, ContainerHeader, HEADER_OFFSET_SIZE, HeaderFrame, Toc, TocChange,
-    ValidatedCommit,
+    ValidatedCommit, checksum::xxh3_64,
 };
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -466,7 +466,7 @@ fn read_checked_commit(
                         } else {
                             Ok(contents.as_slice())
                         };
-                        checksums.push((*change_index, bytes.map(xxhash_rust::xxh3::xxh3_64)));
+                        checksums.push((*change_index, bytes.map(xxh3_64)));
                     }
                 }
                 Ok(CheckedBlock {
@@ -624,7 +624,7 @@ mod tests {
             .iter()
             .map(|block| block.encoded_size().unwrap() as u64)
             .sum();
-        let hash = xxhash_rust::xxh3::xxh3_64;
+        let hash = xxh3_64;
         let multi = [contents[1].as_slice(), contents[2].as_slice()].concat();
         let reversed = [contents[2].as_slice(), contents[1].as_slice()].concat();
         let entries = [

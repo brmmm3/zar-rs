@@ -235,7 +235,7 @@ fn encrypted_reordered_blocks_are_checked_in_file_order() {
         .sum();
     let entry = crate::FileEntry::new(11, vec![4_000_002, 4_000_001])
         .unwrap()
-        .with_checksum(xxhash_rust::xxh3::xxh3_64(b"secondfirst"));
+        .with_checksum(crate::checksum::xxh3_64(b"secondfirst"));
     let logical = crate::LogicalHeader::new(vec![crate::TocChange::PutFile {
         path: ArchivePath::new("reordered").unwrap(),
         entry,
@@ -3996,7 +3996,7 @@ fn frame_decoding_rejects_bad_descriptors_and_small_output_limits() {
     let mut frame =
         crate::HeaderFrame::from_uncompressed(header.clone(), content, descriptor, 1).unwrap();
     assert_eq!(frame.uncompressed_size(), Some(content.len() as u64));
-    assert_eq!(frame.checksum(), xxhash_rust::xxh3::xxh3_64(&frame.payload));
+    assert_eq!(frame.checksum(), crate::checksum::xxh3_64(&frame.payload));
     assert_eq!(
         frame.uncompressed_encrypted(&key, 1024),
         Err(crate::FramingError::InvalidDescriptor)
@@ -4580,7 +4580,7 @@ fn small_file_packer_reuses_duplicates_and_flushes_incompatible_blocks() {
         next_index += 1;
         Ok(next_index)
     };
-    let checksum = |contents: &[u8]| xxhash_rust::xxh3::xxh3_64(contents);
+    let checksum = |contents: &[u8]| crate::checksum::xxh3_64(contents);
     let (index, offset, completed) = packer
         .add(b"abc".to_vec(), checksum(b"abc"), false, &mut allocate)
         .unwrap();

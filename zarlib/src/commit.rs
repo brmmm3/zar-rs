@@ -404,9 +404,9 @@ mod tests {
     use super::*;
     use std::io::Cursor;
 
+    use crate::checksum::xxh3_64;
     use crate::frames::HEADER_FRAME_FIXED_SIZE;
     use crate::{CommitHeader, ContentAead, EncryptionScope, UNENCRYPTED_DESCRIPTOR};
-    use xxhash_rust::xxh3::xxh3_64;
 
     fn empty_logical_header() -> Vec<u8> {
         LogicalHeader::default().encode().unwrap()

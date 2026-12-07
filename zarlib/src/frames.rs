@@ -22,9 +22,7 @@ fn compress_block(bytes: &[u8], level: i32) -> std::io::Result<Vec<u8>> {
     })
 }
 
-use xxhash_rust::xxh3::xxh3_64;
-
-use crate::{CommitHeader, FramingError};
+use crate::{CommitHeader, FramingError, checksum::xxh3_64};
 
 pub const MAX_ENCRYPTION_DESCRIPTOR_SIZE: usize = 64 * 1024;
 pub const UNENCRYPTED_DESCRIPTOR: [u8; 1] = [0];
