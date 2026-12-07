@@ -703,7 +703,7 @@ jobs:
           CXXFLAGS: ${{ startsWith(matrix.platform.target, 'x86_64-') && runner.os != 'Windows' && '-march=x86-64' || '' }}
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: ${{ matrix.platform.linker-env == 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER' && matrix.platform.linker || '' }}
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: ${{ matrix.platform.linker-env == 'CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER' && matrix.platform.linker || '' }}
-        run: cargo build --release --bins --locked --target ${{ matrix.platform.target }}
+        run: cargo +stable build --release --bins --locked --target ${{ matrix.platform.target }}
       - name: Package binaries (Unix)
         if: runner.os != 'Windows' && steps.reuse.outcome != 'success'
         shell: bash
