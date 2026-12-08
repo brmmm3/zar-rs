@@ -1,6 +1,8 @@
+import gzip
 import io
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr
@@ -14,8 +16,10 @@ from report_test_coverage import (
     collect_cpp,
     collect_java,
     collect_safely,
+    collect_c,
     command_failure,
     discover_modules,
+    ensure_python_coverage,
     main,
     markdown,
     parse_cobertura,
@@ -53,7 +57,7 @@ class CoverageReportTests(unittest.TestCase):
 
             self.assertEqual((module.covered, module.total, module.status), (2, 3, "Measured"))
 
-    def test_cpp_collector_reports_missing_tools_and_leaves_c_separate(self):
+    def test_cpp_collector_reports_missing_tools_without_marking_c(self):
         cpp = Module("cxxzarlib", "C++", Path("stream.cpp"), "lines")
         c = Module("luazarlib", "C", Path("lua.c"), "lines")
         with (
@@ -63,8 +67,67 @@ class CoverageReportTests(unittest.TestCase):
             collect_cpp([cpp, c], Path("/tmp"), Path("/tmp"))
         self.assertEqual(cpp.status, "Unavailable")
         self.assertIn("g++", cpp.detail)
-        self.assertEqual(c.status, "Unavailable")
-        self.assertIn("C compiler", c.detail)
+        self.assertEqual(c.status, "Not measured")
+
+    def test_c_collector_runs_lua_tests_and_collects_gcov(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "bindings/luazarlib"
+            source = package / "src/luazarlib.c"
+            source.parent.mkdir(parents=True)
+            source.touch()
+            module = Module("luazarlib", "C", source, "lines")
+            commands = []
+
+            def fake_run(command, *, cwd, **_kwargs):
+                commands.append(command)
+                if command[0] == "/usr/bin/pkg-config":
+                    output = "-I/usr/include/lua5.4" if "--cflags" in command else "-llua5.4"
+                    return subprocess.CompletedProcess(command, 0, output, "")
+                if command[0] == "/usr/bin/gcc" and "-c" in command:
+                    object_file = Path(command[command.index("-o") + 1])
+                    object_file.touch()
+                    object_file.with_suffix(".gcno").touch()
+                elif command[0] == "/usr/bin/lua5.4":
+                    note = root / "temp/lua-c-module/luazarlib.gcno"
+                    note.with_suffix(".gcda").touch()
+                elif command[0] == "/usr/bin/gcov":
+                    report = {
+                        "current_working_directory": str(cwd),
+                        "files": [
+                            {
+                                "file": str(source),
+                                "lines": [
+                                    {"line_number": 10, "count": 1},
+                                    {"line_number": 11, "count": 0},
+                                ],
+                            }
+                        ],
+                    }
+                    with gzip.open(cwd / "luazarlib.gcov.json.gz", "wt", encoding="utf-8") as file:
+                        json.dump(report, file)
+                return subprocess.CompletedProcess(command, 0, "", "")
+
+            with (
+                patch("report_test_coverage.sys.platform", "linux"),
+                patch(
+                    "report_test_coverage.shutil.which",
+                    side_effect=lambda name: {
+                        "gcc": "/usr/bin/gcc",
+                        "gcov": "/usr/bin/gcov",
+                        "pkg-config": "/usr/bin/pkg-config",
+                        "lua5.4": "/usr/bin/lua5.4",
+                    }.get(name),
+                ),
+                patch("report_test_coverage.ensure_czarlib", return_value=None),
+                patch("report_test_coverage.run", side_effect=fake_run),
+            ):
+                collect_c([module], root / "temp", root)
+
+            self.assertEqual((module.covered, module.total, module.status), (1, 2, "Measured"))
+            self.assertEqual(sum(command[0] == "/usr/bin/lua5.4" for command in commands), 4)
+            compile_command = next(command for command in commands if "-c" in command)
+            self.assertIn("--coverage", compile_command)
 
     def test_cpp_collector_reports_test_failure_instead_of_partial_success(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -139,6 +202,49 @@ class CoverageReportTests(unittest.TestCase):
             )
 
             self.assertEqual((module.covered, module.total, module.status), (7, 10, "Measured"))
+
+    def test_installs_missing_python_coverage_into_temporary_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            calls = []
+
+            def fake_run(command, *, cwd, env=None, **_kwargs):
+                calls.append((command, env))
+                if command[1:3] == ["-m", "pip"]:
+                    self.assertIn("--target", command)
+                    return subprocess.CompletedProcess(command, 0, "", "")
+                if env and "python-coverage" in env.get("PYTHONPATH", ""):
+                    return subprocess.CompletedProcess(command, 0, "", "")
+                return subprocess.CompletedProcess(command, 1, "", "No module named coverage")
+
+            output = io.StringIO()
+            with (
+                patch("report_test_coverage.run", side_effect=fake_run),
+                redirect_stderr(output),
+            ):
+                env, error = ensure_python_coverage(root / "temp", root)
+
+            self.assertIsNone(error)
+            self.assertIn("python-coverage", env["PYTHONPATH"])
+            self.assertEqual(len(calls), 3)
+            self.assertIn("installing it into this run's temporary directory", output.getvalue())
+
+    def test_reports_python_coverage_install_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            calls = []
+
+            def fake_run(command, **_kwargs):
+                calls.append(command)
+                return subprocess.CompletedProcess(
+                    command, 1, "", "Could not reach the package index"
+                )
+
+            with patch("report_test_coverage.run", side_effect=fake_run):
+                _env, error = ensure_python_coverage(root / "temp", root)
+
+            self.assertIn("Could not install Python coverage.py", error)
+            self.assertEqual(len(calls), 2)
 
     def test_maps_python_coverage_from_temporary_wheel_to_workspace_module(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -311,6 +417,19 @@ class CoverageReportTests(unittest.TestCase):
         self.assertIn("Running: echo coverage", output.getvalue())
         self.assertIn("Finished with exit code 0", output.getvalue())
 
+    def test_run_streams_and_captures_long_running_command_output(self):
+        output = io.StringIO()
+        with redirect_stderr(output):
+            result = run(
+                [sys.executable, "-c", "print('coverage build progress')"],
+                cwd=Path("."),
+                stream_output=True,
+            )
+
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("coverage build progress", result.stdout)
+        self.assertIn("coverage build progress", output.getvalue())
+
     def test_rust_report_retains_partial_coverage_when_tests_fail(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -380,9 +499,9 @@ class CoverageReportTests(unittest.TestCase):
                     result = main(["--output", str(output)], root=root)
 
             self.assertEqual(result, 1)
-            self.assertIn("[1/10] Discovering workspace packages", progress.getvalue())
-            self.assertIn("[2/10] Collecting Rust coverage", progress.getvalue())
-            self.assertIn("[10/10] Writing Markdown report", progress.getvalue())
+            self.assertIn("[1/11] Discovering workspace packages", progress.getvalue())
+            self.assertIn("[2/11] Collecting Rust coverage", progress.getvalue())
+            self.assertIn("[11/11] Writing Markdown report", progress.getvalue())
             report = output.read_text(encoding="utf-8")
             self.assertIn("test setup failed", report)
             self.assertIn("| core | src/lib.rs | Rust |", report)
