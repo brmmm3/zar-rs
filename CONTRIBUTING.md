@@ -36,6 +36,10 @@ Run the package coverage reporter from any directory:
 python3 scripts/report_test_coverage.py
 ```
 
+The first Rust coverage run may take substantially longer while it installs
+`llvm-tools-preview` and compiles the workspace with coverage instrumentation.
+Cargo output is streamed to the terminal during this step.
+
 It writes a per-module and per-package Markdown table to
 [`doc/test-coverage.md`](doc/test-coverage.md). Rust uses `cargo-llvm-cov`;
 other language packages use their available test runner and collector. The
@@ -47,9 +51,12 @@ package total is an unweighted average of measured module percentages. On Linux,
 C++ coverage uses matching GCC `g++` and `gcov`, an isolated instrumented
 Cargo build, and the native C++ integration tests. Java coverage uses JaCoCo
 with Maven and the Java 25 JDK; C# uses the test project's Coverlet collector.
-C and Lua coverage remain unavailable until their collectors are configured.
+C coverage builds and tests the Lua binding with GCC/gcov on Linux. Lua-language
+source coverage remains unavailable until LuaCov collection is configured.
 Progress and the current
 external command are printed to stderr while collection runs.
+If the active Python interpreter lacks `coverage.py`, the reporter installs it
+into the run's temporary directory and leaves the interpreter environment unchanged.
 
 Run the focused reporter tests with:
 

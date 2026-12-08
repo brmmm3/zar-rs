@@ -13,6 +13,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import date
@@ -260,20 +262,74 @@ def run(
     cwd: Path,
     env: dict[str, str] | None = None,
     timeout: int = 3600,
+    stream_output: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     display_command = (
         subprocess.list2cmdline(command) if os.name == "nt" else shlex.join(command)
     )
     print(f"  Running: {display_command}", file=sys.stderr, flush=True)
-    result = subprocess.run(
-        command,
-        cwd=cwd,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=timeout,
-    )
+    if stream_output:
+        process = subprocess.Popen(
+            command,
+            cwd=cwd,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+        )
+        output: list[str] = []
+
+        def forward_output() -> None:
+            if process.stdout is None:
+                return
+            with process.stdout:
+                for line in process.stdout:
+                    output.append(line)
+                    print(line, end="", file=sys.stderr, flush=True)
+
+        reader = threading.Thread(target=forward_output, daemon=True)
+        reader.start()
+        started = time.monotonic()
+        try:
+            while True:
+                remaining = timeout - (time.monotonic() - started)
+                if remaining <= 0:
+                    process.kill()
+                    process.wait()
+                    reader.join()
+                    raise subprocess.TimeoutExpired(command, timeout, output="".join(output))
+                try:
+                    returncode = process.wait(timeout=min(30, remaining))
+                    break
+                except subprocess.TimeoutExpired:
+                    if process.poll() is not None:
+                        returncode = process.returncode
+                        break
+                    elapsed = time.monotonic() - started
+                    print(
+                        f"  Still running after {elapsed:.0f}s...",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+            reader.join()
+        except BaseException:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+            reader.join()
+            raise
+        result = subprocess.CompletedProcess(command, returncode, "".join(output), "")
+    else:
+        result = subprocess.run(
+            command,
+            cwd=cwd,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=timeout,
+        )
     print(f"  Finished with exit code {result.returncode}.", file=sys.stderr, flush=True)
     return result
 
@@ -376,6 +432,7 @@ def collect_rust(modules: list[Module], temp: Path, root: Path) -> None:
         ],
         cwd=root,
         env=env,
+        stream_output=True,
     )
     test_failure = command_failure(result) if result.returncode else ""
     if result.returncode:
@@ -392,6 +449,7 @@ def collect_rust(modules: list[Module], temp: Path, root: Path) -> None:
             ],
             cwd=root,
             env=env,
+            stream_output=True,
         )
         if report_result.returncode:
             mark_unavailable(
@@ -426,9 +484,9 @@ def collect_python(modules: list[Module], temp: Path, root: Path) -> None:
     if maturin is None:
         mark_unavailable(modules, "Python", "maturin is not installed.")
         return
-    version = run([sys.executable, "-m", "coverage", "--version"], cwd=root)
-    if version.returncode:
-        mark_unavailable(modules, "Python", "Python coverage.py is not installed for the active interpreter.")
+    env, coverage_error = ensure_python_coverage(temp, root)
+    if coverage_error:
+        mark_unavailable(modules, "Python", coverage_error)
         return
     wheel_dir = temp / "python-wheels"
     install_dir = temp / "python-packages"
@@ -455,7 +513,6 @@ def collect_python(modules: list[Module], temp: Path, root: Path) -> None:
     if not wheels:
         mark_unavailable(modules, "Python", "maturin completed without producing a wheel.")
         return
-    env = os.environ.copy()
     env["COVERAGE_FILE"] = str(temp / ".coverage")
     install = run(
         [
@@ -512,6 +569,51 @@ def collect_python(modules: list[Module], temp: Path, root: Path) -> None:
         )
     except (OSError, ValueError, KeyError, TypeError) as error:
         mark_unavailable(modules, "Python", f"Could not parse coverage.py report: {error}")
+
+
+def ensure_python_coverage(
+    temp: Path, root: Path
+) -> tuple[dict[str, str], str | None]:
+    env = os.environ.copy()
+    command = [sys.executable, "-m", "coverage", "--version"]
+    version = run(command, cwd=root, env=env)
+    if version.returncode == 0:
+        return env, None
+
+    install_dir = temp / "python-coverage"
+    print(
+        "  coverage.py is missing; installing it into this run's temporary directory.",
+        file=sys.stderr,
+        flush=True,
+    )
+    install = run(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "--disable-pip-version-check",
+            "--target",
+            str(install_dir),
+            "coverage",
+        ],
+        cwd=root,
+        timeout=900,
+    )
+    if install.returncode:
+        return env, f"Could not install Python coverage.py: {command_failure(install)}"
+
+    python_path = str(install_dir)
+    if env.get("PYTHONPATH"):
+        python_path += os.pathsep + env["PYTHONPATH"]
+    env["PYTHONPATH"] = python_path
+    version = run(command, cwd=root, env=env)
+    if version.returncode:
+        return env, (
+            "Python coverage.py was installed but could not be loaded by the active interpreter: "
+            f"{command_failure(version)}"
+        )
+    return env, None
 
 
 def collect_go(modules: list[Module], temp: Path, root: Path) -> None:
@@ -740,7 +842,9 @@ def collect_lua(modules: list[Module], root: Path) -> None:
 
 
 def parse_gcov(reports: list[dict], modules: list[Module]) -> None:
-    relevant = {module.key: module for module in modules if module.language == "C++"}
+    relevant = {
+        module.key: module for module in modules if module.language in {"C", "C++"}
+    }
     counts: dict[Path, dict[int, bool]] = {}
     for report in reports:
         working_directory = Path(report["current_working_directory"])
@@ -759,8 +863,146 @@ def parse_gcov(reports: list[dict], modules: list[Module]) -> None:
             apply_counts(modules, path, sum(lines.values()), len(lines), "lines")
 
 
+def collect_gcov_reports(notes: list[Path], gcov: str, report_dir: Path) -> list[dict]:
+    report_dir.mkdir(parents=True)
+    reports = []
+    for note in notes:
+        if not note.with_suffix(".gcda").is_file():
+            continue
+        result = run([gcov, "--json-format", str(note)], cwd=report_dir, timeout=900)
+        if result.returncode:
+            raise ValueError(f"gcov failed: {command_failure(result)}")
+        files = list(report_dir.glob("*.gcov.json.gz"))
+        if len(files) != 1:
+            raise ValueError(f"gcov did not produce exactly one report for {note.name}.")
+        with gzip.open(files[0], "rt", encoding="utf-8") as report:
+            reports.append(json.load(report))
+        files[0].unlink()
+    return reports
+
+
+def collect_c(modules: list[Module], temp: Path, root: Path) -> None:
+    relevant = [module for module in modules if module.language == "C"]
+    if not relevant:
+        return
+    if not sys.platform.startswith("linux"):
+        mark_unavailable(modules, "C", "C gcov collection is currently supported on Linux only.")
+        return
+    compiler, gcov, pkg_config = (
+        shutil.which("gcc"),
+        shutil.which("gcov"),
+        shutil.which("pkg-config"),
+    )
+    if compiler is None or gcov is None:
+        mark_unavailable(modules, "C", "GCC and matching gcov are required for C coverage.")
+        return
+    if pkg_config is None:
+        mark_unavailable(modules, "C", "pkg-config is required to locate Lua 5.4 headers and libraries.")
+        return
+    interpreter = shutil.which("lua5.4")
+    if interpreter is None:
+        mark_unavailable(modules, "C", "Lua 5.4 is required to run the binding tests.")
+        return
+    build_error = ensure_czarlib(root, release=False)
+    if build_error:
+        mark_unavailable(modules, "C", f"Could not build the native C ABI library: {build_error}")
+        return
+
+    package = root / "bindings/luazarlib"
+    source = package / "src/luazarlib.c"
+    module_dir = temp / "lua-c-module"
+    module_dir.mkdir(parents=True)
+    flags = run([pkg_config, "--cflags", "lua5.4"], cwd=package)
+    libs = run([pkg_config, "--libs", "lua5.4"], cwd=package)
+    if flags.returncode or libs.returncode:
+        result = flags if flags.returncode else libs
+        mark_unavailable(
+            modules,
+            "C",
+            f"Could not locate Lua 5.4 development files with pkg-config: {command_failure(result)}",
+        )
+        return
+
+    object_file = module_dir / "luazarlib.o"
+    result = run(
+        [
+            compiler,
+            "-O0",
+            "--coverage",
+            "-std=c11",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-pthread",
+            "-fPIC",
+            *shlex.split(flags.stdout),
+            "-I",
+            str(root / "bindings/czarlib/include"),
+            "-c",
+            str(source),
+            "-o",
+            str(object_file),
+        ],
+        cwd=package,
+        timeout=900,
+    )
+    if result.returncode:
+        mark_unavailable(modules, "C", f"Could not build instrumented Lua binding: {command_failure(result)}")
+        return
+
+    library = module_dir / "_luazarlib.so"
+    result = run(
+        [
+            compiler,
+            "--coverage",
+            "-pthread",
+            "-shared",
+            str(object_file),
+            "-L",
+            str(root / "target/debug"),
+            "-lczarlib",
+            *shlex.split(libs.stdout),
+            "-o",
+            str(library),
+        ],
+        cwd=package,
+        timeout=900,
+    )
+    if result.returncode:
+        mark_unavailable(modules, "C", f"Could not link instrumented Lua binding: {command_failure(result)}")
+        return
+
+    env = os.environ.copy()
+    env["LUA_PATH"] = f"{package / '?.lua'};;"
+    env["LUA_CPATH"] = f"{module_dir / '?.so'};;"
+    native_path = str(root / "target/debug")
+    if env.get("LD_LIBRARY_PATH"):
+        native_path += os.pathsep + env["LD_LIBRARY_PATH"]
+    env["LD_LIBRARY_PATH"] = native_path
+    for test in (
+        "test.lua",
+        "test_compressed_stream.lua",
+        "test_recovery_stream.lua",
+        "test_rename.lua",
+    ):
+        result = run([interpreter, f"tests/{test}"], cwd=package, env=env, timeout=1800)
+        if result.returncode:
+            mark_unavailable(modules, "C", f"Lua binding test {test} failed: {command_failure(result)}")
+            return
+
+    notes = sorted(module_dir.glob("*.gcno"))
+    if not notes:
+        mark_unavailable(modules, "C", "Instrumented Lua binding produced no gcov notes.")
+        return
+    reports = collect_gcov_reports(notes, gcov, temp / "lua-gcov")
+    if not reports:
+        mark_unavailable(modules, "C", "Lua binding tests produced no gcov data.")
+        return
+    parse_gcov(reports, modules)
+    mark_unavailable(modules, "C", "No executed gcov data was produced for this C module.")
+
+
 def collect_cpp(modules: list[Module], temp: Path, root: Path) -> None:
-    mark_unavailable(modules, "C", "C compiler coverage instrumentation is not configured for this binding.")
     relevant = [module for module in modules if module.language == "C++"]
     if not relevant:
         return
@@ -820,23 +1062,10 @@ def collect_cpp(modules: list[Module], temp: Path, root: Path) -> None:
     if not notes:
         mark_unavailable(modules, "C++", "Instrumented C++ build produced no gcov notes.")
         return
-    gcov_dir = temp / "gcov"
-    gcov_dir.mkdir()
-    reports = []
-    for note in notes:
-        if not note.with_suffix(".gcda").is_file():
-            continue
-        result = run([gcov, "--json-format", str(note)], cwd=gcov_dir, timeout=900)
-        if result.returncode:
-            mark_unavailable(modules, "C++", f"gcov failed: {command_failure(result)}")
-            return
-        files = list(gcov_dir.glob("*.gcov.json.gz"))
-        if len(files) != 1:
-            mark_unavailable(modules, "C++", f"gcov did not produce exactly one report for {note.name}.")
-            return
-        with gzip.open(files[0], "rt", encoding="utf-8") as report:
-            reports.append(json.load(report))
-        files[0].unlink()
+    reports = collect_gcov_reports(notes, gcov, temp / "gcov")
+    if not reports:
+        mark_unavailable(modules, "C++", "No executed gcov data was produced for this C++ module.")
+        return
     parse_gcov(reports, modules)
     mark_unavailable(modules, "C++", "No executed gcov data was produced for this C++ module.")
 
@@ -947,7 +1176,7 @@ def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
     )
     args = parser.parse_args(argv)
     try:
-        total_steps = 10
+        total_steps = 11
         print(
             f"[1/{total_steps}] Discovering workspace packages and modules...",
             file=sys.stderr,
@@ -968,7 +1197,8 @@ def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
                 ("Java", ("Java",), collect_java, (temp, root)),
                 ("C#", ("C#",), collect_dotnet, (temp, root)),
                 ("Lua", ("Lua",), collect_lua, (root,)),
-                ("C/C++", ("C", "C++"), collect_cpp, (temp, root)),
+                ("C", ("C",), collect_c, (temp, root)),
+                ("C++", ("C++",), collect_cpp, (temp, root)),
             ]
             for step, (name, languages, collector, collector_args) in enumerate(
                 collectors, start=2
