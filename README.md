@@ -693,10 +693,6 @@ workspace manifests: [MIT](./LICENSE-MIT) or [Apache-2.0](./LICENSE-APACHE).
 
 ## AI assistance
 
-This project refactors an originally hand-written project. AI tools assisted
-with the refactoring and improvements to the code and documentation. Changes
-should be reviewed by people and validated with tests, with particular care
-for security-sensitive behavior.
+zar-rs is a new implementation based on an older project that was written entirely by hand. The code—including the application, tests, and workflows—and the documentation were generated using AI tools. GPT6.1-Terra was used for most of the development, with GPT6-Luna used for some parts.
 
-An independent security audit is not documented in this repository. AI
-assistance and automated tests are not substitutes for a security review.
+The project was developed over five weeks and contains approximately 222,000 lines of code, including comments and excluding blank lines. Only small portions of the code have been manually reviewed; the entire codebase has not been reviewed. Functionality is supported by extensive test coverage and manual testing. These tests provide evidence about the tested behavior, but do not replace a full code review.
