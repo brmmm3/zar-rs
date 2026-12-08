@@ -28,6 +28,7 @@ jobs:
   publish:
     name: Publish zar-rs Chocolatey packages
     runs-on: windows-latest
+    environment: chocolatey
     steps:
       - name: Check out release
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,6 +40,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
+          CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'

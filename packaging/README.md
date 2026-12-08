@@ -97,8 +97,7 @@ Use `/DSourceDir=target\<triple>\release` when building with `--target`, and
 for files, folders and `.zar` archives. Explorer passes multiple selections to
 the create actions. Verbs for opening and extracting archives appear only for supported archive formats
 (`.zar`, `.zip`, `.7z`, `.rar`, `.iso`, `.tar`, `.tgz`, `.gz`), **Mount Archive** appears only for `.zar` archives,
-and **Convert to ZAR** converts selected archives into `.zar` archives beside the originals (appearing only for folders
-and convertible archive formats: `.zip`, `.7z`, `.rar`, `.iso`, `.tar`, `.tgz`, `.gz`, and hidden for folders, `.zar`, and unsupported files).
+and **Convert to ZAR** converts selected archives into `.zar` archives beside the originals (appearing only for convertible archive formats: `.zip`, `.7z`, `.rar`, `.iso`, `.tar`, `.tgz`, `.gz`, and hidden for folders, `.zar`, and unsupported files).
 **Extract to archive folder** extracts `foo.zar` into a sibling folder named `foo`.
 The `.zar` file icon is generated from the PNG MIME icon.
 
