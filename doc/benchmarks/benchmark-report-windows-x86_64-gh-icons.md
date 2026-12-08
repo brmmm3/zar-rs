@@ -1,8 +1,8 @@
 # icons Archive Benchmark
 
-Run date: 2026-11-20T17:42:53+00:00
+Run date: 2026-12-07T18:21:36+00:00
 - Operating system: Windows-2025Server-10.0.26100-SP0
-- CPU: AMD EPYC 9V74 80-Core Processor (AMD64, 4 logical cores)
+- CPU: AMD EPYC 7763 64-Core Processor (AMD64, 4 logical cores)
 - Benchmark storage (Source and archives): Unknown (Windows reported no media type); model: Msft Virtual Disk; device: disk 1 (SAS)
 - Benchmark storage (Extraction output): Unknown (Windows reported no media type); model: Msft Virtual Disk; device: disk 1 (SAS)
 
@@ -18,14 +18,14 @@ Symbolic links excluded from path/size verification: 0
 
 | Format | Encryption | Cache | Archive size | Compression (min-max) | Extraction (min-max) | Extract 3 files (min-max) | Temp space (3 files) | CPU / RAM (compress) | CPU / RAM (extract) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| zarlib | No | hot | 23.5 MiB | 0.72-0.77 s (38.3-40.8 MiB/s) | 1.05-1.30 s (22.7-28.2 MiB/s) | 0.051-0.126 s | 0 B | 0 % / 0.03 GiB | 61 % / 0.08 GiB |
-| zarlib | Yes | hot | 23.5 MiB | 0.84-0.85 s (34.7-35.2 MiB/s) | 1.18-1.22 s (24.2-24.9 MiB/s) | 0.165-0.176 s | 0 B | 0 % / 0.08 GiB | 36 % / 0.12 GiB |
-| 7z | No | hot | 21.9 MiB | 2.27-2.42 s (12.2-13.0 MiB/s) | 2.96-3.09 s (9.5-10.0 MiB/s) | 0.285-0.288 s | 0 B | 38 % / 0.15 GiB | 21 % / 0.07 GiB |
-| 7z | Yes | hot | 21.9 MiB | 2.29-2.29 s (12.9-12.9 MiB/s) | 3.10-3.11 s (9.5-9.5 MiB/s) | 0.325-0.498 s | 0 B | 38 % / 0.15 GiB | 23 % / 0.07 GiB |
-| tar | No | hot | 35.4 MiB | 0.37-0.40 s (74.1-80.5 MiB/s) | 1.57-1.66 s (17.7-18.8 MiB/s) | 0.038-0.038 s | 0 B | N/A | 17 % / 0.01 GiB |
-| tar | Yes | hot | 35.4 MiB | 0.55-0.65 s (45.6-54.0 MiB/s) | 1.78-1.95 s (15.1-16.6 MiB/s) | 0.251-0.329 s | 0 B | 0 % / 0.03 GiB | 16 % / 0.01 GiB |
-| tar.gz | No | hot | 26.3 MiB | 1.34-1.34 s (22.0-22.0 MiB/s) | 1.62-1.74 s (16.9-18.2 MiB/s) | 0.129-0.130 s | 0 B | 14 % / 0.01 GiB | 16 % / 0.01 GiB |
-| tar.gz | Yes | hot | 26.3 MiB | 1.51-1.52 s (19.4-19.5 MiB/s) | 2.09-2.14 s (13.8-14.1 MiB/s) | 0.325-0.383 s | 0 B | 24 % / 0.01 GiB | 30 % / 0.01 GiB |
+| zarlib | No | hot | 23.5 MiB | 0.90-0.92 s (32.1-32.8 MiB/s) | 1.21-1.44 s (20.5-24.5 MiB/s) | 0.051-0.053 s | 0 B | 0 % / 0.03 GiB | 51 % / 0.09 GiB |
+| zarlib | Yes | hot | 23.5 MiB | 1.03-1.06 s (27.9-28.5 MiB/s) | 1.64-1.65 s (17.9-18.0 MiB/s) | 0.161-0.162 s | 0 B | 47 % / 0.10 GiB | 57 % / 0.11 GiB |
+| 7z | No | hot | 21.9 MiB | 2.21-2.24 s (13.1-13.4 MiB/s) | 3.39-3.41 s (8.6-8.7 MiB/s) | 0.265-0.336 s | 0 B | 37 % / 0.15 GiB | 22 % / 0.07 GiB |
+| 7z | Yes | hot | 21.9 MiB | 2.18-2.19 s (13.5-13.5 MiB/s) | 3.44-3.58 s (8.2-8.6 MiB/s) | 0.290-0.292 s | 0 B | 37 % / 0.16 GiB | 23 % / 0.07 GiB |
+| tar | No | hot | 35.4 MiB | 0.49-0.52 s (57.1-60.7 MiB/s) | 1.81-1.88 s (15.7-16.3 MiB/s) | 0.037-0.038 s | 0 B | 0 % / 0.00 GiB | 16 % / 0.01 GiB |
+| tar | Yes | hot | 35.4 MiB | 0.67-0.69 s (42.7-43.8 MiB/s) | 2.05-2.06 s (14.3-14.4 MiB/s) | 0.249-0.327 s | 0 B | 0 % / 0.00 GiB | 20 % / 0.01 GiB |
+| tar.gz | No | hot | 26.3 MiB | 1.43-1.45 s (20.3-20.7 MiB/s) | 1.91-2.03 s (14.6-15.4 MiB/s) | 0.119-0.120 s | 0 B | 16 % / 0.01 GiB | 18 % / 0.01 GiB |
+| tar.gz | Yes | hot | 26.3 MiB | 1.60-1.67 s (17.7-18.5 MiB/s) | 2.15-2.24 s (13.2-13.7 MiB/s) | 0.305-0.451 s | 0 B | 18 % / 0.01 GiB | 27 % / 0.01 GiB |
 
 
 
@@ -58,8 +58,9 @@ The time-series charts plot CPU and RAM on separate axes for compression and
 extraction, with one line per archive format (solid = plain, dashed = encrypted).
 The CPU model and operating system are collected from the host. Storage details
 describe the volumes holding the source/archive files and extraction output.
-The operating system may not expose physical media behind virtual or layered
-storage; such cases are identified as unknown or non-rotational/possibly virtual.
+On Linux, visible backing block devices are followed through layered storage.
+The operating system may not expose physical media; such cases are identified
+as unknown or non-rotational/possibly virtual.
 
 ## Method
 
@@ -70,7 +71,6 @@ storage; such cases are identified as unknown or non-rotational/possibly virtual
   `RAMMap.exe -Et` on Windows (elevation required). Cold runs are skipped with
   a warning when the privileges are missing.
 - The installed 7-Zip does not support the zstd codec (only forks such as 7-Zip-zstd do); the `7z-zstd` benchmark is skipped.
-- On this platform `zip`/`unzip` receive the password with `-P` instead of an interactive prompt.
 - `zarlib`: `zarc` release build, default Zstandard compression level 3;
   encrypted runs use AES-256-GCM and the default header-and-data scope.
 - `zip`: Info-ZIP recursive DEFLATE at level 6, storing symlinks as links on POSIX.
@@ -93,8 +93,7 @@ storage; such cases are identified as unknown or non-rotational/possibly virtual
   AES-256-GCM encryption. It is decrypted before extraction. A temporary
   self-signed RSA certificate is used to wrap the CMS content key; the
   temporary private key is deleted when the benchmark exits.
-- Compression and extraction are measured twice per hot-cache configuration
-  and once per cold-cache configuration. The report shows the minimum and
+- Compression and extraction are measured twice per hot-cache configuration and once per cold-cache configuration. The report shows the minimum and
   maximum runtime across those runs. If an archiver command fails in any
   repetition, its configuration is marked FAILED and its error is shown above;
   other runs continue. The runner waits 3 seconds between
@@ -104,14 +103,14 @@ storage; such cases are identified as unknown or non-rotational/possibly virtual
 
 ## Tool versions
 
-- `zarlib`: `0.15.0`
-- `cargo`: `cargo 1.100.0 (3acc79c0c 2026-11-05)`
+- `zarlib`: `0.20.0`
+- `cargo`: `cargo 1.100.1 (3acc79c0c 2026-11-05)`
 - `tar`: `bsdtar 3.8.9 - libarchive 3.8.9 zlib/1.2.13.1-motley liblzma/5.8.1 bz2lib/1.0.8 libzstd/1.5.7 cng/2.0 libb2/bundled`
 - `openssl`: `OpenSSL 3.6.5 29 Sep 2026 (Library: OpenSSL 3.6.5 29 Sep 2026)`
 - `7z`: `7-Zip 26.06 (x64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-11-06`
 - `gzip`: `gzip 1.15`
 - `unzip`: `UnZip 6.00 of 20 April 2009, by Info-ZIP.  Maintained by C. Spieler.  Send`
-- `zarc`: `zarc 0.15.0 (mimalloc)`
+- `zarc`: `zarc 0.20.0 (mimalloc)`
 
 The generated archives and temporary key material are removed after the run.
 The source ZAR archives remain in `testdata/`; extracted source trees remain in
