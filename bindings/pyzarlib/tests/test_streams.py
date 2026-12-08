@@ -267,6 +267,27 @@ def test_recoverable_stream_errors_and_retry_limits():
         pyzarlib.send_recoverable_stream(io.BytesIO(), BadFlush, max_reconnects=0)
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        BrokenPipeError("broken pipe"),
+        ConnectionAbortedError("aborted"),
+        TimeoutError("timed out"),
+        BlockingIOError("would block"),
+        EOFError("unexpected eof"),
+        OSError("without an errno"),
+    ],
+)
+def test_recoverable_stream_preserves_connector_error_kinds(error):
+    def connect():
+        raise error
+
+    with pytest.raises(type(error), match=str(error)):
+        pyzarlib.send_recoverable_stream(
+            io.BytesIO(), connect, max_reconnects=0, reconnect_delay_ms=0
+        )
+
+
 def test_recoverable_stream_propagates_destination_errors():
     left, right = socket.socketpair()
     left.settimeout(3)
@@ -365,6 +386,57 @@ def test_compressed_stream_errors_legacy_and_flush():
     damaged = pyzarlib.CompressedStream(io.BytesIO(b"invalid block"))
     with pytest.raises(RuntimeError):
         damaged.read(10)
+
+
+def test_compressed_stream_all_operations_fail_after_finish():
+    stream = pyzarlib.CompressedStream(io.BytesIO())
+    stream.finish()
+
+    for operation in (
+        lambda: stream.read(1),
+        lambda: stream.write(b"data"),
+        stream.flush,
+        stream.finish,
+        stream.last_written_block,
+        stream.last_read_block,
+        stream.next_write_block,
+    ):
+        with pytest.raises(ValueError, match="finished"):
+            operation()
+
+
+def test_stream_entry_and_metadata_validation():
+    def create(**kwargs):
+        pyzarlib.create_archive_from_streams(io.BytesIO(), [], **kwargs)
+
+    with pytest.raises(ValueError, match="path.*required"):
+        create(entries=[{"type": "directory"}])
+    with pytest.raises(ValueError, match="type.*required"):
+        create(entries=[{"path": "entry"}])
+    with pytest.raises(ValueError, match="unknown stream entry type"):
+        create(entries=[{"path": "entry", "type": "unsupported"}])
+    with pytest.raises(ValueError):
+        create(entries=[{"path": "../invalid", "type": "directory"}])
+    with pytest.raises(ValueError, match="major.*required"):
+        create(entries=[{"path": "device", "type": "character_device"}])
+    with pytest.raises(ValueError, match="minor.*required"):
+        create(entries=[{"path": "device", "type": "block_device", "major": 1}])
+
+    archive = io.BytesIO()
+
+    def create_archive(**kwargs):
+        pyzarlib.create_archive_from_streams(archive, [], **kwargs)
+
+    create_archive(
+        entries=[{"path": "directory", "type": "directory"}],
+        entry_metadata=[{"path": "directory", "platform": "unix"}],
+    )
+    assert archive.getvalue()
+
+
+def test_inspect_archive_stream_rejects_unknown_operation():
+    with pytest.raises(ValueError, match="operation must be"):
+        pyzarlib.inspect_archive_stream(io.BytesIO(), "unknown", limits={})
 
 
 class BrokenStream(io.BytesIO):

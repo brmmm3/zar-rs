@@ -488,6 +488,10 @@ def collect_python(modules: list[Module], temp: Path, root: Path) -> None:
     if coverage_error:
         mark_unavailable(modules, "Python", coverage_error)
         return
+    pytest_error = ensure_python_pytest(temp, root, env)
+    if pytest_error:
+        mark_unavailable(modules, "Python", pytest_error)
+        return
     wheel_dir = temp / "python-wheels"
     install_dir = temp / "python-packages"
     wheel_dir.mkdir()
@@ -614,6 +618,46 @@ def ensure_python_coverage(
             f"{command_failure(version)}"
         )
     return env, None
+
+
+def ensure_python_pytest(temp: Path, root: Path, env: dict[str, str]) -> str | None:
+    command = [sys.executable, "-m", "pytest", "--version"]
+    version = run(command, cwd=root, env=env)
+    if version.returncode == 0:
+        return None
+
+    install_dir = temp / "python-pytest"
+    print(
+        "  pytest is missing; installing it into this run's temporary directory.",
+        file=sys.stderr,
+        flush=True,
+    )
+    install = run(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "--disable-pip-version-check",
+            "--target",
+            str(install_dir),
+            "pytest",
+        ],
+        cwd=root,
+        env=env,
+        timeout=900,
+    )
+    if install.returncode:
+        return f"Could not install pytest: {command_failure(install)}"
+
+    python_path = str(install_dir)
+    if env.get("PYTHONPATH"):
+        python_path += os.pathsep + env["PYTHONPATH"]
+    env["PYTHONPATH"] = python_path
+    version = run(command, cwd=root, env=env)
+    if version.returncode:
+        return f"pytest was installed but could not be loaded: {command_failure(version)}"
+    return None
 
 
 def collect_go(modules: list[Module], temp: Path, root: Path) -> None:
@@ -827,7 +871,78 @@ def collect_dotnet(modules: list[Module], temp: Path, root: Path) -> None:
             mark_unavailable(modules, "C#", f"Could not parse Coverlet report: {error}")
 
 
-def collect_lua(modules: list[Module], root: Path) -> None:
+def ensure_luacov(
+    interpreter: str, temp: Path, root: Path, env: dict[str, str]
+) -> str | None:
+    command = [interpreter, "-e", "require('luacov.runner')"]
+    check = run(command, cwd=root, env=env)
+    if check.returncode == 0:
+        return None
+
+    luarocks = shutil.which("luarocks")
+    if luarocks is None:
+        return "LuaCov is unavailable and LuaRocks is not installed."
+    tree = temp / "luarocks"
+    print(
+        "  LuaCov is missing; installing it into this run's temporary directory.",
+        file=sys.stderr,
+        flush=True,
+    )
+    install = run(
+        [
+            luarocks,
+            "--lua-version=5.4",
+            f"--tree={tree}",
+            "install",
+            "luacov",
+        ],
+        cwd=root,
+        env=env,
+        timeout=900,
+    )
+    if install.returncode:
+        return f"Could not install LuaCov: {command_failure(install)}"
+
+    lua_share = tree / "share/lua/5.4"
+    lua_lib = tree / "lib/lua/5.4"
+    env["LUA_PATH"] = ";".join(
+        (
+            str(lua_share / "?.lua"),
+            str(lua_share / "?/init.lua"),
+            env.get("LUA_PATH", ""),
+        )
+    )
+    env["LUA_CPATH"] = ";".join(
+        (
+            str(lua_lib / "?.so"),
+            env.get("LUA_CPATH", ""),
+        )
+    )
+    check = run(command, cwd=root, env=env)
+    if check.returncode:
+        return f"LuaCov was installed but could not be loaded: {command_failure(check)}"
+    return None
+
+
+def parse_luacov_report(
+    report: str, modules: list[Module], source: Path
+) -> None:
+    summary = report.partition("Summary")[2]
+    row_pattern = re.compile(r"^\s*(.*?)\s+(\d+)\s+(\d+)\s+(\d+(?:\.\d+)?)%\s*$")
+    for line in summary.splitlines():
+        match = row_pattern.match(line)
+        if match and resolve_report_path(match.group(1), source.parent) == source.resolve():
+            covered, missed = int(match.group(2)), int(match.group(3))
+            apply_counts(modules, source, covered, covered + missed, "lines")
+            return
+    mark_unavailable(
+        modules,
+        "Lua",
+        f"LuaCov report did not contain line counts for {source}.",
+    )
+
+
+def collect_lua(modules: list[Module], temp: Path, root: Path) -> None:
     relevant = [module for module in modules if module.language == "Lua"]
     if not relevant:
         return
@@ -835,10 +950,74 @@ def collect_lua(modules: list[Module], root: Path) -> None:
     if interpreter is None:
         mark_unavailable(modules, "Lua", "Lua 5.4 interpreter is not installed.")
         return
-    if shutil.which("luacov") is None:
-        mark_unavailable(modules, "Lua", "LuaCov is not installed.")
+    package = root / "bindings/luazarlib"
+    module_dir = temp / "lua-c-module"
+    if not (module_dir / "_luazarlib.so").is_file():
+        mark_unavailable(
+            modules,
+            "Lua",
+            "The Lua native module was not built; Lua coverage requires the Lua binding test build.",
+        )
         return
-    mark_unavailable(modules, "Lua", "LuaCov report collection is not configured.")
+    source = package / "luazarlib.lua"
+    env = os.environ.copy()
+    env["LUA_PATH"] = f"{package / '?.lua'};;"
+    env["LUA_CPATH"] = f"{module_dir / '?.so'};;"
+    native_path = str(root / "target/debug")
+    if env.get("LD_LIBRARY_PATH"):
+        native_path += os.pathsep + env["LD_LIBRARY_PATH"]
+    env["LD_LIBRARY_PATH"] = native_path
+
+    luacov_error = ensure_luacov(interpreter, temp, root, env)
+    if luacov_error:
+        mark_unavailable(modules, "Lua", luacov_error)
+        return
+
+    stats_path = temp / "luacov.stats"
+    report_path = temp / "luacov.report"
+    config_path = temp / "luacov.config.lua"
+    config_path.write_text(
+        "return {\n"
+        f"  statsfile = {json.dumps(str(stats_path), ensure_ascii=False)},\n"
+        f"  reportfile = {json.dumps(str(report_path), ensure_ascii=False)},\n"
+        f"  modules = {{ luazarlib = {json.dumps(str(source), ensure_ascii=False)} }},\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    env["LUACOV_CONFIG"] = str(config_path)
+    for test in (
+        "test.lua",
+        "test_compressed_stream.lua",
+        "test_recovery_stream.lua",
+        "test_rename.lua",
+    ):
+        result = run(
+            [interpreter, "-lluacov", f"tests/{test}"],
+            cwd=package,
+            env=env,
+            timeout=1800,
+        )
+        if result.returncode:
+            mark_unavailable(
+                modules,
+                "Lua",
+                f"LuaCov test {test} failed: {command_failure(result)}",
+            )
+            return
+
+    result = run(
+        [interpreter, "-e", "require('luacov.reporter').report()"],
+        cwd=package,
+        env=env,
+        timeout=900,
+    )
+    if result.returncode:
+        mark_unavailable(modules, "Lua", f"Could not generate LuaCov report: {command_failure(result)}")
+        return
+    try:
+        parse_luacov_report(report_path.read_text(encoding="utf-8"), modules, source)
+    except OSError as error:
+        mark_unavailable(modules, "Lua", f"Could not read LuaCov report: {error}")
 
 
 def parse_gcov(reports: list[dict], modules: list[Module]) -> None:
@@ -1196,8 +1375,8 @@ def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
                 ("Node.js", ("JavaScript",), collect_node, (temp, root)),
                 ("Java", ("Java",), collect_java, (temp, root)),
                 ("C#", ("C#",), collect_dotnet, (temp, root)),
-                ("Lua", ("Lua",), collect_lua, (root,)),
                 ("C", ("C",), collect_c, (temp, root)),
+                ("Lua", ("Lua",), collect_lua, (temp, root)),
                 ("C++", ("C++",), collect_cpp, (temp, root)),
             ]
             for step, (name, languages, collector, collector_args) in enumerate(
