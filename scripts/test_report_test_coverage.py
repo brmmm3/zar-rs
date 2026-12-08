@@ -20,6 +20,8 @@ from report_test_coverage import (
     command_failure,
     discover_modules,
     ensure_python_coverage,
+    ensure_python_pytest,
+    collect_lua,
     main,
     markdown,
     parse_cobertura,
@@ -27,6 +29,7 @@ from report_test_coverage import (
     parse_go_profile,
     parse_gcov,
     parse_jacoco,
+    parse_luacov_report,
     parse_node_coverage,
     run,
 )
@@ -128,6 +131,68 @@ class CoverageReportTests(unittest.TestCase):
             self.assertEqual(sum(command[0] == "/usr/bin/lua5.4" for command in commands), 4)
             compile_command = next(command for command in commands if "-c" in command)
             self.assertIn("--coverage", compile_command)
+
+    def test_parses_luacov_summary_counts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "bindings/luazarlib/luazarlib.lua"
+            module = Module("luazarlib", "Lua", source, "lines")
+
+            parse_luacov_report(
+                f"Summary\nFile Hits Missed Coverage\n{source} 12 3 80.00%\nTotal 12 3 80.00%\n",
+                [module],
+                source,
+            )
+
+            self.assertEqual((module.covered, module.total, module.status), (12, 15, "Measured"))
+
+    def test_lua_collector_runs_tests_and_parses_luacov_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            temp = root / "temp"
+            package = root / "bindings/luazarlib"
+            module_dir = temp / "lua-c-module"
+            module_dir.mkdir(parents=True)
+            (module_dir / "_luazarlib.so").touch()
+            package.mkdir(parents=True)
+            source = package / "luazarlib.lua"
+            source.touch()
+            module = Module("luazarlib", "Lua", source, "lines")
+            commands = []
+
+            def fake_run(command, **_kwargs):
+                commands.append(command)
+                if command[:3] == ["/usr/bin/lua5.4", "-e", "require('luacov.reporter').report()"]:
+                    report_path = Path(_kwargs["env"]["LUACOV_CONFIG"]).parent / "luacov.report"
+                    report_path.write_text(
+                        f"Summary\n{source} 8 2 80.00%\n",
+                        encoding="utf-8",
+                    )
+                return subprocess.CompletedProcess(command, 0, "", "")
+
+            with (
+                patch(
+                    "report_test_coverage.shutil.which",
+                    side_effect=lambda name: {
+                        "lua5.4": "/usr/bin/lua5.4",
+                        "lua": None,
+                    }.get(name),
+                ),
+                patch("report_test_coverage.ensure_luacov", return_value=None),
+                patch("report_test_coverage.run", side_effect=fake_run),
+            ):
+                collect_lua([module], temp, root)
+
+            self.assertEqual((module.covered, module.total, module.status), (8, 10, "Measured"))
+            self.assertEqual(
+                [command[-1] for command in commands if len(command) == 3 and command[1] == "-lluacov"],
+                [
+                    "tests/test.lua",
+                    "tests/test_compressed_stream.lua",
+                    "tests/test_recovery_stream.lua",
+                    "tests/test_rename.lua",
+                ],
+            )
 
     def test_cpp_collector_reports_test_failure_instead_of_partial_success(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -244,6 +309,50 @@ class CoverageReportTests(unittest.TestCase):
                 _env, error = ensure_python_coverage(root / "temp", root)
 
             self.assertIn("Could not install Python coverage.py", error)
+            self.assertEqual(len(calls), 2)
+
+    def test_installs_missing_pytest_into_temporary_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {"PYTHONPATH": "/existing/python-path"}
+            calls = []
+
+            def fake_run(command, *, cwd, env=None, **_kwargs):
+                calls.append((command, env))
+                if command[1:3] == ["-m", "pip"]:
+                    self.assertIn("--target", command)
+                    self.assertEqual(command[-1], "pytest")
+                    return subprocess.CompletedProcess(command, 0, "", "")
+                if env and "python-pytest" in env.get("PYTHONPATH", ""):
+                    return subprocess.CompletedProcess(command, 0, "pytest 9.0.0", "")
+                return subprocess.CompletedProcess(command, 1, "", "No module named pytest")
+
+            output = io.StringIO()
+            with (
+                patch("report_test_coverage.run", side_effect=fake_run),
+                redirect_stderr(output),
+            ):
+                error = ensure_python_pytest(root / "temp", root, env)
+
+            self.assertIsNone(error)
+            self.assertIn("python-pytest", env["PYTHONPATH"])
+            self.assertIn("/existing/python-path", env["PYTHONPATH"])
+            self.assertEqual(len(calls), 3)
+            self.assertIn("installing it into this run's temporary directory", output.getvalue())
+
+    def test_reports_pytest_install_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            calls = []
+
+            def fake_run(command, **_kwargs):
+                calls.append(command)
+                return subprocess.CompletedProcess(command, 1, "", "Could not reach package index")
+
+            with patch("report_test_coverage.run", side_effect=fake_run):
+                error = ensure_python_pytest(root / "temp", root, {})
+
+            self.assertIn("Could not install pytest", error)
             self.assertEqual(len(calls), 2)
 
     def test_maps_python_coverage_from_temporary_wheel_to_workspace_module(self):
