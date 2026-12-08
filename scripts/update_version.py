@@ -33,7 +33,7 @@ FIXED_FILES = (
     "packaging/windows/zar-rs.iss",
     "README.md",
     "packaging/README.md",
-    "deploy-nuget.sh",
+    "packaging/windows/deploy-nuget.sh",
     "packaging/linux/arch/PKGBUILD",
     *(f"packaging/windows/scoop/{name}.json" for name in PACKAGE_NAMES),
     *(
@@ -65,7 +65,8 @@ def winget_manifest_paths(root: Path) -> tuple[Path, ...]:
     version_directories = [
         path
         for path in package_directory.iterdir()
-        if path.is_dir() and all((path / filename).is_file() for filename in WINGET_FILES)
+        if path.is_dir()
+        and all((path / filename).is_file() for filename in WINGET_FILES)
     ]
     if len(version_directories) != 1:
         raise ValueError(
@@ -298,7 +299,7 @@ def plan_updates(root: Path, version: str) -> dict[Path, str]:
         rf"(winget\\Brmmm3\.ZarRs\\){VERSION_PATTERN}(\r?$)",
         version,
     )
-    path = root / "deploy-nuget.sh"
+    path = root / "packaging/windows/deploy-nuget.sh"
     updated[path] = replace_field(
         original[path], rf"(-p:PackageVersion=){VERSION_PATTERN}([ \t\r\n])", version
     )
