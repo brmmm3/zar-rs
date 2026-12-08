@@ -20,7 +20,8 @@ SUPPORTED_EXTENSIONS = frozenset(
 
 
 class ConvertToZarMenuProvider(GObject.GObject, Nautilus.MenuProvider):
-    def get_file_items(self, files):
+    def get_file_items(self, *args):
+        files = args[-1] if args else []
         if not files:
             return []
 
@@ -37,7 +38,6 @@ class ConvertToZarMenuProvider(GObject.GObject, Nautilus.MenuProvider):
             name="ZarRs::ConvertToZar",
             label="Convert to ZAR",
             tip="Convert selected supported archive files to ZAR",
-            icon="zarg",
         )
         item.connect("activate", self._convert_files, paths)
         return [item]

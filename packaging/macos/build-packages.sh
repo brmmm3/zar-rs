@@ -110,13 +110,17 @@ make_app() {
 
 make_services() {
     local services="$WORK/Services"
-    local action title bundle script
+    local action title send_file_type send_file_type_xml bundle script
     rm -rf "$services"
     mkdir -p "$services"
-    while IFS='|' read -r action title; do
+    while IFS='|' read -r action title send_file_type; do
         bundle="$services/ZAR - $title.workflow"
         mkdir -p "$bundle/Contents"
         script="exec \"/Applications/Zarg.app/Contents/Resources/zarg-context\" \"/Applications/Zarg.app/Contents/MacOS/zarg\" - $action \"\$@\""
+        send_file_type_xml=""
+        if [ -n "$send_file_type" ]; then
+            send_file_type_xml="$(printf '            <key>NSSendFileTypes</key>\n            <array>\n                <string>%s</string>\n            </array>' "$send_file_type")"
+        fi
         cat > "$bundle/Contents/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -142,6 +146,7 @@ make_services() {
             <array>
                 <string>public.file-url</string>
             </array>
+$send_file_type_xml
         </dict>
     </array>
 </dict>
@@ -196,7 +201,7 @@ extract-to|Extract to...
 extract-to-folder|Extract to archive folder
 test|Test Archive
 create|Create Archive...
-convert-to-zar|Convert to ZAR
+convert-to-zar|Convert to ZAR|public.archive
 EOF
 }
 

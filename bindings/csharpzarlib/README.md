@@ -90,6 +90,11 @@ The release workflow also builds the `ZarLib.x64` and `ZarLib.arm64` packages
 with native binaries for `win-x64` and `win-arm64`, respectively. Packages
 built with `NativeLibraryPath` include only the library for the specified
 `RuntimeIdentifier`; other runtimes still need their own compatible library.
+The manually triggered **Build and upload Windows NuGet packages** workflow
+rebuilds these packages from the selected workflow branch or tag and uploads
+them to an existing release whose version matches the project. Existing release
+assets are replaced only when explicitly requested. GitHub release uploads do
+not replace an already published NuGet.org package version.
 For example, to bundle a locally built Linux x64 library:
 
 ```sh

@@ -6,9 +6,11 @@ import platform
 import plistlib
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import textwrap
+import types
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -30,6 +32,17 @@ def workflow_step(workflow, name):
 
 
 class FileManagerContextTests(unittest.TestCase):
+    def test_windows_convert_action_applies_only_to_supported_file_extensions(self):
+        installer = (
+            run_packaging.ROOT / "packaging/windows/zar-rs.iss"
+        ).read_text(encoding="utf-8")
+        filter_line = next(
+            line for line in installer.splitlines()
+            if line.startswith("#define ConvertToZarAppliesTo ")
+        )
+        self.assertIn("System.FileExtension:=.zip", filter_line)
+        self.assertNotIn("System.ItemType:=directory", filter_line)
+
     def test_context_dispatch_preserves_selection_and_reports_failure(self):
         helper = run_packaging.ROOT / "packaging/context-action.sh"
         with tempfile.TemporaryDirectory() as temp:
@@ -138,6 +151,78 @@ class FileManagerContextTests(unittest.TestCase):
                 self.assertTrue(
                     (extracted / f"usr/share/nautilus/scripts/ZAR - {title}").is_symlink()
                 )
+            self.assertFalse(
+                (extracted / "usr/share/nautilus/scripts/ZAR - Convert to ZAR").exists()
+            )
+            self.assertTrue(
+                (extracted / "usr/share/nautilus-python/extensions/zar_rs_convert.py").is_file()
+            )
+
+    def test_nautilus_convert_menu_filters_folders_and_dispatches_files(self):
+        class FakeMenuItem:
+            def __init__(self, **kwargs):
+                self.kwargs = kwargs
+
+            def connect(self, _signal, callback, paths):
+                self.callback = callback
+                self.paths = paths
+
+        class FakeFile:
+            def __init__(self, path, is_directory=False):
+                self.path = path
+                self.directory = is_directory
+
+            def is_directory(self):
+                return self.directory
+
+            def get_location(self):
+                return self
+
+            def get_path(self):
+                return self.path
+
+        fake_gi = types.ModuleType("gi")
+        fake_gi.require_version = lambda *_args: None
+        fake_repository = types.ModuleType("gi.repository")
+        fake_repository.GObject = type(
+            "GObjectModule", (), {"GObject": type("GObject", (), {})}
+        )
+        fake_repository.Nautilus = type(
+            "NautilusModule",
+            (),
+            {"MenuProvider": type("MenuProvider", (), {}), "MenuItem": FakeMenuItem},
+        )
+        spec = importlib.util.spec_from_file_location(
+            "nautilus_convert_extension",
+            run_packaging.ROOT / "packaging/linux/nautilus-convert-extension.py",
+        )
+        module = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(
+            sys.modules, {"gi": fake_gi, "gi.repository": fake_repository}
+        ):
+            spec.loader.exec_module(module)
+
+        provider = module.ConvertToZarMenuProvider()
+        self.assertEqual(provider.get_file_items([FakeFile("/tmp/folder", True)]), [])
+        self.assertEqual(provider.get_file_items([FakeFile("/tmp/readme.txt")]), [])
+        items = provider.get_file_items(
+            [FakeFile("/tmp/archive.ZIP"), FakeFile("/tmp/backup.tar.gz")]
+        )
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].kwargs["label"], "Convert to ZAR")
+        with mock.patch.object(module.subprocess, "Popen") as popen:
+            items[0].callback(None, items[0].paths)
+        popen.assert_called_once_with(
+            [
+                "zarg",
+                "--context",
+                "convert-to-zar",
+                "--",
+                "/tmp/archive.ZIP",
+                "/tmp/backup.tar.gz",
+            ],
+            start_new_session=True,
+        )
 
     def test_thunar_upgrades_unmodified_actions_without_replacing_custom_commands(self):
         source = run_packaging.ROOT / "packaging/linux/install-thunar-actions.py"
@@ -163,6 +248,7 @@ class FileManagerContextTests(unittest.TestCase):
         self.assertEqual(actions["2026061005"].findtext("patterns"), "*.zar")
         self.assertIn("2026061011", actions)
         self.assertIn("2026061012", actions)
+        self.assertNotIn("2026061010", actions)
         module.merge_actions(existing, ET.parse(template).getroot())
         self.assertEqual(len(existing.findall("action")), len(actions))
 
@@ -178,7 +264,7 @@ class FileManagerContextTests(unittest.TestCase):
         self.assertIn("application/zip;", files["archives"]["Desktop Entry"]["MimeType"])
         self.assertEqual(files["zar"]["Desktop Entry"]["MimeType"], "application/x-zar;")
         self.assertNotIn("application/x-zar;", files["convert"]["Desktop Entry"]["MimeType"])
-        self.assertIn("inode/directory;", files["convert"]["Desktop Entry"]["MimeType"])
+        self.assertNotIn("inode/directory;", files["convert"]["Desktop Entry"]["MimeType"])
         for parser in files.values():
             for section in parser.sections():
                 if section.startswith("Desktop Action "):
@@ -216,6 +302,10 @@ class FileManagerContextTests(unittest.TestCase):
                 with (bundle / "Info.plist").open("rb") as file:
                     info = plistlib.load(file)
                 self.assertEqual(info["NSServices"][0]["NSMenuItem"]["default"], f"ZAR/{title}")
+                if action == "convert-to-zar":
+                    self.assertEqual(info["NSServices"][0]["NSSendFileTypes"], ["public.archive"])
+                else:
+                    self.assertNotIn("NSSendFileTypes", info["NSServices"][0])
                 with (bundle / "document.wflow").open("rb") as file:
                     workflow = plistlib.load(file)
                 command = workflow["workflowActions"][0]["actionParameters"]["script"]
