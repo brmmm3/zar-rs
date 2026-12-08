@@ -727,7 +727,9 @@ physical commit order.
 Timestamp options are opt-in. Creation- or access-time recording fails if the
 filesystem does not provide it for a stored entry. Access times depend on
 filesystem policies and may change during reads. Imported archives use
-staging-time filesystem timestamps, and extraction does not restore them.
+staging-time filesystem timestamps. ZAR extraction with `restore_metadata=True`
+restores recorded modification and access times; creation-time restoration is
+platform-dependent.
 `save_user=True` records the current user in the commit; it is disabled by
 default for both creation and addition, including overlay additions.
 

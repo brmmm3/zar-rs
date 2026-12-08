@@ -5874,6 +5874,135 @@ fn access_time_is_captured_before_file_contents_are_read() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn extraction_restores_recorded_timestamps_for_files_and_directories() {
+    use std::fs::{File, FileTimes};
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("input");
+    let nested = input.join("nested");
+    std::fs::create_dir_all(&nested).unwrap();
+    let file = nested.join("file.txt");
+    std::fs::write(&file, b"first").unwrap();
+    let first_modified = UNIX_EPOCH + Duration::from_secs(1_600_000_000);
+    let first_accessed = UNIX_EPOCH + Duration::from_secs(1_600_000_100);
+    let directory_time = UNIX_EPOCH + Duration::from_secs(1_500_000_000);
+    File::open(&file)
+        .unwrap()
+        .set_times(
+            FileTimes::new()
+                .set_modified(first_modified)
+                .set_accessed(first_accessed),
+        )
+        .unwrap();
+    for path in [&input, &nested] {
+        File::open(path)
+            .unwrap()
+            .set_times(FileTimes::new().set_modified(directory_time))
+            .unwrap();
+    }
+    let archive = dir.path().join("archive.zar");
+    let archive = archive.to_str().unwrap();
+    create_archive_with_password_progress_and_special_files(
+        archive,
+        std::slice::from_ref(&input),
+        false,
+        EncodingOptions::default(),
+        None,
+        None,
+        CreateInputOptions {
+            save_modification_time: true,
+            save_access_time: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    std::fs::write(&file, b"second").unwrap();
+    let second_modified = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    File::open(&file)
+        .unwrap()
+        .set_times(FileTimes::new().set_modified(second_modified))
+        .unwrap();
+    add_archive_with_encoding_progress_and_options(
+        archive,
+        std::slice::from_ref(&input),
+        EncodingOptions::default(),
+        None,
+        AddInputOptions {
+            save_modification_time: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    let mut opts = options(CollisionPolicy::Error, ExistingPolicy::Error);
+    opts.restore_metadata = false;
+    opts.to = Some("00000001");
+    let default_output = dir.path().join("default");
+    extract_archive_with_progress(archive, &default_output, opts, None, None).unwrap();
+    assert_ne!(
+        std::fs::metadata(default_output.join("input/nested/file.txt"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        first_modified
+    );
+    opts.restore_metadata = true;
+    let old_output = dir.path().join("old");
+    extract_archive_with_progress(archive, &old_output, opts, None, None).unwrap();
+    let restored_file = old_output.join("input/nested/file.txt");
+    let metadata = std::fs::metadata(&restored_file).unwrap();
+    assert_eq!(metadata.modified().unwrap(), first_modified);
+    assert_eq!(metadata.accessed().unwrap(), first_accessed);
+    for path in ["input", "input/nested"] {
+        assert_eq!(
+            std::fs::metadata(old_output.join(path))
+                .unwrap()
+                .modified()
+                .unwrap(),
+            directory_time
+        );
+    }
+    let single = dir.path().join("single.txt");
+    extract_single_file_through(
+        archive,
+        "input/nested/file.txt",
+        &single,
+        &PasswordSet::default(),
+        Some("00000001"),
+    )
+    .unwrap();
+    assert_ne!(
+        std::fs::metadata(single).unwrap().modified().unwrap(),
+        first_modified
+    );
+
+    opts.to = None;
+    let latest_output = dir.path().join("latest");
+    extract_archive_with_progress(archive, &latest_output, opts, None, None).unwrap();
+    assert_eq!(
+        std::fs::metadata(latest_output.join("input/nested/file.txt"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        second_modified
+    );
+    let existing = latest_output.join("input/nested/file.txt");
+    let unchanged = UNIX_EPOCH + Duration::from_secs(1_400_000_000);
+    File::open(&existing)
+        .unwrap()
+        .set_times(FileTimes::new().set_modified(unchanged))
+        .unwrap();
+    opts.existing_policy = ExistingPolicy::Skip;
+    extract_archive_with_progress(archive, &latest_output, opts, None, None).unwrap();
+    assert_eq!(
+        std::fs::metadata(existing).unwrap().modified().unwrap(),
+        unchanged
+    );
+}
+
 #[test]
 fn extraction_handles_existing_policies_and_dry_run() {
     let fixture = Fixture::new();

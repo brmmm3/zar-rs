@@ -161,7 +161,10 @@ pub trait Progress: Send + Sync {
     fn is_interactive(&self) -> bool {
         false
     }
-    fn warning(&self, _message: &str) {}
+    /// Report a warning; the default writes it to standard error.
+    fn warning(&self, message: &str) {
+        eprintln!("{message}");
+    }
     fn confirm_overwrite(
         &self,
         prompt: &str,

@@ -5,6 +5,13 @@ until a version is released.
 
 ## Unreleased
 
+### Fixed
+
+- Restore recorded modification and access times when metadata restoration is
+  requested during ZAR extraction. Restore creation times for files and
+  directories on supported Windows and Apple filesystems, and warn when
+  creation times cannot be restored.
+
 ## 0.20.0 - 2026-12-06
 
 ### Added
