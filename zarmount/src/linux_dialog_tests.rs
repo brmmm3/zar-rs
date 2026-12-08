@@ -53,6 +53,36 @@ fn click_text(
     closes
 }
 
+fn press_alt(
+    app: &mut App,
+    context: &egui::Context,
+    frame: &mut eframe::Frame,
+    key: egui::Key,
+) -> bool {
+    let mut output = context.run_ui(
+        egui::RawInput {
+            events: vec![
+                egui::Event::ModifiersChanged(egui::Modifiers::ALT),
+                egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::ALT,
+                },
+            ],
+            ..Default::default()
+        },
+        |ui| app.ui(ui, frame),
+    );
+    let closes = output
+        .viewport_output
+        .get(&egui::ViewportId::ROOT)
+        .is_some_and(|output| output.commands.contains(&egui::ViewportCommand::Close));
+    output.textures_delta.clear();
+    closes
+}
+
 #[test]
 fn settings_use_first_valid_entry_for_each_field() {
     let mut theme = None;
@@ -247,6 +277,62 @@ fn empty_ask_path_is_rejected_when_mount_is_clicked() {
     let mut frame = eframe::Frame::_new_kittest();
     click_text(&mut app, &context, &mut frame, "Mount");
     assert_eq!(app.error.as_deref(), Some("Enter a mount path."));
+}
+
+#[test]
+fn ask_and_password_submit_actions_write_results_and_close() {
+    let context = egui::Context::default();
+    let mut frame = eframe::Frame::_new_kittest();
+    let mut ask = App {
+        dialog: Dialog::Ask {
+            path: "/tmp/mount".into(),
+        },
+        error: None,
+        icon_theme: IconTheme::default(),
+        settings_path: PathBuf::new(),
+    };
+    assert!(click_text(&mut ask, &context, &mut frame, "Mount"));
+
+    let mut password = App {
+        dialog: Dialog::Password { rows: Vec::new() },
+        error: None,
+        icon_theme: IconTheme::default(),
+        settings_path: PathBuf::new(),
+    };
+    assert!(click_text(&mut password, &context, &mut frame, "Open"));
+}
+
+#[test]
+fn alt_shortcuts_submit_settings_and_close_about_dialog() {
+    let context = egui::Context::default();
+    let mut ask = App {
+        dialog: Dialog::Ask {
+            path: "/tmp/mount".into(),
+        },
+        error: None,
+        icon_theme: IconTheme::default(),
+        settings_path: PathBuf::new(),
+    };
+    let mut frame = eframe::Frame::_new_kittest();
+    assert!(press_alt(&mut ask, &context, &mut frame, egui::Key::M));
+
+    let context = egui::Context::default();
+    let mut password = App {
+        dialog: Dialog::Password { rows: Vec::new() },
+        error: None,
+        icon_theme: IconTheme::default(),
+        settings_path: PathBuf::new(),
+    };
+    assert!(press_alt(&mut password, &context, &mut frame, egui::Key::O));
+
+    let context = egui::Context::default();
+    let mut about = App {
+        dialog: Dialog::About,
+        error: None,
+        icon_theme: IconTheme::default(),
+        settings_path: PathBuf::new(),
+    };
+    assert!(press_alt(&mut about, &context, &mut frame, egui::Key::C));
 }
 
 #[test]

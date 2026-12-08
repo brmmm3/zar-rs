@@ -156,6 +156,17 @@ mod tests {
         unsafe { DefSubclassProc(window, message, wparam, lparam) }
     }
 
+    unsafe extern "system" fn stop_default_caption_action(
+        _window: HWND,
+        _message: u32,
+        _wparam: WPARAM,
+        _lparam: LPARAM,
+        _subclass_id: usize,
+        _data: usize,
+    ) -> LRESULT {
+        0
+    }
+
     #[test]
     fn move_defers_paint_and_resumes_on_exit() {
         let count = AtomicUsize::new(0);
@@ -327,6 +338,39 @@ mod tests {
                 &position as *const _ as LPARAM,
             );
             assert_eq!(count.load(Ordering::Relaxed), 2);
+            assert_ne!(DestroyWindow(window), 0);
+        }
+    }
+
+    #[test]
+    fn caption_click_resets_move_state_after_default_processing() {
+        let window = unsafe {
+            CreateWindowExW(
+                0,
+                windows_sys::core::w!("STATIC"),
+                windows_sys::core::w!(""),
+                0,
+                0,
+                0,
+                100,
+                100,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        };
+        assert!(!window.is_null());
+        unsafe {
+            assert_ne!(
+                SetWindowSubclass(window, Some(stop_default_caption_action), 3, 0),
+                0
+            );
+            assert_ne!(
+                SetWindowSubclass(window, Some(window_proc), SUBCLASS_ID, 0),
+                0
+            );
+            SendMessageW(window, WM_NCLBUTTONDOWN, HTCAPTION as WPARAM, 0);
             assert_ne!(DestroyWindow(window), 0);
         }
     }

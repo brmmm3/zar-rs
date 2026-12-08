@@ -1,6 +1,9 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
 mod extraction_checksum;
+#[cfg(test)]
+#[path = "file_dialog.rs"]
+mod file_dialog;
 mod password_store;
 mod settings;
 mod theme;

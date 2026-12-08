@@ -763,3 +763,7 @@ fn file_type_label(name: &str) -> String {
         "File".into()
     }
 }
+
+#[cfg(test)]
+#[path = "file_dialog_tests.rs"]
+mod tests;
