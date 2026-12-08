@@ -928,6 +928,40 @@ fn context_create_keeps_all_selected_files_and_folders() {
 }
 
 #[test]
+fn context_create_dialog_waits_for_main_window_before_showing() {
+    let directory = tempfile::tempdir().unwrap();
+    let input_path = directory.path().join("input.txt");
+    std::fs::write(&input_path, b"test").unwrap();
+    let mut app = ZargApp::from_context_action(
+        ContextAction::Create,
+        vec![input_path],
+        &crate::settings::Settings::default(),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+
+    for (time, should_render) in [(0.0, false), (0.29, false), (0.31, true)] {
+        let mut rendered = false;
+        let output = context.run_ui(
+            egui::RawInput {
+                time: Some(time),
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1200.0, 680.0),
+                )),
+                ..Default::default()
+            },
+            |ui| rendered = app.should_render_operation_dialog(ui.ctx()),
+        );
+        output.drop_without_applying_deltas();
+        assert_eq!(
+            rendered, should_render,
+            "unexpected dialog readiness at time {time}"
+        );
+    }
+}
+
+#[test]
 fn dialog_focus_is_requested_on_open_and_reopen_but_not_while_open() {
     let context = egui::Context::default();
     context.set_embed_viewports(false);

@@ -19,6 +19,8 @@ use dialogs::benchmark::BenchmarkState;
 use dialogs::diff::DiffDialog;
 use dialogs::find::FindState;
 
+const CONTEXT_CREATE_DIALOG_DELAY: Duration = Duration::from_millis(300);
+
 fn native_drop_position(frame: &eframe::Frame, context: &egui::Context) -> Option<egui::Pos2> {
     #[cfg(any(windows, target_os = "linux"))]
     {
@@ -1703,6 +1705,8 @@ pub struct ZargApp {
     read_archive: String,
     displayed_window_title: Option<String>,
     startup_focus_requested: bool,
+    delay_context_create_dialog: bool,
+    context_create_dialog_show_after: Option<f64>,
     imported_archive_dir: Option<tempfile::TempDir>,
     working_archive_dir: Option<tempfile::TempDir>,
     overlay_cache: Option<OverlayCache>,
@@ -1848,6 +1852,8 @@ impl Default for ZargApp {
             read_archive: String::new(),
             displayed_window_title: None,
             startup_focus_requested: false,
+            delay_context_create_dialog: false,
+            context_create_dialog_show_after: None,
             imported_archive_dir: None,
             working_archive_dir: None,
             overlay_cache: None,
@@ -2175,6 +2181,7 @@ impl ZargApp {
                     };
                     app.operation = app.new_operation_form(OperationKind::NewArchive, &archive);
                     app.operation.input_paths = paths;
+                    app.delay_context_create_dialog = action == ContextAction::Create;
                     if action == ContextAction::Add {
                         app.status = "Choose a new archive destination.".to_owned();
                     }
@@ -6431,6 +6438,22 @@ impl ZargApp {
         self.show_operation_now(kind);
     }
 
+    fn should_render_operation_dialog(&mut self, context: &egui::Context) -> bool {
+        if self.delay_context_create_dialog {
+            let now = context.input(|input| input.time);
+            let show_after = *self
+                .context_create_dialog_show_after
+                .get_or_insert(now + CONTEXT_CREATE_DIALOG_DELAY.as_secs_f64());
+            if now < show_after {
+                context.request_repaint_after(Duration::from_secs_f64(show_after - now));
+                return false;
+            }
+            self.delay_context_create_dialog = false;
+            self.context_create_dialog_show_after = None;
+        }
+        true
+    }
+
     fn add_dropped_paths(&mut self, paths: Vec<PathBuf>) -> bool {
         self.add_dropped_paths_to(paths, None)
     }
@@ -8852,7 +8875,9 @@ impl eframe::App for ZargApp {
                 self.rename_dialog = Some((original, name));
             }
         }
-        self.render_operation_dialog(&context);
+        if self.should_render_operation_dialog(&context) {
+            self.render_operation_dialog(&context);
+        }
         self.render_archive_info(&context);
         self.render_open_password_dialog(&context);
         self.render_unlock_commits_dialog(&context);
