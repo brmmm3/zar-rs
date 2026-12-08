@@ -1,5 +1,9 @@
 fn main() {
-    cxx_build::bridge("src/lib.rs")
+    let mut build = cxx_build::bridge("src/lib.rs");
+    if std::env::var_os("ZAR_CXX_GCOV").as_deref() == Some(std::ffi::OsStr::new("1")) {
+        build.flag("--coverage").flag("-fprofile-update=atomic");
+    }
+    build
         .file("src/stream.cpp")
         .file("src/controls.cpp")
         .include("include")
@@ -8,6 +12,7 @@ fn main() {
         .warnings(true)
         .compile("cxxzarlib");
 
+    println!("cargo:rerun-if-env-changed=ZAR_CXX_GCOV");
     println!("cargo:rerun-if-changed=src/lib.rs");
     println!("cargo:rerun-if-changed=src/stream.cpp");
     println!("cargo:rerun-if-changed=src/controls.cpp");

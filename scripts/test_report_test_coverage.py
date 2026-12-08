@@ -11,6 +11,8 @@ from unittest.mock import patch
 from report_test_coverage import (
     Module,
     collect_rust,
+    collect_cpp,
+    collect_java,
     collect_safely,
     command_failure,
     discover_modules,
@@ -19,6 +21,7 @@ from report_test_coverage import (
     parse_cobertura,
     parse_coverage_py,
     parse_go_profile,
+    parse_gcov,
     parse_jacoco,
     parse_node_coverage,
     run,
@@ -26,6 +29,72 @@ from report_test_coverage import (
 
 
 class CoverageReportTests(unittest.TestCase):
+    def test_gcov_merges_instrumented_lines_across_objects(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "bindings/cxxzarlib/src/stream.cpp"
+            module = Module("cxxzarlib", "C++", source, "lines")
+            reports = [
+                {"current_working_directory": str(root), "files": [
+                    {"file": "bindings/cxxzarlib/src/stream.cpp", "lines": [
+                        {"line_number": 10, "count": 0},
+                        {"line_number": 11, "count": 2},
+                    ]}
+                ]},
+                {"current_working_directory": str(root), "files": [
+                    {"file": str(source), "lines": [
+                        {"line_number": 10, "count": 3},
+                        {"line_number": 12, "count": 0},
+                    ]}
+                ]},
+            ]
+
+            parse_gcov(reports, [module])
+
+            self.assertEqual((module.covered, module.total, module.status), (2, 3, "Measured"))
+
+    def test_cpp_collector_reports_missing_tools_and_leaves_c_separate(self):
+        cpp = Module("cxxzarlib", "C++", Path("stream.cpp"), "lines")
+        c = Module("luazarlib", "C", Path("lua.c"), "lines")
+        with (
+            patch("report_test_coverage.sys.platform", "linux"),
+            patch("report_test_coverage.shutil.which", return_value=None),
+        ):
+            collect_cpp([cpp, c], Path("/tmp"), Path("/tmp"))
+        self.assertEqual(cpp.status, "Unavailable")
+        self.assertIn("g++", cpp.detail)
+        self.assertEqual(c.status, "Unavailable")
+        self.assertIn("C compiler", c.detail)
+
+    def test_cpp_collector_reports_test_failure_instead_of_partial_success(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            module = Module("cxxzarlib", "C++", root / "stream.cpp", "lines")
+
+            def fake_run(command, **_kwargs):
+                if command[0] == "cargo":
+                    debug = root / "cxx-target/debug"
+                    debug.mkdir(parents=True)
+                    (debug / "libcxxzarlib.a").touch()
+                    include = debug / "build/binding/out/cxxbridge/include"
+                    (include / "cxxzarlib/src").mkdir(parents=True)
+                    (include / "cxxzarlib/src/lib.rs.h").touch()
+                    (include / "rust").mkdir()
+                    (include / "rust/cxx.h").touch()
+                if command[0] == str(root / "test_cpp_api"):
+                    return subprocess.CompletedProcess(command, 1, "", "test failed")
+                return subprocess.CompletedProcess(command, 0, "", "")
+
+            with (
+                patch("report_test_coverage.sys.platform", "linux"),
+                patch("report_test_coverage.shutil.which", side_effect=lambda name: f"/usr/bin/{name}"),
+                patch("report_test_coverage.run", side_effect=fake_run),
+            ):
+                collect_cpp([module], root, root)
+            self.assertEqual(module.status, "Unavailable")
+            self.assertIn("test_cpp_api failed", module.detail)
+            self.assertIsNone(module.covered)
+
     def test_discovers_package_sources_but_skips_tests_and_examples(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -121,6 +190,8 @@ class CoverageReportTests(unittest.TestCase):
             report.write_text(
                 '<coverage><packages><package><classes><class filename="ZarLibrary.cs">'
                 '<lines><line number="1" hits="1"/><line number="2" hits="0"/></lines>'
+                '</class><class filename="ZarLibrary.cs">'
+                '<lines><line number="2" hits="1"/><line number="3" hits="0"/></lines>'
                 "</class></classes></package></packages></coverage>",
                 encoding="utf-8",
             )
@@ -128,7 +199,7 @@ class CoverageReportTests(unittest.TestCase):
 
             parse_cobertura(report, [module], "C#", root)
 
-            self.assertEqual((module.covered, module.total), (1, 2))
+            self.assertEqual((module.covered, module.total), (2, 3))
 
     def test_parses_jacoco_sourcefile_line_counters(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -148,6 +219,36 @@ class CoverageReportTests(unittest.TestCase):
             parse_jacoco(report, [module], root)
 
             self.assertEqual((module.covered, module.total), (7, 10))
+
+    def test_java_collector_uses_fresh_data_and_rejects_stale_reports(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            modules = []
+            for artifact in ("jzarlib-ffm", "jzarlib-jni"):
+                package = root / "bindings" / artifact
+                report = package / "target/site/jacoco/jacoco.xml"
+                report.parent.mkdir(parents=True)
+                report.write_text("<report/>", encoding="utf-8")
+                modules.append(Module(artifact, "Java", package / "src/main/java/A.java", "lines"))
+
+            def fake_run(command, *, cwd, **_kwargs):
+                if command[0] == "mvn":
+                    self.assertFalse((cwd / "target/site/jacoco/jacoco.xml").exists())
+                    data_file = root / f"{cwd.name}-jacoco.exec"
+                    self.assertIn(f"-Djacoco.destFile={data_file}", command)
+                    self.assertIn(f"-Djacoco.dataFile={data_file}", command)
+                    self.assertFalse(any(arg.startswith("-DargLine=") for arg in command))
+                return subprocess.CompletedProcess(command, 0, "", "")
+
+            with (
+                patch("report_test_coverage.shutil.which", return_value="/usr/bin/mvn"),
+                patch("report_test_coverage.ensure_czarlib", return_value=None),
+                patch("report_test_coverage.run", side_effect=fake_run),
+            ):
+                collect_java(modules, root, root)
+            for module in modules:
+                self.assertEqual(module.status, "Unavailable")
+                self.assertIn("JaCoCo did not produce", module.detail)
 
     def test_parses_node_percentage_without_fabricated_line_counts(self):
         with tempfile.TemporaryDirectory() as directory:
