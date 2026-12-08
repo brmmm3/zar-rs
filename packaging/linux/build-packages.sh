@@ -91,11 +91,12 @@ stage_files() {
             "ZAR - Extract to archive folder" \
             "ZAR - Test Archive" \
             "ZAR - Create Archive..." \
-            "ZAR - Convert to ZAR" \
             "ZAR - Mount Archive"; do
             ln -s /usr/libexec/zar-rs/nautilus-script \
                 "$stage/usr/share/nautilus/scripts/$script_name"
         done
+        install -Dm644 "$HERE/nautilus-convert-extension.py" \
+            "$stage/usr/share/nautilus-python/extensions/zar_rs_convert.py"
         install -Dm644 "$HERE/thunar-uca.xml" \
             "$stage/usr/share/zar-rs/thunar-uca.xml"
         install -Dm755 "$HERE/install-thunar-actions.py" \
@@ -126,7 +127,7 @@ Architecture: $DEB_ARCH
 Installed-Size: $size
 Depends: libc6, libgcc-s1
 Recommends: xdg-desktop-portal, libgl1, libxkbcommon0, libwayland-client0, libx11-6,
- python3, shared-mime-info
+ python3, python3-nautilus, shared-mime-info
 Maintainer: Martin Bammer <mrbm74@gmail.com>
 Homepage: https://github.com/brmmm3/zar-rs
 Description: ZAR archive command-line tool and archive manager
