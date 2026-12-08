@@ -15,6 +15,7 @@
     <RepositoryUrl>https://github.com/brmmm3/zar-rs</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Authors>Martin Bammer</Authors>
     <Copyright>Copyright (c) 2026 Martin Bammer</Copyright>
     <PackageTags>zar archive compression deduplication</PackageTags>
     <PackageReleaseNotes>https://github.com/brmmm3/zar-rs/releases/tag/0.20.0</PackageReleaseNotes>
