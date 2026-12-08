@@ -43,9 +43,12 @@ report lists unsupported or failed measurements with reasons. It exits nonzero
 if any module is unmeasured or any test/collector command fails. Install the
 relevant language runtime and coverage collector before rerunning. Node's
 built-in reporter provides percentages rather than line counts, so the Node
-package total is an unweighted average of measured module percentages. Native
-C/C++, Lua, and C# coverage are reported unavailable until their respective
-compiler instrumentation or collector is configured. Progress and the current
+package total is an unweighted average of measured module percentages. On Linux,
+C++ coverage uses matching GCC `g++` and `gcov`, an isolated instrumented
+Cargo build, and the native C++ integration tests. Java coverage uses JaCoCo
+with Maven and the Java 25 JDK; C# uses the test project's Coverlet collector.
+C and Lua coverage remain unavailable until their collectors are configured.
+Progress and the current
 external command are printed to stderr while collection runs.
 
 Run the focused reporter tests with:

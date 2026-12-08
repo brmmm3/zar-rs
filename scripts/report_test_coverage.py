@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import os
 import re
@@ -233,6 +234,7 @@ def parse_cobertura(
     source_root: Path | None = None,
 ) -> None:
     root = ET.parse(xml_path).getroot()
+    counts: dict[Path, dict[int, bool]] = {}
     for cls in root.findall(".//class"):
         filename = cls.get("filename")
         if not filename:
@@ -241,10 +243,15 @@ def parse_cobertura(
         module = next((item for item in modules if item.language == language and item.key == path), None)
         if module is None:
             continue
-        lines = cls.findall("./lines/line")
-        total = len(lines)
-        covered = sum(1 for line in lines if int(line.get("hits", "0")) > 0)
-        apply_counts(modules, path, covered, total, "lines")
+        lines = counts.setdefault(path, {})
+        for line in cls.findall("./lines/line"):
+            number = int(line.attrib["number"])
+            hits = int(line.attrib["hits"])
+            if number < 1 or hits < 0:
+                raise ValueError(f"invalid Cobertura line data for {path}")
+            lines[number] = lines.get(number, False) or hits > 0
+    for path, lines in counts.items():
+        apply_counts(modules, path, sum(lines.values()), len(lines), "lines")
 
 
 def run(
@@ -582,6 +589,8 @@ def collect_java(modules: list[Module], temp: Path, root: Path) -> None:
         return
     for artifact in ("jzarlib-ffm", "jzarlib-jni"):
         package = root / "bindings" / artifact
+        data_file = temp / f"{artifact}-jacoco.exec"
+        xml_path = package / "target/site/jacoco/jacoco.xml"
         if artifact == "jzarlib-jni":
             native_build = run(
                 ["sh", "build-native.sh", "--skip-czarlib-build"],
@@ -595,6 +604,7 @@ def collect_java(modules: list[Module], temp: Path, root: Path) -> None:
                     command_failure(native_build),
                 )
                 continue
+        xml_path.unlink(missing_ok=True)
         result = run(
             [
                 "mvn",
@@ -603,12 +613,12 @@ def collect_java(modules: list[Module], temp: Path, root: Path) -> None:
                 "org.jacoco:jacoco-maven-plugin:0.8.14:prepare-agent",
                 "test",
                 "org.jacoco:jacoco-maven-plugin:0.8.14:report",
-                "-DargLine=@{argLine} --enable-native-access=ALL-UNNAMED",
+                f"-Djacoco.destFile={data_file}",
+                f"-Djacoco.dataFile={data_file}",
             ],
             cwd=package,
             timeout=1800,
         )
-        xml_path = package / "target/site/jacoco/jacoco.xml"
         if result.returncode:
             mark_modules_unavailable(
                 modules,
@@ -729,12 +739,106 @@ def collect_lua(modules: list[Module], root: Path) -> None:
     mark_unavailable(modules, "Lua", "LuaCov report collection is not configured.")
 
 
-def collect_cpp(modules: list[Module], root: Path) -> None:
-    relevant = [module for module in modules if module.language in {"C", "C++"}]
+def parse_gcov(reports: list[dict], modules: list[Module]) -> None:
+    relevant = {module.key: module for module in modules if module.language == "C++"}
+    counts: dict[Path, dict[int, bool]] = {}
+    for report in reports:
+        working_directory = Path(report["current_working_directory"])
+        for entry in report["files"]:
+            path = resolve_report_path(entry["file"], working_directory)
+            if path not in relevant:
+                continue
+            lines = counts.setdefault(path, {})
+            for line in entry["lines"]:
+                number, count = line["line_number"], line["count"]
+                if type(number) is not int or number < 1 or type(count) is not int or count < 0:
+                    raise ValueError(f"invalid gcov line data for {path}")
+                lines[number] = lines.get(number, False) or count > 0
+    for path, lines in counts.items():
+        if lines:
+            apply_counts(modules, path, sum(lines.values()), len(lines), "lines")
+
+
+def collect_cpp(modules: list[Module], temp: Path, root: Path) -> None:
+    mark_unavailable(modules, "C", "C compiler coverage instrumentation is not configured for this binding.")
+    relevant = [module for module in modules if module.language == "C++"]
     if not relevant:
         return
-    mark_unavailable(modules, "C", "C compiler coverage instrumentation is not configured for this binding.")
-    mark_unavailable(modules, "C++", "C++ compiler coverage instrumentation is not configured for this binding.")
+    if not sys.platform.startswith("linux"):
+        mark_unavailable(modules, "C++", "C++ gcov collection is currently supported on Linux only.")
+        return
+    compiler, gcov = shutil.which("g++"), shutil.which("gcov")
+    if compiler is None or gcov is None:
+        mark_unavailable(modules, "C++", "GCC g++ and matching gcov are required for C++ coverage.")
+        return
+
+    build_dir = temp / "cxx-target"
+    env = os.environ.copy()
+    env["ZAR_CXX_GCOV"] = "1"
+    env["CXX"] = compiler
+    env["CARGO_BUILD_RUSTC_WRAPPER"] = ""
+    result = run(
+        ["cargo", "build", "--locked", "--profile", "test", "-p", "cxxzarlib", "--target-dir", str(build_dir)],
+        cwd=root,
+        env=env,
+        timeout=3600,
+    )
+    if result.returncode:
+        mark_unavailable(modules, "C++", f"Could not build instrumented C++ binding: {command_failure(result)}")
+        return
+    library = build_dir / "debug/libcxxzarlib.a"
+    includes = [
+        path for path in (build_dir / "debug/build").rglob("cxxbridge/include")
+        if (path / "cxxzarlib/src/lib.rs.h").is_file()
+        and (path / "rust/cxx.h").is_file()
+    ]
+    if not library.is_file() or len(includes) != 1:
+        mark_unavailable(modules, "C++", "Instrumented static library or unique CXX bridge headers not found.")
+        return
+    tests = root / "bindings/cxxzarlib/tests"
+    for name in ("test_cpp_api", "test_stream", "test_stream_bridge", "test_recovery"):
+        executable = temp / name
+        result = run(
+            [
+                compiler, "-std=c++17", "--coverage", "-Wall", "-Wextra", "-Werror",
+                "-I", str(root / "bindings/cxxzarlib/include"), "-I", str(includes[0]),
+                str(tests / f"{name}.cpp"), str(library),
+                "-ldl", "-lpthread", "-lm", "-o", str(executable),
+            ],
+            cwd=root,
+            timeout=900,
+        )
+        if result.returncode:
+            mark_unavailable(modules, "C++", f"Could not build {name}: {command_failure(result)}")
+            return
+        result = run([str(executable)], cwd=temp, timeout=1800)
+        if result.returncode:
+            mark_unavailable(modules, "C++", f"{name} failed: {command_failure(result)}")
+            return
+
+    notes = sorted((build_dir / "debug/build").rglob("*.gcno"))
+    if not notes:
+        mark_unavailable(modules, "C++", "Instrumented C++ build produced no gcov notes.")
+        return
+    gcov_dir = temp / "gcov"
+    gcov_dir.mkdir()
+    reports = []
+    for note in notes:
+        if not note.with_suffix(".gcda").is_file():
+            continue
+        result = run([gcov, "--json-format", str(note)], cwd=gcov_dir, timeout=900)
+        if result.returncode:
+            mark_unavailable(modules, "C++", f"gcov failed: {command_failure(result)}")
+            return
+        files = list(gcov_dir.glob("*.gcov.json.gz"))
+        if len(files) != 1:
+            mark_unavailable(modules, "C++", f"gcov did not produce exactly one report for {note.name}.")
+            return
+        with gzip.open(files[0], "rt", encoding="utf-8") as report:
+            reports.append(json.load(report))
+        files[0].unlink()
+    parse_gcov(reports, modules)
+    mark_unavailable(modules, "C++", "No executed gcov data was produced for this C++ module.")
 
 
 def collect_safely(
@@ -817,7 +921,7 @@ def markdown(
         "",
         f"Generated: {generated.isoformat()}",
         "",
-        "Coverage is collected from package tests where a collector is available. Rust, Python, Java, and C# use lines; Go uses statements. Node reports percentage-only line coverage, so its package total is the unweighted average of measured files. Unavailable measurements are listed with a reason.",
+        "Coverage is collected from package tests where a collector is available. Rust, Python, Java, C#, and C++ use lines; Go uses statements. Node reports percentage-only line coverage, so its package total is the unweighted average of measured files. Unavailable measurements are listed with a reason.",
         "",
         "| Package | Module | Language | Covered / total | Coverage | Status |",
         "| --- | --- | --- | ---: | ---: | --- |",
@@ -864,7 +968,7 @@ def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
                 ("Java", ("Java",), collect_java, (temp, root)),
                 ("C#", ("C#",), collect_dotnet, (temp, root)),
                 ("Lua", ("Lua",), collect_lua, (root,)),
-                ("C/C++", ("C", "C++"), collect_cpp, (root,)),
+                ("C/C++", ("C", "C++"), collect_cpp, (temp, root)),
             ]
             for step, (name, languages, collector, collector_args) in enumerate(
                 collectors, start=2

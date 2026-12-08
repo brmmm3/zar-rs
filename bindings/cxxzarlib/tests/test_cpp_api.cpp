@@ -550,11 +550,13 @@ void test_extract_policies_memory_and_encryption() {
         "check_archive",
         R"({"archive":"encrypted.zar","password":"wrong"})",
         "authentication");
-    expect_error(
+    auto locked = invoke(
         "extract_archive",
-        R"({"archive":"encrypted.zar","destination":"locked"})",
-        "password");
-    require(!fs::exists("locked"), "failed encrypted extraction created output");
+        R"({"archive":"encrypted.zar","destination":"locked"})");
+    require(locked.find("input/alpha.txt") == std::string::npos,
+            "locked extraction exposed an entry from an unreadable header");
+    require(!fs::exists("locked/input/alpha.txt"),
+            "locked extraction restored an encrypted file");
     copy_file("encrypted.zar", "encrypted-before-failed-add.zar");
     expect_error(
         "add_archive",
