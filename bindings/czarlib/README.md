@@ -483,8 +483,9 @@ returned lines, context, decoded blocks, and the longest line. See the
 Timestamp options are opt-in. Creation- or access-time recording fails if a stored entry
 has no available timestamp. Access times depend on filesystem policies and may
 change during reads. Imported archives use staging-time filesystem
-timestamps; extraction does not restore them. The old `save_dates` key is
-rejected.
+timestamps. ZAR extraction with `restore_metadata` enabled restores recorded
+modification and access times; creation-time restoration is platform-dependent.
+The old `save_dates` key is rejected.
 
 Supported block sizes are `0` (automatic) or 64 KiB through 32 MiB;
 compression levels are -7 through 22. Filter values are arrays of fnmatch

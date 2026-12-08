@@ -90,8 +90,10 @@ The remaining-character indicator and validation messages help correct input.
 - **Save modification times**, **Save creation times**, **Save access times:**
   record the selected timestamps. Creation or access time must be available
   for each stored entry when selected. Access times may be affected by
-  filesystem policy and reading the files. Timestamps can be displayed but
-  are not restored during extraction.
+  filesystem policy and reading the files. ZAR extraction restores recorded
+  modification and access times when **Restore metadata** is selected.
+  Creation times are restored for files and directories on Windows and Apple
+  platforms when supported; otherwise it warns.
 - **Include named pipes and device nodes:** store supported special entries;
   otherwise they are skipped with warnings.
 - **Strict input validation:** reject symbolic links and unsupported input
@@ -234,8 +236,8 @@ extraction.
 ![Extract Advanced tab](../doc/media/zarg-extract-advanced.png)
 
 - **Dry run:** plan extraction without writing files.
-- **Restore metadata:** restore supported owner, group, and permissions;
-  recorded timestamps are not restored.
+- **Restore metadata:** restore supported owner, group, permissions, and
+  recorded ZAR timestamps, subject to platform support.
 - **Restore symbolic links:** create stored links whose targets stay within
   the extraction root. Only enable this for archives you trust.
 - **Restore device nodes:** create stored Unix character and block devices;

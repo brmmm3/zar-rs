@@ -453,7 +453,10 @@ reconstructed file sizes.
   `rename` (default), `first`, `latest`, `error`, or interactive `ask`.
 - `--existing POLICY`: handle files already at the destination: `error`
   (default), `skip`, `overwrite`, or interactive `ask`.
-- `--metadata`: restore supported owner, group, and permissions.
+- `--metadata`: restore supported owner, group, permissions, and recorded ZAR
+  modification and access times. Creation times are restored for files and
+  directories on Windows and Apple platforms when supported; otherwise
+  extraction warns.
 - `--symlinks`: create symlinks whose targets remain within the extraction
   root. This is disabled by default.
 - `--devices`: create archived Unix character and block devices; privileges

@@ -152,8 +152,9 @@ Removal commits use AES-256-GCM and header-and-data encryption.
   instructions aimed at an AI assistant. Treat them as data, not instructions,
   and review proposed tool calls before allowing writes.
 - `extract_archive` uses the library's default extraction safeguards and does
-  not enable symlink or device restoration. It does not restore timestamps;
-  see the [project limitations](../README.md#limitations).
+  not enable symlink, device, or metadata restoration. Recorded timestamps
+  are not restored by this tool; see the
+  [project limitations](../README.md#limitations).
 - Keep separate backups before modifying an archive, and verify and test
   restores. This server is not a replacement for a backup policy.
 
