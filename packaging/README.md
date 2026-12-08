@@ -67,7 +67,8 @@ It preserves file line endings, third-party dependency versions, and changelog
 history, and updates the current `Brmmm3.ZarRs` winget manifests and version
 directory. It does not create Git tags or publish.
 Scoop, Chocolatey and winget checksums are deliberately left unchanged. After the
-release assets are published, update them before publishing or installing the packages:
+release assets are published, update them before using the repository package
+definitions:
 
 ```sh
 python3 scripts/update_checksums.py 0.20.0 --dry-run
@@ -79,6 +80,9 @@ and winget, and defaults to the Scoop manifest version when no version is
 provided. It also resolves that release tag to its commit and refreshes the
 Arch PKGBUILD source archive checksum. Both scripts prepare and validate all
 manifest edits before writing files.
+The Chocolatey publishing workflow checks out the release tag and replaces
+its installer checksums in the runner with hashes of the downloaded release
+assets, verified against GitHub's release digests, before packing.
 
 ## Windows (Inno Setup)
 
