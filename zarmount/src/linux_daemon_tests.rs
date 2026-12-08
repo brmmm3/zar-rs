@@ -1,6 +1,7 @@
 use super::*;
 use ksni::{MenuItem, Tray as _};
 use std::os::unix::fs::{PermissionsExt, symlink};
+use zarlib::operations::{EncodingOptions, create_archive_with_encoding};
 
 fn request(archive: PathBuf, mountpoint: Option<PathBuf>, cwd: PathBuf) -> Request {
     Request {
@@ -169,6 +170,16 @@ fn mount_requests_validate_paths_and_password_specs_before_starting_fuse() {
     let error = create_mount(bad_password_spec, &mut Vec::new(), &mut 1, temp.path()).unwrap_err();
     assert!(error.contains("--password-for must be COMMIT_ID=PATH"));
 
+    let mut empty_password_path = request(
+        archive.clone(),
+        Some(mountpoint.clone()),
+        temp.path().to_owned(),
+    );
+    empty_password_path.password_for.push("00000001=".into());
+    let error =
+        create_mount(empty_password_path, &mut Vec::new(), &mut 1, temp.path()).unwrap_err();
+    assert!(error.contains("--password-for requires a password file path"));
+
     let error = create_mount(
         request(archive, None, temp.path().to_owned()),
         &mut Vec::new(),
@@ -178,6 +189,45 @@ fn mount_requests_validate_paths_and_password_specs_before_starting_fuse() {
     .unwrap_err();
     assert!(!error.is_empty());
     assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 3);
+}
+
+#[test]
+fn mount_request_checks_id_overflow_after_normalizing_password_paths() {
+    let temp = tempfile::tempdir().unwrap();
+    let input = temp.path().join("input.txt");
+    let archive = temp.path().join("archive.zar");
+    fs::write(&input, b"archive contents").unwrap();
+    create_archive_with_encoding(
+        archive.to_str().unwrap(),
+        std::slice::from_ref(&input),
+        false,
+        EncodingOptions::default(),
+    )
+    .unwrap();
+    let mountpoint = temp.path().join("mount");
+    let mut request = request(archive, Some(mountpoint.clone()), temp.path().to_owned());
+    request.password_for.push("00000001=password.txt".into());
+
+    let mut next_id = u64::MAX;
+    let error = create_mount(request, &mut Vec::new(), &mut next_id, temp.path()).unwrap_err();
+    assert_eq!(error, "too many mounts");
+    assert!(mountpoint.is_dir());
+    assert_eq!(fs::read_dir(mountpoint).unwrap().count(), 0);
+}
+
+#[test]
+fn asked_mount_cleans_up_its_temporary_directory_when_dialog_fails() {
+    let temp = tempfile::tempdir().unwrap();
+    let runtime = temp.path().join("runtime");
+    fs::create_dir(&runtime).unwrap();
+    let archive = temp.path().join("archive.zar");
+    fs::write(&archive, b"archive placeholder").unwrap();
+    let mut request = request(archive, None, temp.path().to_owned());
+    request.ask = true;
+
+    let error = create_mount(request, &mut Vec::new(), &mut 1, &runtime).unwrap_err();
+    assert!(error.contains("ask dialog failed"));
+    assert_eq!(fs::read_dir(&runtime).unwrap().count(), 0);
 }
 
 #[test]
@@ -257,4 +307,110 @@ fn tray_metadata_icon_and_menu_actions_are_consistent() {
         }
     }
     assert!(menu.next().is_none());
+}
+
+#[test]
+fn tray_menu_handles_empty_mounts_and_closed_action_receivers() {
+    let (sender, receiver) = mpsc::channel();
+    drop(receiver);
+    let mut tray = Tray {
+        mounts: Vec::new(),
+        actions: sender,
+    };
+    let menu = tray.menu();
+    assert!(!matches!(menu.first(), Some(MenuItem::Separator)));
+    for item in menu {
+        let MenuItem::Standard(item) = item else {
+            panic!("global tray actions should be standard items");
+        };
+        (item.activate)(&mut tray);
+    }
+
+    let (sender, receiver) = mpsc::channel();
+    drop(receiver);
+    let mut tray = Tray {
+        mounts: vec![(3, "archive.zar".into())],
+        actions: sender,
+    };
+    let MenuItem::SubMenu(archive) = tray.menu().remove(0) else {
+        panic!("mount actions should be nested under the archive");
+    };
+    for item in archive.submenu {
+        let MenuItem::Standard(item) = item else {
+            panic!("mount actions should be standard items");
+        };
+        (item.activate)(&mut tray);
+    }
+}
+
+#[test]
+fn client_uses_existing_daemon_and_propagates_server_errors() {
+    let temp = tempfile::tempdir().unwrap();
+    let runtime = temp.path().join("runtime");
+    fs::create_dir(&runtime).unwrap();
+    fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
+    let socket_dir = runtime_dir_from(Some(runtime)).unwrap();
+    let socket = socket_dir.join("daemon.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let request = read_request(&stream).unwrap();
+        assert_eq!(request.archive, PathBuf::from("archive.zar"));
+        serde_json::to_writer(
+            &mut stream,
+            &Response {
+                error: None,
+                message: "mounted".into(),
+            },
+        )
+        .unwrap();
+        stream.write_all(b"\n").unwrap();
+
+        let (mut stream, _) = listener.accept().unwrap();
+        let _request = read_request(&stream).unwrap();
+        serde_json::to_writer(
+            &mut stream,
+            &Response {
+                error: Some("mount failed".into()),
+                message: String::new(),
+            },
+        )
+        .unwrap();
+        stream.write_all(b"\n").unwrap();
+    });
+    let cli = || Cli {
+        archive: "archive.zar".into(),
+        mountpoint: None,
+        ask: false,
+        foreground: false,
+        to: None,
+        password_file: None,
+        password_for: Vec::new(),
+    };
+    assert_eq!(client_at(cli(), &socket_dir).unwrap(), "mounted");
+    assert_eq!(client_at(cli(), &socket_dir).unwrap_err(), "mount failed");
+    server.join().unwrap();
+}
+
+#[test]
+fn client_reports_daemon_startup_failure_and_creates_private_log() {
+    let temp = tempfile::tempdir().unwrap();
+    let runtime = temp.path().join("runtime");
+    fs::create_dir(&runtime).unwrap();
+    fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
+    let socket_dir = runtime_dir_from(Some(runtime)).unwrap();
+    let cli = Cli {
+        archive: "archive.zar".into(),
+        mountpoint: None,
+        ask: false,
+        foreground: false,
+        to: None,
+        password_file: None,
+        password_for: Vec::new(),
+    };
+
+    let error = client_at(cli, &socket_dir).unwrap_err();
+    assert!(error.starts_with("daemon failed to start:"));
+    let metadata = fs::metadata(socket_dir.join("daemon.log")).unwrap();
+    assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
 }

@@ -569,6 +569,10 @@ fn send(mut stream: UnixStream, request: &Request) -> Result<Response, String> {
 
 fn client(cli: Cli) -> Result<String, String> {
     let runtime = runtime_dir()?;
+    client_at(cli, &runtime)
+}
+
+fn client_at(cli: Cli, runtime: &Path) -> Result<String, String> {
     let socket = runtime.join("daemon.sock");
     let request = Request {
         archive: cli.archive,

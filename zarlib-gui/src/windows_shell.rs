@@ -328,6 +328,59 @@ mod tests {
     }
 
     #[test]
+    fn drop_target_reports_copy_effect_and_rejects_null_outputs() -> windows_core::Result<()> {
+        let state = Rc::new(ServerState {
+            objects: Cell::new(0),
+            locks: Cell::new(0),
+            last_activity: Cell::new(Instant::now()),
+        });
+        let factory: IClassFactory = CreateFactory {
+            state: state.clone(),
+        }
+        .into();
+        let target: IDropTarget = unsafe { factory.CreateInstance(None::<&IUnknown>)? };
+        let point = POINTL::default();
+        let mut effect = DROPEFFECT(0);
+
+        unsafe {
+            target.DragEnter(
+                None::<&IDataObject>,
+                MODIFIERKEYS_FLAGS(0),
+                point,
+                &mut effect,
+            )?;
+            assert_eq!(effect, DROPEFFECT_COPY);
+            target.DragLeave()?;
+            assert!(
+                target
+                    .DragOver(MODIFIERKEYS_FLAGS(0), point, std::ptr::null_mut())
+                    .is_err()
+            );
+            assert!(
+                target
+                    .Drop(
+                        None::<&IDataObject>,
+                        MODIFIERKEYS_FLAGS(0),
+                        point,
+                        std::ptr::null_mut(),
+                    )
+                    .is_err()
+            );
+        }
+
+        let inner: IUnknown = target.cast()?;
+        assert!(unsafe {
+            factory
+                .CreateInstance::<_, IDropTarget>(Some(&inner))
+                .is_err()
+        });
+        assert_eq!(state.objects.get(), 1);
+        drop(target);
+        assert_eq!(state.objects.get(), 0);
+        Ok(())
+    }
+
+    #[test]
     fn selection_data_object_is_converted() -> windows_core::Result<()> {
         unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
         let directory = tempfile::tempdir().unwrap();
