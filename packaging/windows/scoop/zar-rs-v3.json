@@ -6,7 +6,7 @@
     "architecture": {
         "64bit": {
             "url": "https://github.com/brmmm3/zar-rs/releases/download/0.20.0/zar-rs-windows-x86_64-v3.zip",
-            "hash": "d96a15caf1545da62c8dff1b905c732f68dc1824e8cab36d10819a2036482a18",
+            "hash": "7241686f61aa87af4a301d9eca018a43c5e3b2f68039862d5f26146656224100",
             "extract_dir": "zar-rs-windows-x86_64-v3"
         }
     },

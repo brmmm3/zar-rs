@@ -57,16 +57,6 @@
   </action>
   <action>
     <icon>zarg</icon>
-    <name>ZAR - Convert to ZAR</name>
-    <unique-id>2026061010</unique-id>
-    <command>zarg-context zarg zarmount convert-to-zar %F</command>
-    <description>Convert supported archives inside the selected folders</description>
-    <range/>
-    <patterns>*</patterns>
-    <directories/>
-  </action>
-  <action>
-    <icon>zarg</icon>
     <name>ZAR - Extract to archive folder</name>
     <unique-id>2026061011</unique-id>
     <command>zarg-context zarg zarmount extract-to-folder %F</command>

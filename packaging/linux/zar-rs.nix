@@ -38,6 +38,7 @@ rustPlatform.buildRustPackage {
       ./dolphin-convert.desktop
       ../context-action.sh
       ./nautilus-script.sh
+      ./nautilus-convert-extension.py
       ./thunar-uca.xml
       ./install-thunar-actions.py
     ];
@@ -106,11 +107,12 @@ rustPlatform.buildRustPackage {
       "ZAR - Extract to archive folder" \
       "ZAR - Test Archive" \
       "ZAR - Create Archive..." \
-      "ZAR - Convert to ZAR" \
       "ZAR - Mount Archive"; do
       ln -s "$out/libexec/zar-rs/nautilus-script" \
         "$out/share/nautilus/scripts/$script_name"
     done
+    install -Dm644 packaging/linux/nautilus-convert-extension.py \
+      "$out/share/nautilus-python/extensions/zar_rs_convert.py"
     wrapProgram "$out/bin/zarg" --prefix LD_LIBRARY_PATH : ${
       lib.makeLibraryPath [
         libGL

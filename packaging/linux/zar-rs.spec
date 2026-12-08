@@ -12,6 +12,7 @@ URL:            https://github.com/brmmm3/zar-rs
 Recommends:     xdg-desktop-portal
 Recommends:     libxkbcommon
 Recommends:     python3
+Recommends:     nautilus-python
 Recommends:     shared-mime-info
 
 %description
@@ -44,6 +45,7 @@ cp -a %{stage_dir}/. %{buildroot}/
 /usr/share/kio/servicemenus/zarg-convert.desktop
 /usr/share/mime/packages/zar-rs.xml
 /usr/libexec/zar-rs/nautilus-script
+/usr/share/nautilus-python/extensions/zar_rs_convert.py
 /usr/share/nautilus/scripts/*
 /usr/share/zar-rs/thunar-uca.xml
 

@@ -94,7 +94,7 @@ for files, folders and `.zar` archives. Explorer passes multiple selections to
 the create actions. Verbs for opening and extracting archives appear only for supported archive formats
 (`.zar`, `.zip`, `.7z`, `.rar`, `.iso`, `.tar`, `.tgz`, `.gz`), **Mount Archive** appears only for `.zar` archives,
 and **Convert to ZAR** converts selected archives into `.zar` archives beside the originals (appearing only for folders
-and convertible archive formats: `.zip`, `.7z`, `.rar`, `.iso`, `.tar`, `.tgz`, `.gz`, and hidden for `.zar` and unsupported files).
+and convertible archive formats: `.zip`, `.7z`, `.rar`, `.iso`, `.tar`, `.tgz`, `.gz`, and hidden for folders, `.zar`, and unsupported files).
 **Extract to archive folder** extracts `foo.zar` into a sibling folder named `foo`.
 The `.zar` file icon is generated from the PNG MIME icon.
 
@@ -254,8 +254,10 @@ its script interface cannot represent filenames containing newlines.
 The menus provide Open Archive, Extract here, Extract to, Create Archive,
 Convert to ZAR, Extract to archive folder, Test Archive and Mount Archive.
 Create uses the complete selection in one window; the other actions run once per
-selected item. Dolphin filters actions by MIME type and Thunar by filename;
-Nautilus scripts are visible for all selections.
+selected item. Dolphin filters actions by MIME type and Thunar by filename.
+Nautilus uses a Python menu extension for Convert to ZAR, which is shown only
+for supported archive files (install `python3-nautilus` to enable it); its
+other script actions remain visible for all selections.
 The packages declare `application/x-zar` and install the supplied MIME icon.
 AppImage and Flatpak include the MIME metadata and icon but do not register
 host file-manager actions.
@@ -279,7 +281,9 @@ Actions under `/Library/Services`. The DMG includes the same workflows in a
 them for only the current user. The workflows invoke the app in `/Applications`
 and provide the same actions as Windows except Mount Archive. Create opens one
 window for the complete selection; the other actions run once per selected item.
-Finder's workflows are offered for filesystem items regardless of extension.
+Finder's Convert to ZAR Quick Action is offered only for archive files, not
+folders; its other workflows remain offered for filesystem items regardless of
+extension.
 The app registers `.zar` as an alternate
 archive viewer without changing the default handler, using the icon derived
 from `application-x-zar.png`. `zarmount` and its Finder mount action are not
