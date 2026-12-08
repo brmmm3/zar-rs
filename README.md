@@ -273,8 +273,12 @@ precautions.
   (`--ct`), and access times with `--access-time` (`--at`). Creation- or
   access-time recording fails if a stored entry's filesystem does not provide
   it. Access times can change as files or directories are read and depend on
-  filesystem policies. Archive extraction does not restore these timestamps. `zcopy` transfers and
-  restores file modification times separately in its unpack mode.
+  filesystem policies. ZAR extraction with `--metadata` restores recorded
+  modification and access times; creation times are restored for files and
+  directories on Windows and Apple platforms when supported, and otherwise
+  produce warnings. The single-file-to-path API does not restore timestamps.
+  `zcopy` transfers and restores file modification times separately in its
+  unpack mode.
 - `zarc add` can use passwords for existing encrypted commits. The CLI
   `remove` and `join` commands do not accept those passwords: `remove` cannot
   operate when encrypted commits need passwords, and `join` skips locked
