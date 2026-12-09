@@ -91,6 +91,11 @@ until a version is released.
 - Improved foreground focus and centering of zarg's encrypted-archive password
   dialog where the window manager permits it.
 
+### Fixed
+
+- zarlib now compiles for Android: named pipes are created with `mknodat`,
+  because the libc crate has no `mkfifoat` binding for Android.
+
 ## 0.19.0 - 2026-12-02
 
 ### Added
