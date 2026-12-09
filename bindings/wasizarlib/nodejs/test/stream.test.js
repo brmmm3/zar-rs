@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { closeSync, fstatSync, openSync, readSync, writeSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -32,6 +32,124 @@ function seekableFile(fd) {
     },
   };
 }
+
+test("bounded reader inspection enforces limits and reports stream errors", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "wasizarlib-bounded-"));
+  const fd = openSync(path.join(directory, "stream.zar"), "w+");
+  try {
+    const zar = await createWasizarlib();
+    const archive = seekableFile(fd);
+    let done = false;
+    zar.createFromStreams(archive, [{ path: "file", reader: {
+      read() { if (done) return Buffer.alloc(0); done = true; return Buffer.from("hello"); },
+    } }]);
+    const limits = {
+      max_archive_bytes: 1000000, max_commits: 20, max_total_header_size: 1000000,
+      max_frame_payload_size: 1000000, max_uncompressed_block_size: 1000000,
+      max_blocks: 100, max_logical_header_size: 1000000, max_memory_kib: 0,
+      max_iterations: 0, max_parallelism: 0, max_total_kib_iterations: 0,
+    };
+    assert.equal(zar.inspectArchiveStream(archive, "list", { limits })[0].path, "file");
+    assert.deepEqual(zar.inspectArchiveStream(archive, "commit_ids", { limits }), ["00000001"]);
+    let advanced = 0n;
+    zar.inspectArchiveStream(archive, "list", { limits }, {
+      onProgress(kind, _message, value) { if (kind === "advance") advanced += value; },
+    });
+    assert.ok(advanced > 0n);
+    assert.throws(() => zar.inspectArchiveStream(archive, "list", { limits }, {
+      isCancelled: () => true,
+    }), /cancel/);
+    advanced = 0n;
+    assert.throws(() => zar.inspectArchiveStream(archive, "list", { limits }, {
+      onProgress(kind, _message, value) { if (kind === "advance") advanced += value; },
+      isCancelled: () => advanced > 0n,
+    }), /cancel/);
+    assert.ok(advanced > 0n);
+    assert.throws(() => zar.inspectArchiveStream(archive, "list", { limits }, {
+      confirmOverwrite: () => "yes",
+    }), /overwrite/);
+    const marker = new Error("progress failed");
+    assert.throws(() => zar.inspectArchiveStream(archive, "list", { limits }, {
+      onProgress() { throw marker; },
+    }), (error) => error === marker);
+    const extracted = zar.inspectArchiveStream(archive, "extract", { limits, max_total_size: 5 });
+    assert.equal(Buffer.from(extracted.file).toString(), "hello");
+    const target_bytes = [...await readFile(path.join(directory, "stream.zar"))];
+    const result = zar.inspectArchiveStream(archive, "materialize", { limits, target_bytes });
+    const entries = JSON.parse(zar.execute("list_archive_bytes", JSON.stringify({ limits, archive_bytes: result })));
+    assert.equal(entries[0].path, "file");
+    assert.throws(() => zar.inspectArchiveStream(archive, "extract", { limits, max_total_size: 4 }), /limit/);
+    assert.throws(() => zar.inspectArchiveStream({
+      seek() { throw new Error("seek failed"); }, read() { return Buffer.alloc(0); },
+    }, "list", { limits }), /seek failed/);
+  } finally {
+    closeSync(fd);
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("stream creation includes special entries and metadata", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "wasizarlib-stream-entries-"));
+  const fd = openSync(path.join(directory, "stream.zar"), "w+");
+  try {
+    const zar = await createWasizarlib({ preopens: { "/data": directory } });
+    zar.createFromStreams(seekableFile(fd), [], {
+      directories: ["empty"],
+      entries: [
+        { type: "symlink", path: "link", target: "empty" },
+        { type: "named_pipe", path: "pipe" },
+        { type: "character_device", path: "char", major: 1, minor: 2 },
+        { type: "block_device", path: "block", major: 3, minor: 4 },
+      ],
+      entry_metadata: [{ path: "empty", platform: "unix", permissions: 448, modified_unix_millis: 42 }],
+    });
+    const entries = JSON.parse(zar.execute("list_archive", JSON.stringify({
+      archive: "/data/stream.zar", details: true,
+    })));
+    assert.deepEqual(new Set(entries.map((entry) => entry.path)),
+      new Set(["empty", "link", "pipe", "char", "block"]));
+    const empty = entries.find((entry) => entry.path === "empty");
+    assert.equal(empty.details.permissions, 448);
+    assert.equal(empty.details.modified_unix_millis, 42);
+    assert.throws(() => zar.createFromStreams(seekableFile(fd), [], {
+      entry_metadata: [{ path: "empty", platform: "unix", modified_unix_millis: NaN }],
+    }), /safe integer/);
+  } finally {
+    closeSync(fd);
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("stream creation and extraction accept binary passwords", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "wasizarlib-stream-password-"));
+  const fd = openSync(path.join(directory, "stream.zar"), "w+");
+  try {
+    const zar = await createWasizarlib();
+    const archive = seekableFile(fd);
+    const password = Buffer.from([255, 0, 128]);
+    let done = false;
+    zar.createFromStreams(archive, [{ path: "file", reader: {
+      read() { if (done) return Buffer.alloc(0); done = true; return Buffer.from("hello"); },
+    } }], { password });
+    const output = [];
+    assert.equal(zar.extractToStream(archive, "file", {
+      write(bytes) { output.push(Buffer.from(bytes)); return bytes.length; },
+    }, { passwords: { "00000001": password } }), 5n);
+    assert.equal(Buffer.concat(output).toString(), "hello");
+    const limits = {
+      max_archive_bytes: 1000000, max_commits: 20, max_total_header_size: 1000000,
+      max_frame_payload_size: 1000000, max_uncompressed_block_size: 1000000,
+      max_blocks: 100, max_logical_header_size: 1000000, max_memory_kib: 1000000,
+      max_iterations: 100, max_parallelism: 100, max_total_kib_iterations: 10000000,
+    };
+    assert.equal(zar.inspectArchiveStream(archive, "list", { limits, password })[0].path, "file");
+    assert.throws(() => zar.extractToStream(archive, "file", { write: () => 0 },
+      { password: Buffer.from([255, 0]) }));
+  } finally {
+    closeSync(fd);
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 test("bounded streams round-trip encrypted data and propagate host errors", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "wasizarlib-stream-"));
@@ -154,4 +272,141 @@ test("input failures, invalid host results and commit selection are surfaced", a
     closeSync(fd);
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+function memoryTransport(initial = Buffer.alloc(0)) {
+  let data = Buffer.from(initial);
+  let position = 0;
+  return {
+    read(max) {
+      const part = data.subarray(position, position + Math.min(max, 97));
+      position += part.length;
+      return part;
+    },
+    write(bytes) {
+      const part = bytes.subarray(0, 113);
+      data = Buffer.concat([data, part]);
+      return part.length;
+    },
+    flush() {},
+    bytes() { return data; },
+  };
+}
+
+test("compressed streams support partial I/O, block checkpoints, and resume", async () => {
+  const zar = await createWasizarlib();
+  const transport = memoryTransport();
+  const writer = zar.openCompressedStream(transport, { readable: false });
+  const first = Buffer.alloc(700_000, 42);
+  const second = Buffer.alloc(600_000, 13);
+  assert.equal(writer.write(first), first.length);
+  assert.equal(writer.write(second), 348_576);
+  const firstId = writer.lastWrittenBlock();
+  assert.equal(firstId.streamId.length, 16);
+  assert.equal(firstId.blockIndex, 0);
+  const checkpoint = writer.nextWriteBlock();
+  assert.equal(checkpoint.blockIndex, 1);
+  writer.close();
+  writer.close();
+  assert.throws(() => writer.write(second), /closed/);
+
+  const resumedTransport = memoryTransport();
+  const resumedWriter = zar.openCompressedStream(resumedTransport, {
+    readable: false, nextWrite: checkpoint,
+  });
+  const tail = second.subarray(348_576);
+  assert.equal(resumedWriter.write(tail), tail.length);
+  resumedWriter.flush();
+  assert.deepEqual(resumedWriter.lastWrittenBlock(), checkpoint);
+  resumedWriter.close();
+
+  const reader = zar.openCompressedStream(memoryTransport(transport.bytes()), { writable: false });
+  assert.equal(reader.lastReadBlock(), undefined);
+  const part = reader.read(1024);
+  assert.equal(reader.lastReadBlock(), undefined);
+  const rest = reader.read(1_048_576);
+  assert.deepEqual(Buffer.concat([part, rest]), Buffer.concat([first, second.subarray(0, 348_576)]));
+  assert.deepEqual(reader.lastReadBlock(), firstId);
+  assert.equal(reader.read(10).length, 0);
+  reader.close();
+
+  const resumedReader = zar.openCompressedStream(memoryTransport(resumedTransport.bytes()), {
+    writable: false, nextRead: checkpoint,
+  });
+  assert.deepEqual(Buffer.from(resumedReader.read(1_048_576)), tail);
+  assert.deepEqual(resumedReader.lastReadBlock(), checkpoint);
+  resumedReader.close();
+});
+
+test("compressed stream validates callbacks, failures, legacy mode and resource lifetime", async () => {
+  const zar = await createWasizarlib();
+  const transport = memoryTransport();
+  assert.throws(() => zar.openCompressedStream({}), /readable or writable/);
+  assert.throws(() => zar.openCompressedStream({ write() {} }), /write and flush/);
+  assert.throws(() => zar.openCompressedStream(transport, {
+    nextRead: { streamId: new Uint8Array(15), blockIndex: 0 },
+  }), /16 streamId/);
+  assert.throws(() => zar.openCompressedStream(transport, {
+    nextWrite: { streamId: new Uint8Array(16), blockIndex: -1 },
+  }), /u32/);
+  assert.throws(() => zar.openCompressedStream(transport, {
+    legacy: true, nextRead: { streamId: new Uint8Array(16), blockIndex: 0 },
+  }), /legacy/);
+
+  const legacy = zar.openCompressedStream(transport, { readable: false, legacy: true });
+  assert.throws(() => legacy.read(1), /not readable/);
+  assert.throws(() => legacy.write(Buffer.alloc(1_048_577)), /1 MiB/);
+  assert.throws(() => legacy.read(-1), /u32/);
+  legacy.write(Buffer.from("legacy"));
+  legacy.flush();
+  assert.equal(legacy.lastWrittenBlock(), undefined);
+  legacy.close();
+  const legacyReader = zar.openCompressedStream(memoryTransport(transport.bytes()), {
+    writable: false, legacy: true,
+  });
+  assert.equal(Buffer.from(legacyReader.read(100)).toString(), "legacy");
+  assert.equal(legacyReader.lastReadBlock(), undefined);
+  assert.throws(() => legacyReader.write(Buffer.from("x")), /not writable/);
+  legacyReader.close();
+
+  const invalidRead = zar.openCompressedStream({ read: (max) => Buffer.alloc(max + 1) });
+  assert.throws(() => invalidRead.read(1), /invalid synchronous read/);
+  invalidRead.close();
+  const invalidWrite = zar.openCompressedStream({ write: () => 0, flush() {} });
+  invalidWrite.write(Buffer.from("x"));
+  assert.throws(() => invalidWrite.flush(), /failed to write whole buffer/);
+  invalidWrite.close();
+  const corrupt = Buffer.from(transport.bytes());
+  corrupt[corrupt.length - 1] ^= 0xff;
+  const corruptReader = zar.openCompressedStream(memoryTransport(corrupt), { writable: false, legacy: true });
+  assert.throws(() => corruptReader.read(100));
+  assert.throws(() => corruptReader.read(100), /resume on a new stream/);
+  corruptReader.close();
+
+  const broken = zar.openCompressedStream({
+    write: (bytes) => bytes.length,
+    flush() { throw new Error("flush failed"); },
+  });
+  broken.write(Buffer.from("x"));
+  assert.throws(() => broken.flush(), /flush failed/);
+  assert.ok(broken.lastWrittenBlock());
+  assert.throws(() => broken.write(Buffer.from("y")), /resume on a new stream/);
+  assert.throws(() => broken.flush(), /resume on a new stream/);
+  broken.close();
+
+  let reentrant;
+  const bad = zar.openCompressedStream({
+    write() { reentrant.close(); return 1; },
+    flush() {},
+  });
+  reentrant = bad;
+  bad.write(Buffer.from("x"));
+  assert.throws(() => bad.flush(), /cannot be reentered/);
+  assert.throws(() => bad.flush(), /resume on a new stream|failed/);
+  bad.close();
+
+  const asyncFlush = zar.openCompressedStream({ write: (bytes) => bytes.length, flush: () => Promise.resolve() });
+  assert.throws(() => asyncFlush.flush(), /invalid synchronous flush/);
+  assert.throws(() => asyncFlush.write(Buffer.from("x")), /resume on a new stream/);
+  asyncFlush.close();
 });

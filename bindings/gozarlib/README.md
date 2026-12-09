@@ -1,16 +1,41 @@
 # gozarlib
 
+JSON request password fields accept UTF-8 strings or arbitrary bytes. Use
+`gozarlib.PasswordBytes{255, 0, 128}` for `password`, `new_password`, or
+values in `passwords`; ordinary `[]byte` is encoded as base64 by Go's JSON
+encoder. `RemoveCommitsOptions.PasswordBytes` and `PasswordsBytes` provide
+byte passwords for selected-commit removal. Do not log password-bearing JSON.
+
+`ExecuteWithCallbacks` and `ExecuteJSONWithCallbacks` accept `ArchiveCallbacks`
+for progress, cooperative cancellation and overwrite confirmation. Callbacks
+may run concurrently; errors and panics are returned to the caller. See the
+[C callback contract](../czarlib/include/czarlib.h) for supported operations,
+event meanings and partial-output caveats.
+
+`InspectArchiveStream` supports bounded `list`, `metadata`, `extract`,
+`commit_ids`, `resolve_name`, and `materialize`
+on an `io.ReadSeeker`. Its options and limits match the C reader API; the
+source must remain unchanged and its position is not preserved.
+`InspectArchiveStreamWithCallbacks` supports progress and cancellation. Advance
+events count bytes actually read, including repeated reads; cancellation is
+cooperative at I/O boundaries. Overwrite callbacks are rejected.
+
 `gozarlib` is the Go wrapper for the Rust `zarlib` archive library. It calls
 the `czarlib` C ABI through cgo and provides both a generic JSON dispatcher
 and Go functions for every C-wrapper operation:
 
 - `CreateArchive`
 - `AddArchive`
+- `CreateOverlayArchive`, `SaveOverlayArchive`, `CombineArchives`
+- `AddOverlay`, `RemoveOverlayEntries`, `ListArchiveWithOverlay`
+- `ReadCustomMetadataWithOverlay`, `UpdateOverlayCustomMetadata`
 - `RemoveArchive`
+- `RenameArchiveEntries`
 - `JoinArchive`
 - `UndoArchive`
 - `RemoveArchiveCommits`
 - `EncryptArchiveCommits`
+- `ChangeEncryptionForCommits`
 - `DecryptArchiveCommits`
 - `CheckArchive`
 - `InfoArchive`
@@ -29,6 +54,8 @@ formats, encryption scope, per-commit password behavior, and limitations. Create
 and Add requests may include `.zip`, `.7z`, `.tar`, `.tar.gz`, or `.tgz` source
 paths; their contents are imported into the resulting ZAR using the source
 archive's internal paths.
+Use `details: true` with `ListArchive` or `ListArchiveWithOverlay`, and
+`include_blocks: true` with `InfoArchive`, for the shared inspection schema.
 
 `DiffArchive` returns a `json.RawMessage` containing the category maps in the
 [C diff schema](../czarlib/README.md), or an error.
@@ -37,6 +64,13 @@ archive's internal paths.
 and returns whether retained history was replay-validated. Set `options.Output`
 to write a separate archive; otherwise the input is replaced. Password options
 use the same UTF-8 string conventions as the C JSON API.
+
+`RenameArchiveEntries(archive, renames, options)` moves a nonempty slice of
+`ArchiveRename` pairs in one commit. `RenameOptions.Base` selects an overlay
+base. `Password` is a byte slice used both for history and to encrypt the new
+commit; `Passwords` maps commit IDs to history password bytes. A nil password
+disables new-commit encryption, while a non-nil empty slice is an empty
+password. `AEAD` and `EncryptionScope` select the new commit's encryption.
 
 The Go wrapper provides `ReadCustomMetadata` and `UpdateCustomMetadata`.
 Requests use the same JSON fields as the C API:
@@ -198,13 +232,52 @@ n, err := gozarlib.ExtractSingleFileToWriter(archive, "hello.txt", destination, 
 
 For creation, options can include `encoding_options`, `password`, `aead`, and
 `encryption_scope`; extraction accepts `password`, `passwords`, and `to`.
-Pass `nil` for defaults. Paths are archive-relative regular-file paths. See
+`directories`, `entries`, and `entry_metadata` follow the
+[C streaming schema](../czarlib/README.md#streaming). Pass `nil` for defaults.
+Paths are archive-relative. See
 the [`czarlib` guide](../czarlib/README.md) for encryption and commit options.
 Inputs are consumed synchronously, and callers own and must close or flush
 their streams. Errors may leave partial output: the extraction count reports
 bytes accepted by the writer even on failure. Callback errors remain available
 via `errors.Is`; callback panics become errors. Separate calls can run
 concurrently when their streams are safe to use independently.
+
+`NewCompressedStream` wraps an `io.Reader` and/or `io.Writer` for compressed,
+checksummed transport. Its `Write` implements `io.Writer`, and `Read` reports
+`io.EOF` at the end of the transport. `Flush` emits buffered blocks and calls
+the writer's `Flush() error` method if it has one; otherwise it only emits
+the blocks. `Close` releases native resources without flushing or closing the
+underlying transport. Always close the wrapper, do not copy it, and do not
+reenter it from its callbacks.
+
+`LastWrittenBlock`, `LastReadBlock`, and `NextWriteBlock` expose checkpoints.
+`CompressedStreamOptions` supports legacy mode or resuming identified streams;
+resume requires caller-coordinated acknowledgements and identical replay.
+The transport provides integrity checks, not authentication or encryption.
+See the [streaming guide](../../doc/streaming.md) for recovery details.
+
+### Automatic recovery
+
+`SendRecoverableStream(source, connector, options)` and
+`ReceiveRecoverableStream(destination, connector, options)` transfer bytes
+using the separate `ZARREC01` protocol, not `CompressedStream`. A
+`RecoveryConnector` returns a fresh `io.ReadWriteCloser` for the same
+authenticated peer on each call and must set appropriate I/O timeouts. Its
+connections are closed before reconnecting or returning. Close errors are
+returned even if the transfer otherwise succeeds. Source and destination
+remain caller-owned; the destination is not flushed.
+
+Nil options use three reconnects and a 100 ms delay. Non-nil
+`StreamRecoveryOptions` specifies the total `MaxReconnects` and a nonnegative,
+whole-millisecond `ReconnectDelay`; zero retries disables reconnection.
+Connection resets, broken pipes, refused or aborted connections, timeouts,
+would-block, and unexpected EOF are retryable. Callback errors remain
+available through `errors.Is`, and callback panics become errors.
+
+Acknowledgements confirm writes, not durability; a lost final acknowledgement
+can leave completion uncertain. Errors can leave partial output. Recovery
+state is in memory only, and the protocol supplies neither encryption nor
+authentication. See the [streaming guide](../../doc/streaming.md#library-apis).
 
 ## Examples
 

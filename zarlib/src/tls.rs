@@ -134,7 +134,7 @@ pub fn server_config(cert: &Path, key: &Path) -> Result<ServerConfig, Box<dyn Er
         .ok_or("TLS private key not found")?;
     Ok(ServerConfig(Arc::new(
         rustls::ServerConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
+            rustls::crypto::aws_lc_rs::default_provider(),
         ))
         .with_safe_default_protocol_versions()?
         .with_no_client_auth()
@@ -156,7 +156,7 @@ pub fn client_config(ca: &Path) -> Result<ClientConfig, Box<dyn Error>> {
     }
     Ok(ClientConfig(Arc::new(
         rustls::ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
+            rustls::crypto::aws_lc_rs::default_provider(),
         ))
         .with_safe_default_protocol_versions()?
         .with_root_certificates(roots)
@@ -190,4 +190,129 @@ pub fn client(
     Ok(Connection(Transport::Client(StreamOwned::new(
         connection, socket,
     ))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+    use std::thread;
+
+    fn credentials(root: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+        let certificate = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
+        let cert_path = root.join("cert.pem");
+        let key_path = root.join("key.pem");
+        std::fs::write(&cert_path, certificate.cert.pem()).unwrap();
+        std::fs::write(&key_path, certificate.signing_key.serialize_pem()).unwrap();
+        (cert_path, key_path)
+    }
+
+    #[test]
+    fn connection_plain_transport_helpers_and_io() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let peer = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut request = [0; 4];
+            socket.read_exact(&mut request).unwrap();
+            socket.write_all(b"pong").unwrap();
+            request
+        });
+        let socket = TcpStream::connect(address).unwrap();
+        let mut connection = Connection::plain(socket);
+        assert!(connection.plain_socket().is_some());
+        assert_eq!(
+            format!("{connection:?}"),
+            "Connection { transport: \"plain\" }"
+        );
+        connection
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        connection.set_read_timeout(None).unwrap();
+        connection.write_all(b"ping").unwrap();
+        connection.flush().unwrap();
+        let mut response = [0; 4];
+        connection.read_exact(&mut response).unwrap();
+        assert_eq!(&response, b"pong");
+        assert_eq!(peer.join().unwrap(), *b"ping");
+    }
+
+    #[test]
+    fn tls_connection_helpers_and_io_cover_both_roles() {
+        let root = tempfile::tempdir().unwrap();
+        let (cert, key) = credentials(root.path());
+        let server_cfg = server_config(&cert, &key).unwrap();
+        let client_cfg = client_config(&cert).unwrap();
+        assert_eq!(
+            format!("{:?}", server_config(&cert, &key).unwrap()),
+            "ServerConfig { .. }"
+        );
+        assert_eq!(
+            format!("{:?}", client_config(&cert).unwrap()),
+            "ClientConfig { .. }"
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            let mut connection = server(socket, server_cfg).unwrap();
+            assert!(connection.is_tls_server());
+            assert!(connection.plain_socket().is_none());
+            assert_eq!(
+                format!("{connection:?}"),
+                "Connection { transport: \"tls server\" }"
+            );
+            connection
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut request = [0; 4];
+            connection.read_exact(&mut request).unwrap();
+            assert_eq!(&request, b"ping");
+            connection.write_all(b"pong").unwrap();
+            connection.flush().unwrap();
+        });
+
+        let socket = TcpStream::connect(address).unwrap();
+        let mut connection = client(socket, client_cfg, "localhost").unwrap();
+        assert!(connection.is_tls_client());
+        assert!(connection.plain_socket().is_none());
+        assert_eq!(
+            format!("{connection:?}"),
+            "Connection { transport: \"tls client\" }"
+        );
+        connection
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        connection.write_all(b"ping").unwrap();
+        connection.flush().unwrap();
+        let mut response = [0; 4];
+        connection.read_exact(&mut response).unwrap();
+        assert_eq!(&response, b"pong");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn tls_configuration_rejects_empty_certificate_and_key_files() {
+        let root = tempfile::tempdir().unwrap();
+        let (cert, key) = credentials(root.path());
+        let empty = root.path().join("empty.pem");
+        std::fs::write(&empty, b"").unwrap();
+        assert!(server_config(&empty, &key).is_err());
+        assert!(server_config(&cert, &empty).is_err());
+        assert!(client_config(&empty).is_err());
+    }
+
+    #[test]
+    fn tls_client_rejects_invalid_server_name_before_handshake() {
+        let root = tempfile::tempdir().unwrap();
+        let (cert, _key) = credentials(root.path());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (_socket, _) = listener.accept().unwrap();
+        });
+        let socket = TcpStream::connect(address).unwrap();
+        assert!(client(socket, client_config(&cert).unwrap(), "invalid name").is_err());
+        server.join().unwrap();
+    }
 }

@@ -4,37 +4,37 @@
     <icon>zarg</icon>
     <name>ZAR - Open Archive</name>
     <unique-id>2026061004</unique-id>
-    <command>zarg --context open -- %F</command>
-    <description>Open the selected ZAR archive</description>
+    <command>zarg-context zarg zarmount open %F</command>
+    <description>Open the selected archives</description>
     <range/>
-    <patterns>*.zar</patterns>
+    <patterns>*.zar;*.zip;*.7z;*.rar;*.iso;*.tar;*.tgz;*.gz;*.ZAR;*.ZIP;*.7Z;*.RAR;*.ISO;*.TAR;*.TGZ;*.GZ</patterns>
     <other-files/>
   </action>
   <action>
     <icon>zarg</icon>
     <name>ZAR - Extract here</name>
     <unique-id>2026061005</unique-id>
-    <command>zarg --context extract-here -- %F</command>
-    <description>Extract the selected ZAR archive beside the archive</description>
+    <command>zarg-context zarg zarmount extract-here %F</command>
+    <description>Extract the selected archives beside each archive</description>
     <range/>
-    <patterns>*.zar</patterns>
+    <patterns>*.zar;*.zip;*.7z;*.rar;*.iso;*.tar;*.tgz;*.gz;*.ZAR;*.ZIP;*.7Z;*.RAR;*.ISO;*.TAR;*.TGZ;*.GZ</patterns>
     <other-files/>
   </action>
   <action>
     <icon>zarg</icon>
     <name>ZAR - Extract to...</name>
     <unique-id>2026061006</unique-id>
-    <command>zarg --context extract-to -- %F</command>
-    <description>Choose a destination for extracting the selected ZAR archive</description>
+    <command>zarg-context zarg zarmount extract-to %F</command>
+    <description>Choose a destination for each selected archive</description>
     <range/>
-    <patterns>*.zar</patterns>
+    <patterns>*.zar;*.zip;*.7z;*.rar;*.iso;*.tar;*.tgz;*.gz;*.ZAR;*.ZIP;*.7Z;*.RAR;*.ISO;*.TAR;*.TGZ;*.GZ</patterns>
     <other-files/>
   </action>
   <action>
     <icon>zarg</icon>
     <name>ZAR - Create Archive...</name>
     <unique-id>2026061001</unique-id>
-    <command>zarg --context create -- %F</command>
+    <command>zarg-context zarg zarmount create %F</command>
     <description>Create a ZAR archive from the selected files and folders</description>
     <range/>
     <patterns>*</patterns>
@@ -49,25 +49,40 @@
     <icon>zarg</icon>
     <name>ZAR - Convert to ZAR</name>
     <unique-id>2026061007</unique-id>
-    <command>zarg --context convert-to-zar -- %F</command>
+    <command>zarg-context zarg zarmount convert-to-zar %F</command>
     <description>Convert selected archives to ZAR format</description>
     <range/>
-    <patterns>*</patterns>
-    <directories/>
-    <audio-files/>
-    <image-files/>
+    <patterns>*.zip;*.7z;*.rar;*.iso;*.tar;*.tgz;*.gz;*.ZIP;*.7Z;*.RAR;*.ISO;*.TAR;*.TGZ;*.GZ</patterns>
     <other-files/>
-    <text-files/>
-    <video-files/>
+  </action>
+  <action>
+    <icon>zarg</icon>
+    <name>ZAR - Extract to archive folder</name>
+    <unique-id>2026061011</unique-id>
+    <command>zarg-context zarg zarmount extract-to-folder %F</command>
+    <description>Extract each ZAR archive into its own folder</description>
+    <range/>
+    <patterns>*.zar;*.ZAR</patterns>
+    <other-files/>
+  </action>
+  <action>
+    <icon>zarg</icon>
+    <name>ZAR - Test Archive</name>
+    <unique-id>2026061012</unique-id>
+    <command>zarg-context zarg zarmount test %F</command>
+    <description>Test the selected ZAR archives</description>
+    <range/>
+    <patterns>*.zar;*.ZAR</patterns>
+    <other-files/>
   </action>
   <action>
     <icon>zarg</icon>
     <name>ZAR - Mount Archive</name>
     <unique-id>2026061009</unique-id>
-    <command>zarmount --ask %f</command>
+    <command>zarg-context zarg zarmount mount %F</command>
     <description>Mount the selected ZAR archive as a virtual filesystem</description>
     <range/>
-    <patterns>*.zar</patterns>
+    <patterns>*.zar;*.ZAR</patterns>
     <other-files/>
   </action>
 </actions>

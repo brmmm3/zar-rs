@@ -186,6 +186,7 @@ pub struct Settings {
     pub column_widths: BTreeMap<String, f32>,
     pub recent_archives: Vec<String>,
     pub bookmarks: Vec<PathBuf>,
+    pub last_extract_destination: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -279,6 +280,7 @@ impl Default for Settings {
             column_widths: BTreeMap::new(),
             recent_archives: Vec::new(),
             bookmarks: Vec::new(),
+            last_extract_destination: None,
         }
     }
 }
@@ -325,6 +327,29 @@ impl Settings {
         self.save_to(&path)
     }
 
+    pub fn save_last_extract_destination(destination: Option<&str>) -> std::io::Result<()> {
+        let path = settings_path().ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "configuration directory unavailable",
+            )
+        })?;
+        Self::save_last_extract_destination_to(&path, destination)
+    }
+
+    fn save_last_extract_destination_to(
+        path: &std::path::Path,
+        destination: Option<&str>,
+    ) -> std::io::Result<()> {
+        let mut settings = match std::fs::read_to_string(path) {
+            Ok(text) => Self::parse(&text),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self::default(),
+            Err(error) => return Err(error),
+        };
+        settings.last_extract_destination = destination.map(str::to_owned);
+        settings.save_to(path)
+    }
+
     fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -353,6 +378,11 @@ impl Settings {
                 "window.y" => position[1] = value.parse().ok(),
                 "monitors" => settings.monitor_count = value.parse().unwrap_or(0),
                 "recent" if !value.is_empty() => settings.recent_archives.push(value.to_owned()),
+                "last_extract_destination" => {
+                    settings.last_extract_destination = serde_json::from_str::<String>(value)
+                        .ok()
+                        .filter(|path| !path.is_empty());
+                }
                 "bookmark" if !value.is_empty() => {
                     settings.bookmarks.push(PathBuf::from(value));
                 }
@@ -553,6 +583,10 @@ impl Settings {
         for archive in &self.recent_archives {
             text.push_str(&format!("recent={archive}\n"));
         }
+        if let Some(destination) = &self.last_extract_destination {
+            let value = serde_json::Value::String(destination.clone());
+            text.push_str(&format!("last_extract_destination={value}\n"));
+        }
         for bookmark in &self.bookmarks {
             text.push_str(&format!("bookmark={}\n", bookmark.display()));
         }
@@ -627,6 +661,7 @@ mod tests {
             },
             column_widths: BTreeMap::from([("details:Name".to_owned(), 321.5)]),
             recent_archives: vec!["/a/one.zar".to_owned(), "/b/two.zar".to_owned()],
+            last_extract_destination: Some("/output/ spaced folder ".to_owned()),
             bookmarks: vec![
                 PathBuf::from("/projects"),
                 PathBuf::from("/data/archive tools"),
@@ -705,6 +740,30 @@ mod tests {
             settings
         );
         assert!(settings.save_to(directory.path()).is_err());
+    }
+
+    #[test]
+    fn extraction_destination_round_trips_and_updates_without_replacing_other_settings() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.conf");
+        let mut settings = sample();
+        settings.save_to(&path).unwrap();
+        let destination = " leading space/\nquote\"/tab\t/☃ ";
+        Settings::save_last_extract_destination_to(&path, Some(destination)).unwrap();
+        settings.last_extract_destination = Some(destination.to_owned());
+        assert_eq!(
+            Settings::parse(&std::fs::read_to_string(&path).unwrap()),
+            settings
+        );
+        assert!(
+            Settings::save_last_extract_destination_to(directory.path(), Some(destination))
+                .is_err()
+        );
+        assert!(
+            Settings::parse("last_extract_destination=invalid\n")
+                .last_extract_destination
+                .is_none()
+        );
     }
 
     #[test]

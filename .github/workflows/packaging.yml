@@ -8,6 +8,11 @@ on:
         required: false
         type: string
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable source tag (x.y.z) with existing x86-64-v3 assets
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -62,6 +67,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Set source epoch
+        shell: bash
+        run: |
+          epoch="$(git show -s --format=%ct "$GITHUB_SHA")"
+          [[ "$epoch" =~ ^[0-9]+$ ]] || { echo "Invalid source commit timestamp" >&2; exit 1; }
+          echo "SOURCE_DATE_EPOCH=$epoch" >> "$GITHUB_ENV"
       - name: Download Linux binaries from successful same-commit CI run
         id: reuse
         if: matrix.format != 'flatpak' && needs.find-reusable-ci-run.outputs.run_id != ''
@@ -168,6 +179,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Set source epoch
+        shell: pwsh
+        run: |
+          $epoch = git show -s --format=%ct $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0 -or $epoch -notmatch '^\d+$') {
+            throw "Invalid source commit timestamp"
+          }
+          "SOURCE_DATE_EPOCH=$epoch" >> $env:GITHUB_ENV
       - name: Download Windows binaries from successful same-commit CI run
         id: reuse
         if: needs.find-reusable-ci-run.outputs.run_id != ''
@@ -244,67 +263,14 @@ jobs:
           if-no-files-found: error
 
   macos-packages:
-    name: macOS packages (${{ matrix.arch }})
+    name: macOS packages
     needs: find-reusable-ci-run
-    runs-on: ${{ matrix.runner }}
     permissions:
       actions: read
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-            runner: macos-latest
-            binary_platform: macos-aarch64
-          - arch: x86_64
-            runner: macos-15-intel
-            binary_platform: macos-x86_64
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Download macOS binaries from successful same-commit CI run
-        id: reuse
-        if: needs.find-reusable-ci-run.outputs.run_id != ''
-        continue-on-error: true
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: zar-rs-binaries-verified-${{ matrix.binary_platform }}
-          path: reused
-          run-id: ${{ needs.find-reusable-ci-run.outputs.run_id }}
-          github-token: ${{ github.token }}
-      - name: Prepare reused macOS binaries
-        if: steps.reuse.outcome == 'success'
-        env:
-          BINARY_PLATFORM: ${{ matrix.binary_platform }}
-        run: |
-          mkdir -p dist/reused
-          tar -xzf "reused/zar-rs-$BINARY_PLATFORM.tar.gz" -C dist/reused
-          echo "BIN_DIR=$PWD/dist/reused/zar-rs-$BINARY_PLATFORM" >> "$GITHUB_ENV"
-          echo "SKIP_BUILD=1" >> "$GITHUB_ENV"
-      - name: Install Rust toolchain
-        if: steps.reuse.outcome != 'success'
-        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
-        with:
-          toolchain: stable
-      - name: Build packages
-        env:
-          ARCH: ${{ matrix.arch }}
-          RUSTFLAGS: ${{ matrix.arch == 'x86_64' && '-C target-cpu=x86-64' || '' }}
-          CFLAGS: ${{ matrix.arch == 'x86_64' && '-march=x86-64' || '' }}
-          CXXFLAGS: ${{ matrix.arch == 'x86_64' && '-march=x86-64' || '' }}
-        run: |
-          packaging/macos/build-packages.sh all
-      - name: Upload packages
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: package-macos-${{ matrix.arch }}
-          path: |
-            dist/*.dmg
-            dist/*.pkg
-          if-no-files-found: error
+    uses: ./.github/workflows/packaging-macos.yml
+    with:
+      ci_run_id: ${{ needs.find-reusable-ci-run.outputs.run_id }}
 
   attach-to-release:
     name: Attach packages to release

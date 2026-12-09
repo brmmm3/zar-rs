@@ -3,6 +3,7 @@
 #include "czarlib.h"
 
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -116,6 +117,84 @@ static void create_fixture(void) {
     };
     write_file("input/nested/beta.bin", bytes, sizeof(bytes));
     write_file("input/empty.txt", "", 0);
+}
+
+typedef struct {
+    atomic_int events;
+    atomic_int confirmations;
+    int cancel;
+    int decision;
+    int fail;
+} progress_state;
+
+static int progress_event(void *context, uint32_t kind, const char *message, uint64_t value) {
+    progress_state *state = context;
+    (void)kind;
+    (void)value;
+    REQUIRE(message != NULL);
+    atomic_fetch_add(&state->events, 1);
+    return state->fail;
+}
+
+static int progress_cancelled(void *context) {
+    return ((progress_state *)context)->cancel;
+}
+
+static int progress_confirm(void *context, const char *prompt) {
+    progress_state *state = context;
+    REQUIRE(prompt != NULL);
+    atomic_fetch_add(&state->confirmations, 1);
+    return state->decision;
+}
+
+static void test_progress_callbacks(void) {
+    REQUIRE(mkdir("callback-output", 0700) == 0);
+    REQUIRE(mkdir("callback-output/input", 0700) == 0);
+    write_file("callback-output/input/alpha.txt", "old", 3);
+    const char *request = "{\"archive\":\"sample.zar\",\"destination\":\"callback-output\","
+                          "\"existing\":\"ask\",\"include_files\":[\"*alpha.txt\"]}";
+    progress_state state = {0};
+    czarlib_progress_callbacks callbacks = {
+        &state, progress_event, progress_cancelled, progress_confirm
+    };
+    char *response = NULL;
+    char *error = NULL;
+    state.decision = CZARLIB_OVERWRITE_NO;
+    REQUIRE(czarlib_execute_json_with_callbacks("extract_archive", request, &callbacks,
+                                                &response, &error) == 0);
+    czarlib_string_free(response);
+    REQUIRE(error == NULL);
+    REQUIRE(atomic_load(&state.confirmations) == 1);
+    REQUIRE(atomic_load(&state.events) > 0);
+    char contents[14];
+    read_file("callback-output/input/alpha.txt", contents, 3);
+    REQUIRE(memcmp(contents, "old", 3) == 0);
+
+    state.decision = CZARLIB_OVERWRITE_YES;
+    response = NULL;
+    REQUIRE(czarlib_execute_json_with_callbacks("extract_archive", request, &callbacks,
+                                                &response, &error) == 0);
+    czarlib_string_free(response);
+    read_file("callback-output/input/alpha.txt", contents, sizeof(contents));
+    REQUIRE(memcmp(contents, "alpha contents", sizeof(contents)) == 0);
+    state.cancel = 1;
+    response = NULL;
+    REQUIRE(czarlib_execute_json_with_callbacks("check_archive", "{\"archive\":\"sample.zar\"}",
+                                                &callbacks, &response, &error) == 1);
+    REQUIRE(response == NULL && error != NULL && strstr(error, "cancel") != NULL);
+    czarlib_string_free(error);
+    state.cancel = 0;
+    state.fail = 1;
+    error = NULL;
+    REQUIRE(czarlib_execute_json_with_callbacks("check_archive", "{\"archive\":\"sample.zar\"}",
+                                                &callbacks, &response, &error) == 1);
+    REQUIRE(response == NULL && error != NULL && strstr(error, "callback failed") != NULL);
+    czarlib_string_free(error);
+    error = NULL;
+    REQUIRE(czarlib_execute_json_with_callbacks("list_archive", "{\"archive\":\"sample.zar\"}",
+                                                &callbacks, &response, &error) == 1);
+    REQUIRE(response == NULL && error != NULL && strstr(error, "not supported") != NULL);
+    czarlib_string_free(error);
 }
 
 static void test_create_list_check_extract(void) {
@@ -731,12 +810,31 @@ static void test_concurrent_calls(void) {
     }
 }
 
-int main(void) {
+static void test_json_binary_passwords(void) {
+    char *response = invoke("create_archive",
+        "{\"archive\":\"binary-password.zar\",\"paths\":[\"input/alpha.txt\"],\"password\":[255,0,128]}");
+    czarlib_string_free(response);
+    response = invoke("list_archive",
+        "{\"archive\":\"binary-password.zar\",\"passwords\":{\"00000001\":[255,0,128]}}");
+    REQUIRE(strstr(response, "alpha.txt") != NULL);
+    czarlib_string_free(response);
+}
+
+int main(int argc, char **argv) {
     char temporary[] = "/tmp/czarlib-test-XXXXXX";
     REQUIRE(mkdtemp(temporary) != NULL);
     REQUIRE(chdir(temporary) == 0);
     create_fixture();
+    if (argc == 2 && strcmp(argv[1], "--binary-password-only") == 0) {
+        test_json_binary_passwords();
+        return 0;
+    }
+    test_json_binary_passwords();
     test_create_list_check_extract();
+    test_progress_callbacks();
+    if (argc == 2 && strcmp(argv[1], "--progress-only") == 0) {
+        return 0;
+    }
     test_custom_metadata();
     test_options_filters_and_atomic_failures();
     test_add_replace_remove_and_to();

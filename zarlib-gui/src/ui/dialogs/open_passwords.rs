@@ -135,12 +135,56 @@ fn render_open_password_scroll_area(
         })
 }
 
+fn render_unlock_commits_scroll_area(
+    ui: &mut egui::Ui,
+    dialog: &mut UnlockCommitsDialog,
+) -> egui::scroll_area::ScrollAreaOutput<()> {
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            if render_rows(ui, &mut dialog.rows, dialog.busy, true).clicked() {
+                dialog.copy_first_password();
+            }
+            if let Some(error) = &dialog.error {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+            }
+            if dialog.busy {
+                ui.weak("Checking passwords...");
+            }
+        })
+}
+
+fn centered_window_position(
+    parent: egui::Rect,
+    window_size: egui::Vec2,
+    monitor: Option<egui::Rect>,
+) -> egui::Pos2 {
+    let position = parent.center() - window_size * 0.5;
+    let Some(monitor) = monitor else {
+        return position;
+    };
+    let margin = egui::vec2(8.0, 8.0);
+    let min = monitor.min + margin;
+    let max = (monitor.max - margin - window_size).max(min);
+    position.clamp(min, max)
+}
+
 impl ZargApp {
     pub(in crate::ui) fn render_open_password_dialog(&mut self, context: &egui::Context) {
         let Some(dialog) = &mut self.open_password_dialog else {
             return;
         };
         let viewport_id = egui::ViewportId::from_hash_of("open-archive-passwords");
+        let native = !context.embed_viewports();
+        let now = context.input(|input| input.time);
+        let started = *dialog.presentation_started.get_or_insert(now);
+        // Let the parent map before the compositor sees the separate password window.
+        let show_at = started + 0.3;
+        if native && now < show_at {
+            context.request_repaint_after(Duration::from_secs_f64(show_at - now));
+            return;
+        }
+        let presented_at = *dialog.presented_at.get_or_insert(now);
         let mut cancel = false;
         let mut submit = false;
         context.show_viewport_immediate(
@@ -184,6 +228,57 @@ impl ZargApp {
                 }
             },
         );
+        if native && !dialog.centered {
+            let rects = context.input(|input| {
+                let parent = input
+                    .raw
+                    .viewports
+                    .get(&egui::ViewportId::ROOT)?
+                    .outer_rect?;
+                let window = input.raw.viewports.get(&viewport_id)?.outer_rect?;
+                (parent.is_positive() && window.is_positive()).then_some((parent, window))
+            });
+            if let Some((parent, window)) = rects {
+                let position = centered_window_position(
+                    parent,
+                    window.size(),
+                    Self::dialog_monitor_rect(context, parent),
+                );
+                let scale = context.pixels_per_point();
+                context.send_viewport_cmd_to(
+                    viewport_id,
+                    egui::ViewportCommand::OuterPosition(egui::pos2(
+                        Self::snap_to_device_pixel(position.x, scale),
+                        Self::snap_to_device_pixel(position.y, scale),
+                    )),
+                );
+                dialog.centered = true;
+            } else if now < presented_at + 1.0 {
+                context.request_repaint_after(Duration::from_millis(100));
+            }
+        }
+        if native && !dialog.delayed_focus_done {
+            // Retry after the child has had a chance to map, without raising an inactive app.
+            let focus_at = presented_at + 0.3;
+            if now < focus_at {
+                context.request_repaint_after(Duration::from_secs_f64(focus_at - now));
+            } else {
+                let app_focused = context.input(|input| {
+                    let focused = [egui::ViewportId::ROOT, viewport_id].map(|id| {
+                        input
+                            .raw
+                            .viewports
+                            .get(&id)
+                            .and_then(|viewport| viewport.focused)
+                    });
+                    focused.contains(&Some(true)) || focused.iter().all(Option::is_none)
+                });
+                if app_focused && !cancel {
+                    context.send_viewport_cmd_to(viewport_id, egui::ViewportCommand::Focus);
+                }
+                dialog.delayed_focus_done = true;
+            }
+        }
         if cancel {
             if dialog.answers.send(None).is_err() {
                 self.status = "Could not cancel opening the archive: worker stopped.".to_owned();
@@ -286,7 +381,7 @@ impl ZargApp {
                 context,
                 viewport_id,
                 "Unlock commits",
-                [520.0, 220.0],
+                [550.0, 220.0],
                 true,
             ),
             |ui, _class| {
@@ -329,17 +424,7 @@ impl ZargApp {
                 egui::CentralPanel::default().show(ui, |ui| {
                     ui.label("Enter passwords for the commits to unlock. Leave a field empty to keep that commit locked.");
                     ui.add_space(8.0);
-                    egui::ScrollArea::vertical().show(ui, |ui| {
-                        if render_rows(ui, &mut dialog.rows, dialog.busy, false).clicked() {
-                            dialog.copy_first_password();
-                        }
-                        if let Some(error) = &dialog.error {
-                            ui.colored_label(ui.visuals().error_fg_color, error);
-                        }
-                        if dialog.busy {
-                            ui.weak("Checking passwords...");
-                        }
-                    });
+                    render_unlock_commits_scroll_area(ui, dialog);
                 });
                 if cancel {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
@@ -540,7 +625,95 @@ mod tests {
     use super::*;
 
     #[test]
-    fn open_password_names_share_a_column_without_moving_password_fields() {
+    fn password_window_centers_using_its_actual_outer_size() {
+        let parent = egui::Rect::from_min_size(egui::pos2(100.0, 80.0), egui::vec2(900.0, 700.0));
+        let size = egui::vec2(580.0, 260.0);
+        assert_eq!(
+            centered_window_position(parent, size, None),
+            egui::pos2(260.0, 300.0)
+        );
+        let monitor = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 400.0));
+        assert_eq!(
+            centered_window_position(parent, size, Some(monitor)),
+            egui::pos2(12.0, 132.0)
+        );
+    }
+
+    #[test]
+    fn password_window_is_repositioned_once_after_geometry_arrives() {
+        let context = egui::Context::default();
+        context.set_embed_viewports(false);
+        let viewport_id = egui::ViewportId::from_hash_of("open-archive-passwords");
+        let (answers, _) = mpsc::channel();
+        let mut app = ZargApp {
+            open_password_dialog: Some(OpenPasswordDialog {
+                rows: Vec::new(),
+                answers,
+                error: None,
+                busy: false,
+                presentation_started: Some(0.0),
+                presented_at: Some(0.3),
+                delayed_focus_done: true,
+                centered: false,
+            }),
+            ..Default::default()
+        };
+        for (outer_rect, expected_position) in [
+            (None, false),
+            (
+                Some(egui::Rect::from_min_size(
+                    egui::pos2(200.0, 100.0),
+                    egui::vec2(580.0, 260.0),
+                )),
+                true,
+            ),
+            (
+                Some(egui::Rect::from_min_size(
+                    egui::pos2(300.0, 200.0),
+                    egui::vec2(580.0, 260.0),
+                )),
+                false,
+            ),
+        ] {
+            let mut input = egui::RawInput {
+                time: Some(0.5),
+                ..Default::default()
+            };
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .outer_rect = Some(egui::Rect::from_min_size(
+                egui::pos2(100.0, 80.0),
+                egui::vec2(900.0, 700.0),
+            ));
+            input.viewports.insert(
+                viewport_id,
+                egui::ViewportInfo {
+                    outer_rect,
+                    focused: Some(true),
+                    ..Default::default()
+                },
+            );
+            let output = context.run_ui(input, |ui| {
+                app.render_open_password_dialog(ui.ctx());
+                ui.ctx().show_viewport_deferred(
+                    viewport_id,
+                    egui::ViewportBuilder::default(),
+                    |_, _| {},
+                );
+            });
+            let positioned = output.viewport_output[&viewport_id]
+                .commands
+                .iter()
+                .any(|command| matches!(command, egui::ViewportCommand::OuterPosition(_)));
+            output.drop_without_applying_deltas();
+            assert_eq!(positioned, expected_position);
+        }
+    }
+
+    #[test]
+    fn password_dialog_names_share_a_column_without_moving_password_fields() {
         fn collect_text(shape: &egui::Shape, texts: &mut Vec<(String, egui::Pos2)>) {
             match shape {
                 egui::Shape::Text(text) => texts.push((text.galley.job.text.clone(), text.pos)),
@@ -555,8 +728,8 @@ mod tests {
 
         let context = egui::Context::default();
         let (answers, _) = mpsc::channel();
-        let mut dialog = OpenPasswordDialog {
-            rows: vec![
+        let rows = || {
+            vec![
                 OpenPasswordRow {
                     id: 1u32.to_le_bytes(),
                     name: Some("short".to_owned()),
@@ -575,16 +748,31 @@ mod tests {
                     encrypted: true,
                     password: String::new(),
                 },
-            ],
+            ]
+        };
+        let mut dialog = OpenPasswordDialog {
+            rows: rows(),
             answers,
             error: None,
             busy: false,
+            presentation_started: None,
+            presented_at: None,
+            delayed_focus_done: false,
+            centered: false,
         };
-        for (width, zoom, dark) in [
-            (400.0, 1.0, false),
-            (700.0, 1.0, true),
-            (400.0, 2.0, true),
-            (700.0, 2.0, false),
+        let mut unlock_dialog = UnlockCommitsDialog {
+            rows: rows(),
+            result: None,
+            error: None,
+            busy: false,
+        };
+        for (unlock, width, zoom, dark) in [
+            (false, 400.0, 1.0, false),
+            (false, 700.0, 2.0, true),
+            (true, 400.0, 1.0, false),
+            (true, 700.0, 1.0, true),
+            (true, 400.0, 2.0, true),
+            (true, 700.0, 2.0, false),
         ] {
             context.set_zoom_factor(zoom);
             context.set_visuals(if dark {
@@ -600,7 +788,11 @@ mod tests {
                         ..Default::default()
                     },
                     |ui| {
-                        render_open_password_scroll_area(ui, &mut dialog);
+                        if unlock {
+                            render_unlock_commits_scroll_area(ui, &mut unlock_dialog);
+                        } else {
+                            render_open_password_scroll_area(ui, &mut dialog);
+                        }
                     },
                 );
                 if frame == 2 {
@@ -628,6 +820,40 @@ mod tests {
     }
 
     #[test]
+    fn unlock_dialog_loads_available_commit_name() {
+        let directory = tempfile::tempdir().unwrap();
+        let archive = directory.path().join("named.zar");
+        let input = directory.path().join("input.txt");
+        std::fs::write(&input, b"contents").unwrap();
+        let archive = archive.to_string_lossy().into_owned();
+        operations::create_archive_with_commit_details(
+            &archive,
+            &[input],
+            false,
+            EncodingOptions::default(),
+            Some((b"secret", ContentAead::Aes256Gcm, EncryptionScope::Data)),
+            None,
+            CreateFilterOptions {
+                input: CreateInputOptions::default(),
+                filters: &FilterSet::default(),
+            },
+            operations::CommitDetails {
+                name: Some("named_commit"),
+                description: None,
+            },
+        )
+        .unwrap();
+        let mut app = ZargApp {
+            read_archive: archive,
+            ..Default::default()
+        };
+        app.show_unlock_commits();
+        let dialog = app.unlock_commits_dialog.as_ref().unwrap();
+        assert!(dialog.rows[0].encrypted);
+        assert_eq!(dialog.rows[0].name.as_deref(), Some("named_commit"));
+    }
+
+    #[test]
     fn open_password_scrollbar_aligns_with_dialog_edge() {
         let context = egui::Context::default();
         context.all_styles_mut(|style| style.animation_time = 0.0);
@@ -644,6 +870,10 @@ mod tests {
             answers,
             error: None,
             busy: false,
+            presentation_started: None,
+            presented_at: None,
+            delayed_focus_done: false,
+            centered: false,
         };
         for width in [500.0, 700.0] {
             let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 150.0));
@@ -657,6 +887,52 @@ mod tests {
                         |ui| {
                             let right = ui.available_rect_before_wrap().right();
                             let output = render_open_password_scroll_area(ui, &mut dialog);
+                            assert!(output.content_size.y > output.inner_rect.height());
+                            if frame == 2 {
+                                let scrollbar = ui.ctx().read_response(output.id.with(1)).unwrap();
+                                let expected = right - ui.spacing().scroll.bar_outer_margin;
+                                assert!(
+                                    (scrollbar.rect.right() - expected).abs() <= 1.0,
+                                    "scrollbar ends at {}, expected {expected}",
+                                    scrollbar.rect.right()
+                                );
+                            }
+                        },
+                    )
+                    .drop_without_applying_deltas();
+            }
+        }
+    }
+
+    #[test]
+    fn unlock_commits_scrollbar_aligns_with_dialog_edge() {
+        let context = egui::Context::default();
+        context.all_styles_mut(|style| style.animation_time = 0.0);
+        let mut dialog = UnlockCommitsDialog {
+            rows: (0..20u32)
+                .map(|id| OpenPasswordRow {
+                    id: id.to_le_bytes(),
+                    name: None,
+                    encrypted: id == 0,
+                    password: String::new(),
+                })
+                .collect(),
+            result: None,
+            error: None,
+            busy: false,
+        };
+        for width in [500.0, 700.0] {
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 150.0));
+            for frame in 0..3 {
+                context
+                    .run_ui(
+                        egui::RawInput {
+                            screen_rect: Some(screen),
+                            ..Default::default()
+                        },
+                        |ui| {
+                            let right = ui.available_rect_before_wrap().right();
+                            let output = render_unlock_commits_scroll_area(ui, &mut dialog);
                             assert!(output.content_size.y > output.inner_rect.height());
                             if frame == 2 {
                                 let scrollbar = ui.ctx().read_response(output.id.with(1)).unwrap();
@@ -816,6 +1092,10 @@ mod tests {
             answers,
             error: None,
             busy: false,
+            presentation_started: None,
+            presented_at: None,
+            delayed_focus_done: false,
+            centered: false,
         };
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 400.0));
         fn frame(

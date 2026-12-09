@@ -18,6 +18,10 @@ import org.junit.jupiter.api.Test;
 
 final class StreamingTest {
     private static final String OPTIONS = "{\"encoding_options\":{\"block_size\":65536}}";
+    private static final String LIMITS = "\"limits\":{\"max_archive_bytes\":1000000,"
+            + "\"max_commits\":20,\"max_total_header_size\":1000000,\"max_frame_payload_size\":1000000,"
+            + "\"max_uncompressed_block_size\":1000000,\"max_blocks\":100,\"max_logical_header_size\":1000000,"
+            + "\"max_memory_kib\":0,\"max_iterations\":0,\"max_parallelism\":0,\"max_total_kib_iterations\":0}";
 
     private static SeekableByteChannel channel(Path path) throws IOException {
         return Files.newByteChannel(path, StandardOpenOption.CREATE, StandardOpenOption.READ,
@@ -43,6 +47,74 @@ final class StreamingTest {
         public SeekableByteChannel truncate(long n) throws IOException { delegate.truncate(n); return this; }
         public boolean isOpen() { return delegate.isOpen(); }
         public void close() throws IOException { delegate.close(); }
+    }
+
+    @Test
+    void streamingEntriesAndMetadata() throws Exception {
+        Path file = Files.createTempFile(Path.of("."), "stream-entries-", ".zar");
+        try (SeekableByteChannel archive = channel(file)) {
+            ZarLibrary.createArchiveFromReaders(archive, List.of(),
+                    "{\"directories\":[\"empty\"],\"entries\":[{\"type\":\"symlink\","
+                    + "\"path\":\"link\",\"target\":\"empty\"}],\"entry_metadata\":["
+                    + "{\"path\":\"empty\",\"platform\":\"unix\",\"permissions\":448}]}");
+            String listing = ZarLibrary.inspectArchiveStream(archive, "list", "{" + LIMITS + "}");
+            assertTrue(listing.contains("\"empty\""));
+            assertTrue(listing.contains("\"link\""));
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    @Test
+    void boundedStreamInspection() throws Exception {
+        Path file = Files.createTempFile(Path.of("."), "bounded-stream-", ".zar");
+        try (SeekableByteChannel archive = channel(file)) {
+            ZarLibrary.createArchiveFromReaders(archive, List.of(new ZarLibrary.StreamInput(
+                    "file", new ByteArrayInputStream(new byte[] {1, 2, 3}))), OPTIONS);
+            assertEquals("[\"00000001\"]", ZarLibrary.inspectArchiveStream(archive, "commit_ids", "{" + LIMITS + "}"));
+            assertTrue(ZarLibrary.inspectArchiveStream(archive, "list", "{" + LIMITS + "}").contains("\"file\""));
+            long[] progress = {0};
+            var controls = new ZarLibrary.ArchiveCallbacks((kind, message, value) -> {
+                if (kind == ZarLibrary.ProgressEvent.ADVANCE) progress[0] += value;
+            }, null, null);
+            ZarLibrary.inspectArchiveStream(archive, "list", "{" + LIMITS + "}", controls);
+            assertTrue(progress[0] > 0);
+            byte[] bytes = Files.readAllBytes(file);
+            String byteRequest = "{\"archive_bytes\":" + java.util.stream.IntStream.range(0, bytes.length)
+                    .map(i -> bytes[i] & 255).boxed().toList() + "," + LIMITS + "}";
+            progress[0] = 0;
+            assertTrue(ZarLibrary.executeJson("list_archive_bytes", byteRequest, controls).contains("\"file\""));
+            assertTrue(progress[0] > 0);
+            progress[0] = 0;
+            controls = new ZarLibrary.ArchiveCallbacks((kind, message, value) -> {
+                if (kind == ZarLibrary.ProgressEvent.ADVANCE) progress[0] += value;
+            }, () -> progress[0] > 0, null);
+            var cancelling = controls;
+            assertThrows(ZarException.class, () ->
+                    ZarLibrary.inspectArchiveStream(archive, "list", "{" + LIMITS + "}", cancelling));
+            assertTrue(progress[0] > 0);
+            RuntimeException callbackFailure = new RuntimeException("callback failure");
+            var failing = new ZarLibrary.ArchiveCallbacks((kind, message, value) -> {
+                throw callbackFailure;
+            }, null, null);
+            assertSame(callbackFailure, assertThrows(ZarException.class, () ->
+                    ZarLibrary.inspectArchiveStream(archive, "list", "{" + LIMITS + "}", failing)).getCause());
+            var overwrite = new ZarLibrary.ArchiveCallbacks(null, null, prompt -> ZarLibrary.OverwriteDecision.YES);
+            assertThrows(IllegalArgumentException.class, () ->
+                    ZarLibrary.inspectArchiveStream(archive, "list", "{" + LIMITS + "}", overwrite));
+            assertTrue(ZarLibrary.inspectArchiveStream(archive, "extract",
+                    "{" + LIMITS + ",\"max_total_size\":3}").contains("\"file\":[1,2,3]"));
+            assertThrows(ZarException.class, () -> ZarLibrary.inspectArchiveStream(archive, "extract",
+                    "{" + LIMITS + ",\"max_total_size\":2}"));
+            IOException failure = new IOException("seek failure");
+            SeekableByteChannel broken = new ShortChannel(archive) {
+                @Override public SeekableByteChannel position(long value) throws IOException { throw failure; }
+            };
+            assertSame(failure, assertThrows(IOException.class, () ->
+                    ZarLibrary.inspectArchiveStream(broken, "list", "{" + LIMITS + "}")));
+        } finally {
+            Files.deleteIfExists(file);
+        }
     }
 
     @Test

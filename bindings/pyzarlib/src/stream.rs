@@ -1,11 +1,20 @@
-use crate::{content_aead, encoding_options, parse_encryption_scope, password_set, runtime_error};
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use crate::{
+    PythonProgress, bounded_limits, content_aead, encoding_options, filters, finish_control,
+    metadata_dict, parse_encryption_scope, password_set, runtime_error, toc_dicts,
+    validate_bounded_reader,
+};
+use pyo3::exceptions::{
+    PyBlockingIOError, PyBrokenPipeError, PyConnectionAbortedError, PyConnectionRefusedError,
+    PyConnectionResetError, PyEOFError, PyOSError, PyTimeoutError, PyTypeError, PyValueError,
+};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes};
-use std::collections::HashMap;
+use pyo3::types::{PyBool, PyBytes, PyDict};
+use std::collections::{BTreeMap, HashMap};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use zarlib::operations::{self, StreamBlockId, StreamEncryption, StreamInput};
+use zarlib::{ArchivePath, DeviceKind, EntryMetadata, TocChange};
 
 type CallbackError = Arc<Mutex<Option<PyErr>>>;
 
@@ -129,6 +138,173 @@ impl Write for PythonTransport {
             Ok(())
         })
     }
+}
+
+fn recovery_error(error: PyErr) -> io::Error {
+    let kind = Python::attach(|py| {
+        if error.is_instance_of::<PyBrokenPipeError>(py) {
+            io::ErrorKind::BrokenPipe
+        } else if error.is_instance_of::<PyConnectionAbortedError>(py) {
+            io::ErrorKind::ConnectionAborted
+        } else if error.is_instance_of::<PyConnectionResetError>(py) {
+            io::ErrorKind::ConnectionReset
+        } else if error.is_instance_of::<PyConnectionRefusedError>(py) {
+            io::ErrorKind::ConnectionRefused
+        } else if error.is_instance_of::<PyTimeoutError>(py) {
+            io::ErrorKind::TimedOut
+        } else if error.is_instance_of::<PyBlockingIOError>(py) {
+            io::ErrorKind::WouldBlock
+        } else if error.is_instance_of::<PyEOFError>(py) {
+            io::ErrorKind::UnexpectedEof
+        } else if error.is_instance_of::<PyOSError>(py) {
+            error
+                .value(py)
+                .getattr("errno")
+                .and_then(|value| value.extract::<i32>())
+                .map(|code| io::Error::from_raw_os_error(code).kind())
+                .unwrap_or(io::ErrorKind::Other)
+        } else {
+            io::ErrorKind::Other
+        }
+    });
+    io::Error::new(kind, error)
+}
+
+struct PythonRecoveryTransport(PythonTransport);
+
+impl PythonRecoveryTransport {
+    fn callback_result<T>(&self, result: io::Result<T>) -> io::Result<T> {
+        result.map_err(|error| {
+            match self
+                .0
+                .0
+                .error
+                .lock()
+                .expect("callback error lock poisoned")
+                .take()
+            {
+                Some(error) => recovery_error(error),
+                None => error,
+            }
+        })
+    }
+}
+
+impl Read for PythonRecoveryTransport {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let result = self.0.read(buf);
+        self.callback_result(result)
+    }
+}
+
+impl Write for PythonRecoveryTransport {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let result = self.0.write(buf);
+        self.callback_result(result)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        let result = self.0.0.call(|_, object| {
+            if !object.call_method0("flush")?.is_none() {
+                return Err(PyTypeError::new_err("transport flush() must return None"));
+            }
+            Ok(())
+        });
+        self.callback_result(result)
+    }
+}
+
+fn recovery_result(result: io::Result<()>, error: &CallbackError) -> PyResult<()> {
+    if let Some(error) = error.lock().expect("callback error lock poisoned").take() {
+        return Err(error);
+    }
+    match result {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            let message = error.to_string();
+            if let Some(inner) = error.into_inner()
+                && let Ok(error) = inner.downcast::<PyErr>()
+            {
+                return Err(*error);
+            }
+            Err(runtime_error(message))
+        }
+    }
+}
+
+fn recoverable_transfer(
+    py: Python<'_>,
+    endpoint: Py<PyAny>,
+    connector: Py<PyAny>,
+    max_reconnects: usize,
+    reconnect_delay_ms: u64,
+    sending: bool,
+) -> PyResult<()> {
+    let error = Arc::new(Mutex::new(None));
+    let mut endpoint = PythonStream {
+        object: endpoint,
+        error: error.clone(),
+    };
+    let options = operations::StreamRecoveryOptions {
+        max_reconnects,
+        reconnect_delay: Duration::from_millis(reconnect_delay_ms),
+    };
+    let result = py.detach(|| {
+        let connect = || {
+            let object = Python::attach(|py| connector.bind(py).call0().map(Bound::unbind))
+                .map_err(recovery_error)?;
+            Ok(PythonRecoveryTransport(PythonTransport(PythonStream {
+                object,
+                error: Arc::new(Mutex::new(None)),
+            })))
+        };
+        if sending {
+            operations::send_recoverable_stream(&mut endpoint, options, connect)
+        } else {
+            operations::receive_recoverable_stream(&mut endpoint, options, connect)
+        }
+    });
+    recovery_result(result, &error)
+}
+
+/// Sends bytes over reconnectable, bidirectional Python streams.
+#[pyfunction]
+#[pyo3(signature = (source, connector, *, max_reconnects = 3, reconnect_delay_ms = 100))]
+pub(crate) fn send_recoverable_stream(
+    py: Python<'_>,
+    source: Py<PyAny>,
+    connector: Py<PyAny>,
+    max_reconnects: usize,
+    reconnect_delay_ms: u64,
+) -> PyResult<()> {
+    recoverable_transfer(
+        py,
+        source,
+        connector,
+        max_reconnects,
+        reconnect_delay_ms,
+        true,
+    )
+}
+
+/// Receives bytes over reconnectable, bidirectional Python streams.
+#[pyfunction]
+#[pyo3(signature = (destination, connector, *, max_reconnects = 3, reconnect_delay_ms = 100))]
+pub(crate) fn receive_recoverable_stream(
+    py: Python<'_>,
+    destination: Py<PyAny>,
+    connector: Py<PyAny>,
+    max_reconnects: usize,
+    reconnect_delay_ms: u64,
+) -> PyResult<()> {
+    recoverable_transfer(
+        py,
+        destination,
+        connector,
+        max_reconnects,
+        reconnect_delay_ms,
+        false,
+    )
 }
 
 type PythonBlockId = (Vec<u8>, u32);
@@ -269,7 +445,7 @@ impl PythonCompressedStream {
 }
 
 #[pyfunction]
-#[pyo3(signature = (archive, inputs, *, block_size = 8388608, compression_level = 3, password = None, aead = "aes-256-gcm", encryption_scope = "header-and-data"))]
+#[pyo3(signature = (archive, inputs, *, block_size = 8388608, compression_level = 3, password = None, aead = "aes-256-gcm", encryption_scope = "header-and-data", directories = None, entries = None, entry_metadata = None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn create_archive_from_streams(
     py: Python<'_>,
@@ -280,6 +456,9 @@ pub(crate) fn create_archive_from_streams(
     password: Option<Vec<u8>>,
     aead: &str,
     encryption_scope: &str,
+    directories: Option<Vec<String>>,
+    entries: Option<Vec<Bound<'_, PyDict>>>,
+    entry_metadata: Option<Vec<Bound<'_, PyDict>>>,
 ) -> PyResult<()> {
     let options = encoding_options(block_size, compression_level)?;
     if block_size == 0 {
@@ -289,6 +468,151 @@ pub(crate) fn create_archive_from_streams(
     }
     let algorithm = content_aead(aead)?;
     let scope = parse_encryption_scope(encryption_scope)?;
+    let required = |value: &Bound<'_, PyDict>, key: &str| -> PyResult<String> {
+        value
+            .get_item(key)?
+            .ok_or_else(|| PyValueError::new_err(format!("'{key}' is required")))?
+            .extract()
+    };
+    let path = |value: &Bound<'_, PyDict>| -> PyResult<ArchivePath> {
+        ArchivePath::new(required(value, "path")?)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    };
+    let check_fields = |value: &Bound<'_, PyDict>, allowed: &[&str]| -> PyResult<()> {
+        for (key, _) in value.iter() {
+            let key: String = key.extract()?;
+            if !allowed.contains(&key.as_str()) {
+                return Err(PyValueError::new_err(format!("unexpected field: {key}")));
+            }
+        }
+        Ok(())
+    };
+    let check_numeric_fields = |value: &Bound<'_, PyDict>, fields: &[&str]| -> PyResult<()> {
+        for field in fields {
+            if value
+                .get_item(*field)?
+                .is_some_and(|item| item.is_instance_of::<PyBool>())
+            {
+                return Err(PyTypeError::new_err(format!(
+                    "'{field}' must be an integer"
+                )));
+            }
+        }
+        Ok(())
+    };
+    let mut changes = Vec::new();
+    for directory in directories.unwrap_or_default() {
+        changes.push(TocChange::PutDirectory {
+            path: ArchivePath::new(directory)
+                .map_err(|error| PyValueError::new_err(error.to_string()))?,
+        });
+    }
+    for entry in entries.unwrap_or_default() {
+        let path = path(&entry)?;
+        let kind = required(&entry, "type")?;
+        let allowed: &[&str] = match kind.as_str() {
+            "directory" | "named_pipe" => &["path", "type"],
+            "symlink" => &["path", "type", "target"],
+            "character_device" | "block_device" => &["path", "type", "major", "minor"],
+            _ => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown stream entry type: {kind}"
+                )));
+            }
+        };
+        check_fields(&entry, allowed)?;
+        check_numeric_fields(&entry, &["major", "minor"])?;
+        changes.push(match kind.as_str() {
+            "directory" => TocChange::PutDirectory { path },
+            "symlink" => TocChange::PutSymlink {
+                path,
+                target: required(&entry, "target")?,
+            },
+            "named_pipe" => TocChange::PutNamedPipe { path },
+            "character_device" | "block_device" => TocChange::PutDevice {
+                path,
+                kind: if kind == "character_device" {
+                    DeviceKind::Character
+                } else {
+                    DeviceKind::Block
+                },
+                major: entry
+                    .get_item("major")?
+                    .ok_or_else(|| PyValueError::new_err("'major' is required"))?
+                    .extract()?,
+                minor: entry
+                    .get_item("minor")?
+                    .ok_or_else(|| PyValueError::new_err("'minor' is required"))?
+                    .extract()?,
+            },
+            _ => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown stream entry type: {kind}"
+                )));
+            }
+        });
+    }
+    let mut metadata = Vec::new();
+    for entry in entry_metadata.unwrap_or_default() {
+        check_fields(
+            &entry,
+            &[
+                "path",
+                "platform",
+                "owner",
+                "group",
+                "permissions",
+                "modified_unix_millis",
+                "created_unix_millis",
+                "accessed_unix_millis",
+            ],
+        )?;
+        check_numeric_fields(
+            &entry,
+            &[
+                "owner",
+                "group",
+                "permissions",
+                "modified_unix_millis",
+                "created_unix_millis",
+                "accessed_unix_millis",
+            ],
+        )?;
+        metadata.push(EntryMetadata {
+            path: path(&entry)?,
+            platform: required(&entry, "platform")?,
+            owner: entry
+                .get_item("owner")?
+                .map(|v| v.extract())
+                .transpose()?
+                .flatten(),
+            group: entry
+                .get_item("group")?
+                .map(|v| v.extract())
+                .transpose()?
+                .flatten(),
+            permissions: entry
+                .get_item("permissions")?
+                .map(|v| v.extract())
+                .transpose()?
+                .flatten(),
+            modified_unix_millis: entry
+                .get_item("modified_unix_millis")?
+                .map(|v| v.extract())
+                .transpose()?
+                .flatten(),
+            created_unix_millis: entry
+                .get_item("created_unix_millis")?
+                .map(|v| v.extract())
+                .transpose()?
+                .flatten(),
+            accessed_unix_millis: entry
+                .get_item("accessed_unix_millis")?
+                .map(|v| v.extract())
+                .transpose()?
+                .flatten(),
+        });
+    }
     let error = Arc::new(Mutex::new(None));
     let mut archive = PythonStream {
         object: archive,
@@ -316,8 +640,15 @@ pub(crate) fn create_archive_from_streams(
             algorithm,
             scope,
         });
-        operations::create_archive_from_readers(&mut archive, &mut inputs, options, encryption)
-            .map_err(|error| error.to_string())
+        operations::create_archive_from_readers_with_entries(
+            &mut archive,
+            &mut inputs,
+            &changes,
+            &metadata,
+            options,
+            encryption,
+        )
+        .map_err(|error| error.to_string())
     });
     finish(result, &error)
 }
@@ -354,4 +685,184 @@ pub(crate) fn extract_file_to_stream(
         .map_err(|error| error.to_string())
     });
     finish(result, &error)
+}
+
+enum BoundedReadResult {
+    Listing(zarlib::Toc),
+    Metadata(BTreeMap<String, zarlib::MetadataType>),
+    Files(HashMap<String, Vec<u8>>),
+    CommitIds(Vec<[u8; 4]>),
+    CommitId([u8; 4]),
+    Archive(Vec<u8>),
+}
+
+#[pyfunction]
+#[pyo3(signature = (
+    archive, operation, *, limits, max_total_size = None, from_commit = None, to = None,
+    commit_names = None, password = None, passwords = None, include_files = None,
+    exclude_files = None, include_folders = None, exclude_folders = None,
+    name = None, target_bytes = None, include_metadata = true, include_special_entries = true,
+    on_progress = None, is_cancelled = None
+))]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn inspect_archive_stream(
+    py: Python<'_>,
+    archive: Py<PyAny>,
+    operation: &str,
+    limits: HashMap<String, u64>,
+    max_total_size: Option<u64>,
+    from_commit: Option<String>,
+    to: Option<String>,
+    commit_names: Option<Vec<String>>,
+    password: Option<Vec<u8>>,
+    passwords: Option<HashMap<String, Vec<u8>>>,
+    include_files: Option<Vec<String>>,
+    exclude_files: Option<Vec<String>>,
+    include_folders: Option<Vec<String>>,
+    exclude_folders: Option<Vec<String>>,
+    name: Option<String>,
+    target_bytes: Option<Vec<u8>>,
+    include_metadata: bool,
+    include_special_entries: bool,
+    on_progress: Option<Py<PyAny>>,
+    is_cancelled: Option<Py<PyAny>>,
+) -> PyResult<Py<PyAny>> {
+    let mode = match operation {
+        "list" => 0,
+        "metadata" => 1,
+        "extract" => 2,
+        "commit_ids" => 3,
+        "resolve_name" => 4,
+        "materialize" => 5,
+        _ => {
+            return Err(PyValueError::new_err(
+                "operation must be list, metadata, extract, commit_ids, resolve_name, or materialize",
+            ));
+        }
+    };
+    if mode == 2 && max_total_size.is_none() {
+        return Err(PyValueError::new_err(
+            "max_total_size is required for extraction",
+        ));
+    }
+    if mode == 4 && name.is_none() {
+        return Err(PyValueError::new_err("name is required for resolve_name"));
+    }
+    if mode == 5 && target_bytes.is_none() {
+        return Err(PyValueError::new_err(
+            "target_bytes is required for materialize",
+        ));
+    }
+    let (listing, password_work, max_archive_bytes) = bounded_limits(&limits)?;
+    let passwords = password_set(password, passwords)?;
+    let filters = filters(
+        include_files,
+        exclude_files,
+        include_folders,
+        exclude_folders,
+    )?;
+    let names = commit_names.unwrap_or_default();
+    let control = PythonProgress::new(py, on_progress, is_cancelled, None)?;
+    let error = Arc::new(Mutex::new(None));
+    let mut archive = PythonStream {
+        object: archive,
+        error: error.clone(),
+    };
+    let result = py.detach(|| {
+        let progress = control
+            .as_ref()
+            .map(|value| value as &dyn operations::Progress);
+        let mut archive = operations::ProgressReader::new(&mut archive, progress);
+        validate_bounded_reader(
+            &mut archive,
+            listing,
+            (mode != 3).then_some(password_work),
+            max_archive_bytes,
+        )?;
+        let selection = operations::CommitSelection {
+            from: from_commit.as_deref(),
+            to: to.as_deref(),
+            names: &names,
+        };
+        let result = match mode {
+            0 => operations::list_archive_reader_with_selection_and_limits(
+                &mut archive,
+                selection,
+                &passwords,
+                listing,
+            )
+            .map(BoundedReadResult::Listing),
+            1 => operations::read_selected_custom_metadata_from_reader_with_limits(
+                &mut archive,
+                selection,
+                &passwords,
+                listing,
+            )
+            .map(BoundedReadResult::Metadata),
+            2 => operations::extract_archive_reader_to_memory_with_limits(
+                &mut archive,
+                selection,
+                &passwords,
+                &filters,
+                listing,
+                max_total_size.expect("extraction size validated"),
+            )
+            .map(BoundedReadResult::Files),
+            3 => operations::list_commit_ids_from_reader_with_limits(
+                &mut archive,
+                listing.validation,
+                listing.max_commits,
+            )
+            .map(BoundedReadResult::CommitIds),
+            4 => operations::resolve_commit_name_from_reader_with_limits(
+                &mut archive,
+                name.as_deref().expect("name validated"),
+                &passwords,
+                listing,
+            )
+            .map(BoundedReadResult::CommitId),
+            5 => operations::apply_selected_view_to_archive_from_reader_with_limits(
+                &mut archive,
+                selection,
+                &passwords,
+                &filters,
+                target_bytes.as_deref().expect("target validated"),
+                operations::MaterializedArchiveOptions {
+                    include_metadata,
+                    include_special_entries,
+                },
+                listing,
+                max_archive_bytes,
+            )
+            .map(BoundedReadResult::Archive),
+            _ => unreachable!("reader operation validated"),
+        }
+        .map_err(|error| error.to_string())?;
+        archive
+            .check_cancelled()
+            .map_err(|error| error.to_string())?;
+        Ok(result)
+    });
+    finish(Ok(()), &error)?;
+    match finish_control(&control, result)? {
+        BoundedReadResult::Listing(toc) => Ok(toc_dicts(py, toc, None)?.into_any().unbind()),
+        BoundedReadResult::Metadata(metadata) => {
+            Ok(metadata_dict(py, metadata)?.into_any().unbind())
+        }
+        BoundedReadResult::Files(files) => {
+            let result = PyDict::new(py);
+            for (path, contents) in files {
+                result.set_item(path, PyBytes::new(py, &contents))?;
+            }
+            Ok(result.into_any().unbind())
+        }
+        BoundedReadResult::CommitIds(ids) => {
+            let ids: Vec<_> = ids.iter().map(crate::commit_id).collect();
+            Ok(ids.into_pyobject(py)?.into_any().unbind())
+        }
+        BoundedReadResult::CommitId(id) => {
+            Ok(crate::commit_id(&id).into_pyobject(py)?.into_any().unbind())
+        }
+        BoundedReadResult::Archive(bytes) => Ok(PyBytes::new(py, &bytes).into_any().unbind()),
+    }
 }

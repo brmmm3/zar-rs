@@ -1,6 +1,6 @@
 # duplicates Archive Benchmark
 
-Run date: 2026-11-26T15:59:34+01:00
+Run date: 2026-12-07T14:14:43+01:00
 - Operating system: Windows-11-10.0.26200-SP0
 - CPU: Intel(R) Core(TM) Ultra 7 265HX (AMD64, 20 logical cores)
 - Benchmark storage (Source and archives): SSD (NVMe); model: SAMSUNG MZVL21T0HCLR-00BH1; device: disk 0 (NVMe)
@@ -18,26 +18,26 @@ Symbolic links excluded from path/size verification: 0
 
 | Format | Encryption | Cache | Archive size | Compression (min-max) | Extraction (min-max) | Extract 3 files (min-max) | Temp space (3 files) | CPU / RAM (compress) | CPU / RAM (extract) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| zarlib | No | hot | 23.6 MiB | 1.20-1.34 s (43.3-48.1 MiB/s) | 2.13-2.27 s (25.5-27.2 MiB/s) | 0.058-0.069 s | 0 B | 7 % / 0.04 GiB | 34 % / 0.13 GiB |
-| zarlib | Yes | hot | 23.6 MiB | 1.32-1.44 s (40.1-43.7 MiB/s) | 2.36-2.38 s (24.3-24.5 MiB/s) | 0.144-0.147 s | 0 B | 8 % / 0.10 GiB | 41 % / 0.16 GiB |
-| zip | No | hot | 62.0 MiB | 4.45-4.71 s (12.3-13.0 MiB/s) | 13.00-13.78 s (4.2-4.5 MiB/s) | 0.057-0.071 s | 0 B | 12 % / 0.04 GiB | 20 % / 0.02 GiB |
-| zip | Yes | hot | 62.4 MiB | 5.04-5.19 s (11.1-11.5 MiB/s) | 13.32-14.54 s (4.0-4.3 MiB/s) | 0.058-0.063 s | 0 B | 13 % / 0.04 GiB | 25 % / 0.02 GiB |
-| 7z | No | hot | 22.0 MiB | 4.46-4.53 s (12.8-13.0 MiB/s) | 10.52-10.77 s (5.4-5.5 MiB/s) | 0.397-0.412 s | 0 B | 13 % / 0.27 GiB | 21 % / 0.09 GiB |
-| 7z | Yes | hot | 22.0 MiB | 4.61-4.64 s (12.5-12.6 MiB/s) | 10.50-11.07 s (5.2-5.5 MiB/s) | 0.408-0.408 s | 0 B | 13 % / 0.27 GiB | 18 % / 0.09 GiB |
-| tar | No | hot | 69.2 MiB | 0.83-0.84 s (69.0-69.3 MiB/s) | 4.90-4.98 s (11.6-11.8 MiB/s) | 0.045-0.051 s | 0 B | 20 % / 0.01 GiB | 19 % / 0.01 GiB |
-| tar | Yes | hot | 69.2 MiB | 1.10-1.20 s (48.4-52.8 MiB/s) | 5.12-5.15 s (11.2-11.3 MiB/s) | 0.394-0.405 s | 0 B | 7 % / 0.06 GiB | 18 % / 0.01 GiB |
-| tar.gz | No | hot | 51.7 MiB | 1.94-1.98 s (29.3-29.9 MiB/s) | 4.86-4.91 s (11.8-11.9 MiB/s) | 0.163-0.165 s | 0 B | 7 % / 0.01 GiB | 19 % / 0.01 GiB |
-| tar.gz | Yes | hot | 51.7 MiB | 2.09-2.19 s (26.4-27.7 MiB/s) | 5.61-6.06 s (9.5-10.3 MiB/s) | 0.441-0.493 s | 0 B | 10 % / 0.03 GiB | 27 % / 0.01 GiB |
-| zarlib | No | cold | 23.6 MiB | 1.95-1.95 s (29.7-29.7 MiB/s) | 2.31-2.31 s (25.0-25.0 MiB/s) | 0.076-0.076 s | 0 B | 17 % / 0.04 GiB | 49 % / 0.14 GiB |
-| zarlib | Yes | cold | 23.6 MiB | 1.82-1.82 s (31.8-31.8 MiB/s) | 2.59-2.59 s (22.4-22.4 MiB/s) | 0.173-0.173 s | 0 B | 8 % / 0.10 GiB | 29 % / 0.13 GiB |
-| zip | No | cold | 62.0 MiB | 9.72-9.72 s (6.0-6.0 MiB/s) | 12.06-12.06 s (4.8-4.8 MiB/s) | 0.074-0.074 s | 0 B | 11 % / 0.04 GiB | 14 % / 0.02 GiB |
-| zip | Yes | cold | 62.4 MiB | 9.34-9.34 s (6.2-6.2 MiB/s) | 12.61-12.61 s (4.6-4.6 MiB/s) | 0.076-0.076 s | 0 B | 9 % / 0.03 GiB | 14 % / 0.02 GiB |
-| 7z | No | cold | 22.0 MiB | 6.86-6.86 s (8.4-8.4 MiB/s) | 11.42-11.42 s (5.1-5.1 MiB/s) | 0.410-0.410 s | 0 B | 12 % / 0.25 GiB | 26 % / 0.09 GiB |
-| 7z | Yes | cold | 22.0 MiB | 8.51-8.51 s (6.8-6.8 MiB/s) | 11.26-11.26 s (5.1-5.1 MiB/s) | 0.453-0.453 s | 0 B | 21 % / 0.25 GiB | 24 % / 0.09 GiB |
-| tar | No | cold | 69.2 MiB | 7.13-7.13 s (8.1-8.1 MiB/s) | 5.51-5.51 s (10.5-10.5 MiB/s) | 0.114-0.114 s | 0 B | 16 % / 0.01 GiB | 25 % / 0.01 GiB |
-| tar | Yes | cold | 69.2 MiB | 6.01-6.01 s (9.6-9.6 MiB/s) | 5.54-5.54 s (10.5-10.5 MiB/s) | 0.445-0.445 s | 0 B | 13 % / 0.01 GiB | 24 % / 0.01 GiB |
-| tar.gz | No | cold | 51.7 MiB | 7.63-7.63 s (7.6-7.6 MiB/s) | 5.87-5.87 s (9.9-9.9 MiB/s) | 0.173-0.173 s | 0 B | 17 % / 0.01 GiB | 23 % / 0.01 GiB |
-| tar.gz | Yes | cold | 51.7 MiB | 7.52-7.52 s (7.7-7.7 MiB/s) | 6.10-6.10 s (9.5-9.5 MiB/s) | 0.463-0.463 s | 0 B | 15 % / 0.01 GiB | 27 % / 0.01 GiB |
+| zarlib | No | hot | 23.6 MiB | 1.37-1.39 s (41.5-42.1 MiB/s) | 2.14-2.29 s (25.3-27.0 MiB/s) | 0.066-0.067 s | 0 B | 10 % / 0.04 GiB | 45 % / 0.12 GiB |
+| zarlib | Yes | hot | 23.6 MiB | 1.42-1.54 s (37.6-40.7 MiB/s) | 2.25-2.39 s (24.2-25.7 MiB/s) | 0.150-0.158 s | 0 B | 36 % / 0.09 GiB | 42 % / 0.15 GiB |
+| zip | No | hot | 62.0 MiB | 5.22-5.30 s (10.9-11.1 MiB/s) | 16.99-16.99 s (3.4-3.4 MiB/s) | 0.061-0.065 s | 0 B | 13 % / 0.04 GiB | 23 % / 0.02 GiB |
+| zip | Yes | hot | 62.4 MiB | 5.33-5.58 s (10.4-10.9 MiB/s) | 14.10-15.34 s (3.8-4.1 MiB/s) | 0.060-0.062 s | 0 B | 13 % / 0.04 GiB | 20 % / 0.02 GiB |
+| 7z | No | hot | 22.0 MiB | 4.76-4.92 s (11.8-12.2 MiB/s) | 10.42-11.26 s (5.1-5.6 MiB/s) | 0.397-0.402 s | 0 B | 15 % / 0.27 GiB | 19 % / 0.09 GiB |
+| 7z | Yes | hot | 22.0 MiB | 4.71-4.77 s (12.1-12.3 MiB/s) | 11.19-12.26 s (4.7-5.2 MiB/s) | 0.415-0.423 s | 0 B | 15 % / 0.27 GiB | 21 % / 0.09 GiB |
+| tar | No | hot | 69.2 MiB | 0.92-0.93 s (62.5-63.2 MiB/s) | 5.08-5.10 s (11.4-11.4 MiB/s) | 0.050-0.051 s | 0 B | 0 % / 0.01 GiB | 23 % / 0.01 GiB |
+| tar | Yes | hot | 69.2 MiB | 1.22-1.27 s (45.4-47.3 MiB/s) | 5.28-5.38 s (10.7-11.0 MiB/s) | 0.395-0.439 s | 0 B | 12 % / 0.02 GiB | 23 % / 0.01 GiB |
+| tar.gz | No | hot | 51.7 MiB | 1.98-2.17 s (26.6-29.2 MiB/s) | 5.53-5.95 s (9.7-10.5 MiB/s) | 0.170-0.173 s | 0 B | 12 % / 0.01 GiB | 25 % / 0.01 GiB |
+| tar.gz | Yes | hot | 51.7 MiB | 2.26-2.41 s (24.1-25.6 MiB/s) | 5.35-5.79 s (10.0-10.8 MiB/s) | 0.432-0.442 s | 0 B | 15 % / 0.01 GiB | 23 % / 0.01 GiB |
+| zarlib | No | cold | 23.6 MiB | 1.51-1.51 s (38.4-38.4 MiB/s) | 2.21-2.21 s (26.2-26.2 MiB/s) | 0.077-0.077 s | 0 B | 7 % / 0.04 GiB | 44 % / 0.11 GiB |
+| zarlib | Yes | cold | 23.6 MiB | 1.70-1.70 s (34.0-34.0 MiB/s) | 2.51-2.51 s (23.1-23.1 MiB/s) | 0.158-0.158 s | 0 B | 11 % / 0.11 GiB | 39 % / 0.14 GiB |
+| zip | No | cold | 62.0 MiB | 9.82-9.82 s (5.9-5.9 MiB/s) | 12.84-12.84 s (4.5-4.5 MiB/s) | 0.079-0.079 s | 0 B | 17 % / 0.03 GiB | 19 % / 0.02 GiB |
+| zip | Yes | cold | 62.4 MiB | 10.47-10.47 s (5.5-5.5 MiB/s) | 13.72-13.72 s (4.2-4.2 MiB/s) | 0.086-0.086 s | 0 B | 10 % / 0.03 GiB | 23 % / 0.02 GiB |
+| 7z | No | cold | 22.0 MiB | 7.46-7.46 s (7.8-7.8 MiB/s) | 12.11-12.11 s (4.8-4.8 MiB/s) | 0.419-0.419 s | 0 B | 18 % / 0.23 GiB | 21 % / 0.09 GiB |
+| 7z | Yes | cold | 22.0 MiB | 7.87-7.87 s (7.4-7.4 MiB/s) | 10.76-10.76 s (5.4-5.4 MiB/s) | 0.431-0.431 s | 0 B | 13 % / 0.25 GiB | 21 % / 0.09 GiB |
+| tar | No | cold | 69.2 MiB | 5.44-5.44 s (10.6-10.6 MiB/s) | 5.01-5.01 s (11.5-11.5 MiB/s) | 0.056-0.056 s | 0 B | 9 % / 0.01 GiB | 25 % / 0.01 GiB |
+| tar | Yes | cold | 69.2 MiB | 6.17-6.17 s (9.4-9.4 MiB/s) | 5.46-5.46 s (10.6-10.6 MiB/s) | 0.400-0.400 s | 0 B | 7 % / 0.01 GiB | 26 % / 0.01 GiB |
+| tar.gz | No | cold | 51.7 MiB | 6.61-6.61 s (8.8-8.8 MiB/s) | 5.10-5.10 s (11.3-11.3 MiB/s) | 0.172-0.172 s | 0 B | 9 % / 0.01 GiB | 24 % / 0.01 GiB |
+| tar.gz | Yes | cold | 51.7 MiB | 6.60-6.60 s (8.8-8.8 MiB/s) | 5.94-5.94 s (9.7-9.7 MiB/s) | 0.471-0.471 s | 0 B | 8 % / 0.01 GiB | 25 % / 0.01 GiB |
 
 
 
@@ -70,8 +70,9 @@ The time-series charts plot CPU and RAM on separate axes for compression and
 extraction, with one line per archive format (solid = plain, dashed = encrypted).
 The CPU model and operating system are collected from the host. Storage details
 describe the volumes holding the source/archive files and extraction output.
-The operating system may not expose physical media behind virtual or layered
-storage; such cases are identified as unknown or non-rotational/possibly virtual.
+On Linux, visible backing block devices are followed through layered storage.
+The operating system may not expose physical media; such cases are identified
+as unknown or non-rotational/possibly virtual.
 
 ## Method
 
@@ -105,8 +106,7 @@ storage; such cases are identified as unknown or non-rotational/possibly virtual
   AES-256-GCM encryption. It is decrypted before extraction. A temporary
   self-signed RSA certificate is used to wrap the CMS content key; the
   temporary private key is deleted when the benchmark exits.
-- Compression and extraction are measured twice per hot-cache configuration
-  and once per cold-cache configuration. The report shows the minimum and
+- Compression and extraction are measured twice per hot-cache configuration and once per cold-cache configuration. The report shows the minimum and
   maximum runtime across those runs. If an archiver command fails in any
   repetition, its configuration is marked FAILED and its error is shown above;
   other runs continue. The runner waits 3 seconds between
@@ -116,14 +116,14 @@ storage; such cases are identified as unknown or non-rotational/possibly virtual
 
 ## Tool versions
 
-- `zarlib`: `0.17.0`
-- `cargo`: `cargo 1.101.0-nightly (3c747ea3e 2026-11-03)`
+- `zarlib`: `0.20.0`
+- `cargo`: `cargo 1.100.1 (3acc79c0c 2026-11-05)`
 - `tar`: `bsdtar 3.8.9 - libarchive 3.8.9 zlib/1.2.13.1-motley liblzma/5.8.3 bz2lib/1.0.8 libzstd/1.5.7 cng/2.0 libb2/bundled`
 - `openssl`: `OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)`
 - `7z`: `7-Zip 26.03 (x64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-09-03`
 - `zip`: `This is Zip 3.0 (July 5th 2008), by Info-ZIP.`
 - `unzip`: `UnZip 6.00 of 20 April 2009, by Info-ZIP.  Maintained by C. Spieler.  Send`
-- `zarc`: `zarc 0.17.0 (mimalloc)`
+- `zarc`: `zarc 0.20.0 (mimalloc)`
 
 The generated archives and temporary key material are removed after the run.
 The source ZAR archives remain in `testdata/`; extracted source trees remain in

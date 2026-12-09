@@ -106,6 +106,7 @@ pub fn encrypt_single_commit_from_bytes_with_limits(
         &transform,
         &PasswordSet::default(),
         limits.validation,
+        None,
     )?;
     let output_header = output_data_start
         .checked_add(data_size)
@@ -180,6 +181,32 @@ pub fn change_commit_encryption_from_bytes_with_limits(
     max_archive_bytes: u64,
     password_work: super::PasswordWorkLimits,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    change_commit_encryption_from_bytes_with_limits_and_progress(
+        bytes,
+        from_id,
+        to_id,
+        passwords,
+        change,
+        limits,
+        max_archive_bytes,
+        password_work,
+        None,
+    )
+}
+
+/// Changes encryption in a bounded archive with read progress and cancellation.
+#[allow(clippy::too_many_arguments)]
+pub fn change_commit_encryption_from_bytes_with_limits_and_progress(
+    bytes: &[u8],
+    from_id: &str,
+    to_id: &str,
+    passwords: &PasswordSet,
+    change: CommitEncryptionChange<'_>,
+    limits: super::ArchiveListingLimits,
+    max_archive_bytes: u64,
+    password_work: super::PasswordWorkLimits,
+    progress: Option<&dyn super::Progress>,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     if bytes.len() as u64 > max_archive_bytes {
         return Err("archive size limit exceeded".into());
     }
@@ -207,21 +234,23 @@ pub fn change_commit_encryption_from_bytes_with_limits(
         CommitEncryptionChange::Decrypt => Transform::Decrypt,
         _ => return Err("the new encryption password must not be empty".into()),
     };
-    let mut input = io::Cursor::new(bytes);
+    let mut cursor = io::Cursor::new(bytes);
+    let mut input = super::ProgressReader::new(&mut cursor, progress);
+    input.check_cancelled()?;
     super::validate_archive_password_work(
         &mut input,
         limits.validation,
         limits.max_commits,
         password_work,
     )?;
-    input.set_position(0);
+    input.seek(SeekFrom::Start(0))?;
     super::list_archive_reader_with_selection_and_limits(
         &mut input,
         super::CommitSelection::default(),
         passwords,
         limits,
     )?;
-    input.set_position(0);
+    input.seek(SeekFrom::Start(0))?;
     let mut offset = read_first_header_offset_from_reader(&mut input)?;
     let mut seen_offsets = HashSet::new();
     let mut indices = HashMap::new();
@@ -332,6 +361,7 @@ pub fn change_commit_encryption_from_bytes_with_limits(
                 &transform,
                 passwords,
                 limits.validation,
+                None,
             )?;
             if let Transform::Encrypt { password, .. } | Transform::Reencrypt { password, .. } =
                 &transform
@@ -365,13 +395,15 @@ pub fn change_commit_encryption_from_bytes_with_limits(
         previous = Some(link);
         output.write_all(&header_offset.to_le_bytes())?;
         if selected[index] {
+            let mut validation_reader = super::ProgressReader::new(&mut output, progress);
             validate_written_commit(
-                &mut output,
+                &mut validation_reader,
                 header_offset,
                 data_size,
                 limits.validation,
                 key.as_deref(),
             )?;
+            validation_reader.check_cancelled()?;
             output.seek(SeekFrom::End(0))?;
         }
     }
@@ -382,12 +414,15 @@ pub fn change_commit_encryption_from_bytes_with_limits(
     output.write_all(&0u64.to_le_bytes())?;
     output.seek(SeekFrom::Start(position))?;
     let result = output.cursor.into_inner();
+    let mut result_cursor = io::Cursor::new(&result);
+    let mut result_reader = super::ProgressReader::new(&mut result_cursor, progress);
     super::list_archive_reader_with_selection_and_limits(
-        &mut io::Cursor::new(&result),
+        &mut result_reader,
         super::CommitSelection::default(),
         &output_passwords,
         limits,
     )?;
+    result_reader.check_cancelled()?;
     Ok(result)
 }
 
@@ -410,27 +445,55 @@ pub fn append_encrypted_archive_from_bytes_with_limits(
     max_archive_bytes: u64,
     password_work: super::PasswordWorkLimits,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    append_encrypted_archive_from_bytes_with_limits_and_progress(
+        base,
+        overlay,
+        passwords,
+        new_password,
+        algorithm,
+        limits,
+        max_archive_bytes,
+        password_work,
+        None,
+    )
+}
+
+/// Appends an encrypted bounded overlay with read progress and cancellation.
+#[allow(clippy::too_many_arguments)]
+pub fn append_encrypted_archive_from_bytes_with_limits_and_progress(
+    base: &[u8],
+    overlay: &[u8],
+    passwords: &PasswordSet,
+    new_password: &[u8],
+    algorithm: ContentAead,
+    limits: super::ArchiveListingLimits,
+    max_archive_bytes: u64,
+    password_work: super::PasswordWorkLimits,
+    progress: Option<&dyn super::Progress>,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     if base.len() as u64 > max_archive_bytes
         || overlay.len() as u64 > max_archive_bytes
         || new_password.is_empty()
     {
         return Err("invalid archive size or new password".into());
     }
-    let mut input = io::Cursor::new(base);
+    let mut cursor = io::Cursor::new(base);
+    let mut input = super::ProgressReader::new(&mut cursor, progress);
+    input.check_cancelled()?;
     super::validate_archive_password_work(
         &mut input,
         limits.validation,
         limits.max_commits,
         password_work,
     )?;
-    input.set_position(0);
+    input.seek(SeekFrom::Start(0))?;
     super::list_archive_reader_with_selection_and_limits(
         &mut input,
         super::CommitSelection::default(),
         passwords,
         limits,
     )?;
-    input.set_position(0);
+    input.seek(SeekFrom::Start(0))?;
     let mut offset = read_first_header_offset_from_reader(&mut input)?;
     let mut offsets = HashSet::new();
     let mut ids = HashSet::new();
@@ -487,14 +550,15 @@ pub fn append_encrypted_archive_from_bytes_with_limits(
         .checked_add(1)
         .ok_or("commit ID counter exhausted")?
         .to_le_bytes();
-    let mut overlay_reader = io::Cursor::new(overlay);
+    let mut overlay_cursor = io::Cursor::new(overlay);
+    let mut overlay_reader = super::ProgressReader::new(&mut overlay_cursor, progress);
     super::list_archive_reader_with_selection_and_limits(
         &mut overlay_reader,
         super::CommitSelection::default(),
         &PasswordSet::default(),
         limits,
     )?;
-    overlay_reader.set_position(0);
+    overlay_reader.seek(SeekFrom::Start(0))?;
     let header_offset = read_first_header_offset_from_reader(&mut overlay_reader)?;
     let (header, data_start, next) =
         read_commit_at_offset_from_reader(&mut overlay_reader, header_offset, limits.validation)?;
@@ -552,6 +616,7 @@ pub fn append_encrypted_archive_from_bytes_with_limits(
         &transform,
         &PasswordSet::default(),
         limits.validation,
+        None,
     )?;
     let output_header = output_data_start
         .checked_add(data_size)
@@ -559,22 +624,27 @@ pub fn append_encrypted_archive_from_bytes_with_limits(
     output.write_all(&output_header.to_le_bytes())?;
     output.seek(SeekFrom::Start(last_link.ok_or("archive has no commits")?))?;
     output.write_all(&output_header.to_le_bytes())?;
+    let mut validation_reader = super::ProgressReader::new(&mut output, progress);
     validate_written_commit(
-        &mut output,
+        &mut validation_reader,
         output_header,
         data_size,
         limits.validation,
         key.as_deref(),
     )?;
+    validation_reader.check_cancelled()?;
     let bytes = output.cursor.into_inner();
     let mut output_passwords = passwords.clone();
     output_passwords.insert_for_commit(commit_id, new_password.to_vec());
+    let mut result_cursor = io::Cursor::new(&bytes);
+    let mut result_reader = super::ProgressReader::new(&mut result_cursor, progress);
     super::list_archive_reader_with_selection_and_limits(
-        &mut io::Cursor::new(&bytes),
+        &mut result_reader,
         super::CommitSelection::default(),
         &output_passwords,
         limits,
     )?;
+    result_reader.check_cancelled()?;
     Ok(bytes)
 }
 
@@ -588,12 +658,32 @@ pub fn append_archive_from_bytes_with_limits(
     limits: super::ArchiveListingLimits,
     max_archive_bytes: u64,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    append_archive_from_bytes_with_limits_and_progress(
+        base,
+        overlay,
+        limits,
+        max_archive_bytes,
+        None,
+    )
+}
+
+/// Appends a bounded overlay with read progress and cancellation.
+pub fn append_archive_from_bytes_with_limits_and_progress(
+    base: &[u8],
+    overlay: &[u8],
+    limits: super::ArchiveListingLimits,
+    max_archive_bytes: u64,
+    progress: Option<&dyn super::Progress>,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     if base.len() as u64 > max_archive_bytes || overlay.len() as u64 > max_archive_bytes {
         return Err("archive size limit exceeded".into());
     }
     let passwords = PasswordSet::default();
-    let mut base_reader = io::Cursor::new(base);
-    let mut overlay_reader = io::Cursor::new(overlay);
+    let mut base_cursor = io::Cursor::new(base);
+    let mut overlay_cursor = io::Cursor::new(overlay);
+    let mut base_reader = super::ProgressReader::new(&mut base_cursor, progress);
+    let mut overlay_reader = super::ProgressReader::new(&mut overlay_cursor, progress);
+    base_reader.check_cancelled()?;
     for reader in [&mut base_reader, &mut overlay_reader] {
         super::list_archive_reader_with_selection_and_limits(
             reader,
@@ -601,7 +691,7 @@ pub fn append_archive_from_bytes_with_limits(
             &passwords,
             limits,
         )?;
-        reader.set_position(0);
+        reader.seek(SeekFrom::Start(0))?;
     }
     let commits = collect_commits_from_reader(
         &mut base_reader,
@@ -728,12 +818,14 @@ pub fn append_archive_from_bytes_with_limits(
     ))?;
     output.write_all(&header_offset.to_le_bytes())?;
     output.set_position(0);
+    let mut result_reader = super::ProgressReader::new(&mut output, progress);
     super::list_archive_reader_with_selection_and_limits(
-        &mut output,
+        &mut result_reader,
         super::CommitSelection::default(),
         &passwords,
         limits,
     )?;
+    result_reader.check_cancelled()?;
     Ok(output.into_inner())
 }
 
@@ -774,6 +866,27 @@ pub fn remove_archive_commits_from_bytes_with_passwords_and_limits(
     max_archive_bytes: u64,
     password_work: super::PasswordWorkLimits,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    remove_archive_commits_from_bytes_with_passwords_limits_and_progress(
+        bytes,
+        commit_ids,
+        passwords,
+        limits,
+        max_archive_bytes,
+        password_work,
+        None,
+    )
+}
+
+/// Removes bounded archive commits with read progress and cancellation.
+pub fn remove_archive_commits_from_bytes_with_passwords_limits_and_progress(
+    bytes: &[u8],
+    commit_ids: &[String],
+    passwords: &PasswordSet,
+    limits: super::ArchiveListingLimits,
+    max_archive_bytes: u64,
+    password_work: super::PasswordWorkLimits,
+    progress: Option<&dyn super::Progress>,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     if bytes.len() as u64 > max_archive_bytes {
         return Err("archive size limit exceeded".into());
     }
@@ -786,21 +899,23 @@ pub fn remove_archive_commits_from_bytes_with_passwords_and_limits(
             return Err(format!("duplicate commit ID: {id}").into());
         }
     }
-    let mut input = io::Cursor::new(bytes);
+    let mut cursor = io::Cursor::new(bytes);
+    let mut input = super::ProgressReader::new(&mut cursor, progress);
+    input.check_cancelled()?;
     super::validate_archive_password_work(
         &mut input,
         limits.validation,
         limits.max_commits,
         password_work,
     )?;
-    input.set_position(0);
+    input.seek(SeekFrom::Start(0))?;
     super::list_archive_reader_with_selection_and_limits(
         &mut input,
         super::CommitSelection::default(),
         passwords,
         limits,
     )?;
-    input.set_position(0);
+    input.seek(SeekFrom::Start(0))?;
     let commits = collect_commits_from_reader(
         &mut input,
         bytes.len() as u64,
@@ -887,12 +1002,14 @@ pub fn remove_archive_commits_from_bytes_with_passwords_and_limits(
         return Err("archive size limit exceeded".into());
     }
     output.set_position(0);
+    let mut result_reader = super::ProgressReader::new(&mut output, progress);
     super::list_archive_reader_with_selection_and_limits(
-        &mut output,
+        &mut result_reader,
         super::CommitSelection::default(),
         passwords,
         limits,
     )?;
+    result_reader.check_cancelled()?;
     Ok(output.into_inner())
 }
 
@@ -936,6 +1053,30 @@ pub fn update_commit_details_from_bytes_with_passwords_and_limits(
     max_archive_bytes: u64,
     password_work: super::PasswordWorkLimits,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    update_commit_details_from_bytes_with_passwords_limits_and_progress(
+        bytes,
+        commit_id,
+        update,
+        passwords,
+        limits,
+        max_archive_bytes,
+        password_work,
+        None,
+    )
+}
+
+/// Updates bounded commit details with read progress and cancellation.
+#[allow(clippy::too_many_arguments)]
+pub fn update_commit_details_from_bytes_with_passwords_limits_and_progress(
+    bytes: &[u8],
+    commit_id: &str,
+    update: super::CommitDetailsUpdate<'_>,
+    passwords: &PasswordSet,
+    limits: super::ArchiveListingLimits,
+    max_archive_bytes: u64,
+    password_work: super::PasswordWorkLimits,
+    progress: Option<&dyn super::Progress>,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     if bytes.len() as u64 > max_archive_bytes {
         return Err("archive size limit exceeded".into());
     }
@@ -946,21 +1087,23 @@ pub fn update_commit_details_from_bytes_with_passwords_and_limits(
     }
     super::commit_details::apply_update(&mut HashMap::new(), update)?;
     let requested = parse_commit_id(commit_id)?;
-    let mut input = io::Cursor::new(bytes);
+    let mut cursor = io::Cursor::new(bytes);
+    let mut input = super::ProgressReader::new(&mut cursor, progress);
+    input.check_cancelled()?;
     super::validate_archive_password_work(
         &mut input,
         limits.validation,
         limits.max_commits,
         password_work,
     )?;
-    input.set_position(0);
+    input.seek(SeekFrom::Start(0))?;
     super::list_archive_reader_with_selection_and_limits(
         &mut input,
         super::CommitSelection::default(),
         passwords,
         limits,
     )?;
-    input.set_position(0);
+    input.seek(SeekFrom::Start(0))?;
     let commits = collect_commits_from_reader(
         &mut input,
         bytes.len() as u64,
@@ -1023,6 +1166,10 @@ pub fn update_commit_details_from_bytes_with_passwords_and_limits(
     });
     let mut logical = crate::LogicalHeader::decode(&header_bytes)?;
     super::commit_details::apply_update(&mut logical.metadata, update)?;
+    let descriptor_bytes = crate::commit_name::descriptor_with_name(
+        &descriptor.encode_with_extensions(&extensions)?,
+        &logical.metadata,
+    )?;
     let logical = Zeroizing::new(logical.encode()?);
     if descriptor.is_header_encrypted() {
         match &mut descriptor {
@@ -1035,6 +1182,7 @@ pub fn update_commit_details_from_bytes_with_passwords_and_limits(
             EncryptionDescriptor::Unencrypted => return Err("missing encryption descriptor".into()),
         }
     }
+    let (_, extensions) = EncryptionDescriptor::decode(&descriptor_bytes)?;
     let descriptor_bytes = descriptor.encode_with_extensions(&extensions)?;
     let provisional = CommitHeader::new(
         target.commit_header.flags,
@@ -1116,12 +1264,14 @@ pub fn update_commit_details_from_bytes_with_passwords_and_limits(
         previous_next = Some(next_position);
     }
     output.set_position(0);
+    let mut result_reader = super::ProgressReader::new(&mut output, progress);
     super::list_archive_reader_with_selection_and_limits(
-        &mut output,
+        &mut result_reader,
         super::CommitSelection::default(),
         passwords,
         limits,
     )?;
+    result_reader.check_cancelled()?;
     Ok(output.into_inner())
 }
 
@@ -1183,6 +1333,10 @@ pub fn update_commit_details(
     });
     let mut logical = crate::LogicalHeader::decode(&bytes)?;
     super::commit_details::apply_update(&mut logical.metadata, update)?;
+    let descriptor_bytes = crate::commit_name::descriptor_with_name(
+        &descriptor.encode_with_extensions(&extensions)?,
+        &logical.metadata,
+    )?;
     let bytes = Zeroizing::new(logical.encode()?);
     if descriptor.is_header_encrypted() {
         match &mut descriptor {
@@ -1195,6 +1349,7 @@ pub fn update_commit_details(
             EncryptionDescriptor::Unencrypted => return Err("missing encryption descriptor".into()),
         }
     }
+    let (_, extensions) = EncryptionDescriptor::decode(&descriptor_bytes)?;
     let descriptor_bytes = descriptor.encode_with_extensions(&extensions)?;
     let provisional = CommitHeader::new(
         target.commit_header.flags,
@@ -1327,6 +1482,9 @@ pub fn update_commit_details(
 /// Existing encrypted commits require their current password in `passwords`.
 /// When `strict` is false, encrypted commits without a password are copied
 /// unchanged. `output` may be omitted to replace the input archive atomically.
+/// References to unchanged earlier commits are materialized in transformed
+/// commits; the earlier copies retain their original protection.
+/// An unchanged later commit may not reference a transformed source commit.
 pub fn encrypt_archive_commits(
     archive: &str,
     range: CommitRangeOptions<'_>,
@@ -1352,6 +1510,8 @@ pub fn encrypt_archive_commits(
 ///
 /// When `strict` is false, encrypted commits without a password are copied
 /// unchanged. `output` may be omitted to replace the input archive atomically.
+/// References to unchanged earlier commits are materialized; unchanged later
+/// commits may not reference a transformed source.
 pub fn decrypt_archive_commits(
     archive: &str,
     range: CommitRangeOptions<'_>,
@@ -1485,7 +1645,7 @@ fn transform_archive_commits(
                 {
                     let source_index =
                         *commit_indices.get(&source).ok_or("missing source commit")?;
-                    if selected[index] != selected[source_index] {
+                    if !selected[index] && selected[source_index] {
                         return Err(format!("cannot transform only one side of cross-commit reference: commit {:08x}, path {path}, source {:08x}", u32::from_le_bytes(commit.commit_header.commit_id), u32::from_le_bytes(source)).into());
                     }
                     if selected[index]
@@ -1557,6 +1717,7 @@ fn transform_archive_commits(
                 &transform,
                 passwords,
                 limits,
+                Some((&commits, &selected, index)),
             )
             .map_err(|error| {
                 format!(
@@ -1699,6 +1860,7 @@ fn commit_is_encrypted(
     Ok(descriptor.is_header_encrypted() || descriptor.is_data_encrypted())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn transform_commit(
     input: &mut (impl Read + Seek),
     output: &mut (impl Write + Seek),
@@ -1707,6 +1869,7 @@ fn transform_commit(
     transform: &Transform,
     passwords: &PasswordSet,
     limits: CommitValidationLimits,
+    materialize: Option<(&[CommitInfo], &[bool], usize)>,
 ) -> Result<RewrittenCommit, Box<dyn std::error::Error>> {
     let old_header = read_header_descriptor(input, commit, limits)?;
     let (old_descriptor, extensions) =
@@ -1743,7 +1906,7 @@ fn transform_commit(
             .uncompressed(limits.max_logical_header_size)
             .map_err(|error| format!("cannot read commit header: {error}"))?
     });
-    let logical_header = crate::LogicalHeader::decode(&header_bytes)?;
+    let mut logical_header = crate::LogicalHeader::decode(&header_bytes)?;
 
     let output_data_start = output.stream_position()?;
     let mut block_index = Vec::new();
@@ -1769,10 +1932,13 @@ fn transform_commit(
         }
         Transform::Decrypt => (EncryptionDescriptor::Unencrypted, None),
     };
-    let descriptor_bytes = new_descriptor.encode_with_extensions(&extensions)?;
+    let descriptor_bytes = crate::commit_name::descriptor_with_name(
+        &new_descriptor.encode_with_extensions(&extensions)?,
+        &logical_header.metadata,
+    )?;
     let provisional_header = CommitHeader::new(commit.commit_header.flags, output_commit_id, 0, 0)?;
     input.seek(SeekFrom::Start(commit.data_start))?;
-    let mut limited_data = input.take(commit.commit_header.data_section_size);
+    let mut limited_data = (&mut *input).take(commit.commit_header.data_section_size);
     while limited_data.limit() > 0 {
         let remaining_before = limited_data.limit();
         let frame = BlockFrame::read_from(&mut limited_data, limits.max_frame_payload_size)
@@ -1836,6 +2002,24 @@ fn transform_commit(
         });
     }
 
+    if let Some((commits, selected, current_index)) = materialize {
+        materialize_external_references(
+            input,
+            output,
+            &mut logical_header,
+            &mut block_index,
+            output_data_start,
+            &provisional_header,
+            &new_descriptor,
+            new_key.as_deref(),
+            commits,
+            selected,
+            current_index,
+            passwords,
+            limits,
+        )?;
+    }
+
     let header_bytes = Zeroizing::new(logical_header.with_block_index(block_index).encode()?);
     let output_data_size = output
         .stream_position()?
@@ -1896,6 +2080,214 @@ fn transform_commit(
     };
     header.write_to(output)?;
     Ok((output_data_size, new_key))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn materialize_external_references(
+    input: &mut (impl Read + Seek),
+    output: &mut (impl Write + Seek),
+    logical_header: &mut crate::LogicalHeader,
+    block_index: &mut Vec<crate::HeaderBlockIndexEntry>,
+    output_data_start: u64,
+    output_header: &CommitHeader,
+    output_descriptor: &EncryptionDescriptor,
+    output_key: Option<&[u8; crate::DEK_SIZE]>,
+    commits: &[CommitInfo],
+    selected: &[bool],
+    current_index: usize,
+    passwords: &PasswordSet,
+    limits: CommitValidationLimits,
+) -> Result<(), Box<dyn std::error::Error>> {
+    type Slice = Option<(u32, u64)>;
+    type BlockCopies = HashMap<u32, Vec<(u32, Slice)>>;
+    type FileIdentity = (u64, Vec<u32>, Option<u32>, Option<u64>);
+    let mut requested = HashMap::<[u8; 4], BlockCopies>::new();
+    let mut assigned = HashMap::<([u8; 4], u32, Slice), u32>::new();
+    let mut source_files = HashMap::<[u8; 4], HashSet<FileIdentity>>::new();
+    let mut source_indices = HashMap::<[u8; 4], Option<usize>>::new();
+    for (index, commit) in commits.iter().enumerate() {
+        source_indices
+            .entry(commit.commit_header.commit_id)
+            .and_modify(|previous| *previous = None)
+            .or_insert(Some(index));
+    }
+    let mut next_index = block_index.iter().map(|entry| entry.index).max();
+
+    for change in &mut logical_header.changes {
+        let crate::TocChange::PutFile { entry, .. } = change else {
+            continue;
+        };
+        let Some(source) = entry.source_commit else {
+            continue;
+        };
+        let source_index = source_indices.get(&source).and_then(|index| *index);
+        let Some(source_index) = source_index.filter(|&index| index < current_index) else {
+            return Err("cross-commit reference must identify one earlier source commit".into());
+        };
+        let source_commit = &commits[source_index];
+        if selected[source_index] {
+            continue;
+        }
+        if let std::collections::hash_map::Entry::Vacant(slot) = source_files.entry(source) {
+            input.seek(SeekFrom::Start(source_commit.header_offset))?;
+            let (source_header, _) =
+                read_header_with_passwords_from_reader(input, limits, passwords)?;
+            let source_header = source_header
+                .logical_header
+                .ok_or("password required to inspect cross-commit reference source")?;
+            slot.insert(
+                source_header
+                    .changes
+                    .into_iter()
+                    .filter_map(|change| match change {
+                        crate::TocChange::PutFile { entry, .. }
+                            if entry.source_commit.is_none() =>
+                        {
+                            Some((
+                                entry.size,
+                                entry.block_indices,
+                                entry.offset_in_block,
+                                entry.checksum,
+                            ))
+                        }
+                        _ => None,
+                    })
+                    .collect(),
+            );
+        }
+        let identity = (
+            entry.size,
+            entry.block_indices.clone(),
+            entry.offset_in_block,
+            entry.checksum,
+        );
+        if !source_files[&source].contains(&identity) {
+            return Err("cross-commit reference does not match a source file".into());
+        }
+
+        let slice = entry.offset_in_block.map(|offset| (offset, entry.size));
+        if slice.is_some() && entry.block_indices.len() != 1 {
+            return Err("packed file must reference exactly one block".into());
+        }
+        for index in &mut entry.block_indices {
+            let key = (source, *index, slice);
+            let new_index = if let Some(&existing) = assigned.get(&key) {
+                existing
+            } else {
+                let new_index = match next_index {
+                    Some(index) => index.checked_add(1).ok_or("block index overflow")?,
+                    None => 0,
+                };
+                next_index = Some(new_index);
+                assigned.insert(key, new_index);
+                requested
+                    .entry(source)
+                    .or_default()
+                    .entry(*index)
+                    .or_default()
+                    .push((new_index, slice));
+                new_index
+            };
+            *index = new_index;
+        }
+        entry.source_commit = None;
+        entry.offset_in_block = None;
+    }
+
+    if u64::try_from(block_index.len())?
+        .checked_add(u64::try_from(assigned.len())?)
+        .ok_or("block count overflow")?
+        > limits.max_blocks
+    {
+        return Err("transformed commit exceeds the block limit".into());
+    }
+    for (source, mut wanted) in requested {
+        let source_commit = commits
+            .iter()
+            .find(|commit| commit.commit_header.commit_id == source)
+            .ok_or("missing source commit")?;
+        input.seek(SeekFrom::Start(source_commit.header_offset))?;
+        let (source_header, source_key) =
+            read_header_with_passwords_from_reader(input, limits, passwords)?;
+        if (source_header.encryption.is_header_encrypted()
+            || source_header.encryption.is_data_encrypted())
+            && source_key.is_none()
+        {
+            return Err("password required for cross-commit reference source".into());
+        }
+        input.seek(SeekFrom::Start(source_commit.data_start))?;
+        if let Some(key) = source_key.as_deref() {
+            ValidatedCommit::read_body_with_key(
+                input,
+                source_commit.commit_header.clone(),
+                limits,
+                key,
+            )?;
+        } else {
+            ValidatedCommit::read_body(input, source_commit.commit_header.clone(), limits)?;
+        }
+        input.seek(SeekFrom::Start(source_commit.data_start))?;
+        let mut data = (&mut *input).take(source_commit.commit_header.data_section_size);
+        while data.limit() > 0 {
+            let frame = BlockFrame::read_from(&mut data, limits.max_frame_payload_size)?;
+            let Some(copies) = wanted.remove(&frame.block_index) else {
+                continue;
+            };
+            let plaintext = Zeroizing::new(if frame.flags & crate::BLOCK_FLAG_ENCRYPTED != 0 {
+                frame.uncompressed_encrypted(
+                    &source_commit.commit_header,
+                    source_key
+                        .as_deref()
+                        .ok_or("source encryption key is missing")?,
+                    descriptor_algorithm(&source_header.encryption)
+                        .ok_or("source encryption algorithm is missing")?,
+                    limits.max_uncompressed_block_size,
+                )?
+            } else {
+                frame.uncompressed_at_most(limits.max_uncompressed_block_size)?
+            });
+            for (index, slice) in copies {
+                let bytes = if let Some((start, size)) = slice {
+                    let start = usize::try_from(start)?;
+                    let end = start
+                        .checked_add(usize::try_from(size)?)
+                        .filter(|&end| end <= plaintext.len())
+                        .ok_or("packed file exceeds source block")?;
+                    &plaintext[start..end]
+                } else {
+                    &plaintext[..]
+                };
+                let frame = if output_descriptor.is_data_encrypted() {
+                    BlockFrame::from_uncompressed_encrypted(
+                        index,
+                        bytes,
+                        TRANSFORM_COMPRESSION_LEVEL,
+                        output_header,
+                        output_key.ok_or("new encryption key is missing")?,
+                        descriptor_algorithm(output_descriptor)
+                            .ok_or("new encryption algorithm is missing")?,
+                    )?
+                } else {
+                    BlockFrame::from_uncompressed(index, bytes, TRANSFORM_COMPRESSION_LEVEL)?
+                };
+                let offset = output
+                    .stream_position()?
+                    .checked_sub(output_data_start)
+                    .ok_or("output data offset underflow")?;
+                let encoded_size = u64::try_from(frame.encoded_size()?)?;
+                frame.write_to(output)?;
+                block_index.push(crate::HeaderBlockIndexEntry {
+                    index,
+                    offset,
+                    encoded_size,
+                });
+            }
+        }
+        if !wanted.is_empty() {
+            return Err("cross-commit reference source block is missing".into());
+        }
+    }
+    Ok(())
 }
 
 fn descriptor_algorithm(descriptor: &EncryptionDescriptor) -> Option<ContentAead> {

@@ -3,31 +3,36 @@
 [![crates.io](https://img.shields.io/crates/v/zarlib?style=flat-square&logo=rust)](https://crates.io/crates/zarlib)
 [![docs.rs](https://img.shields.io/badge/docs.rs-zarlib-4c8bfd?logo=docs.rs&style=flat-square)](https://docs.rs/zarlib)
 [![PyPI](https://img.shields.io/pypi/v/pyzarlib?style=flat-square&logo=pypi&logoColor=white&cacheSeconds=60)](https://pypi.org/project/pyzarlib/)
-[![CI](https://github.com/brmmm3/zar-rs/actions/workflows/ci.yml/badge.svg?branch=0.19.0)](https://github.com/brmmm3/zar-rs/actions/workflows/ci.yml)
+[![CI](https://github.com/brmmm3/zar-rs/actions/workflows/ci.yml/badge.svg?branch=0.21.0)](https://github.com/brmmm3/zar-rs/actions/workflows/ci.yml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square)](LICENSE-MIT)
 
-**ZAR is a modern replacement for tar/zip/7z with fast parallel zstd compression, instant random access, commit-based history, deduplication, FUSE mounting (`zarmount`) and streaming support.**
+**ZAR is a modern replacement for zip/7z/tar.gz/tar.xz with fast parallel zstd compression, instant random access, commit-based history, deduplication, FUSE mounting (`zarmount`) and streaming support.**
 
-It is written in Rust and includes a command-line tool (`zarc`), a desktop GUI (`zarg`), a reusable library (`zarlib`), language bindings, a network copy tool (`zcopy`), FUSE mounting (`zarmount`), and an MCP server (`zarmcp`).
+It is written in Rust and includes a reusable library ([`zarlib`](./zarlib/README.md)) including several language bindings and following core apps:
+
+- **[`zarc`](./zarlib-cli/README.md)** a command-line application.
+- **[`zarg`](./zarlib-gui/README.md)** a desktop archive manager with GUI.
+- **[`zarmount`](./zarmount/README.md)** mounts ZAR archives as read-only:
+  - using FUSE filesystem on Linux.
+  - using ProjFS filesystem on Windows.
+- **[`zarmcp`](./zarmcp/README.md)** provides local MCP tools for AI clients to
+  inspect, read, and manage archives, with read-only and tool-allowlist modes.
+
+The Rust package names for `zarc` and `zarg` are `zarlib-cli` and
+`zarlib-gui`, respectively; the executable names remain unchanged.
+
+In addition to the core apps following additional apps are provided in this project:
+
+- **[`zcopy`](./apps/zcopy/README.md)** copies file trees between machines over the
+  network using compressed, optionally encrypted ZAR batches. It can update
+  missing or newer files on the destination or save a complete packed archive.
+- **[`zarserver`](./apps/zarserver/README.md)** is a server for authenticated
+  remote access to ZAR archives.
+- **[`zarclient`](./apps/zarclient/README.md)** is a client for `zarserver`.
 
 See the [changelog](./CHANGELOG.md) for recent project updates. See
 [CONTRIBUTING.md](./CONTRIBUTING.md) for development setup, checks, and pull
 request guidance.
-
-- **[`zarc`](./zarlib-cli/README.md)** is the command-line application.
-- **[`zarg`](./zarlib-gui/README.md)** is the egui desktop archive manager.
-- **[`zarlib`](./zarlib/README.md)** is the reusable archive
-  format and operations library.
-- **[`zcopy`](./apps/zcopy/README.md)** copies file trees between machines over the
-  network using compressed, optionally encrypted ZAR batches. It can update
-  missing or newer files on the destination or save a complete packed archive.
-- **[`zarmcp`](./zarmcp/README.md)** provides local MCP tools for AI clients to
-  inspect, read, and manage archives, with read-only and tool-allowlist modes.
-- **[`zarmount`](./zarmount/README.md)** mounts ZAR archives as read-only
-  FUSE filesystems on Linux.
-
-The Rust package names for `zarc` and `zarg` are `zarlib-cli` and
-`zarlib-gui`, respectively; the executable names remain unchanged.
 
 ## Choose your path
 
@@ -87,7 +92,9 @@ Highlights:
   and charts from the `doc/benchmarks/` folder as workflow artifacts.
 - **ZIP, 7z, RAR, ISO, TAR, and gzip extraction/import.** Pass a `.zip`, `.7z`, `.rar`, `.iso`, `.tar`,
   `.tar.gz`, `.tgz`, or standalone `.gz` file to `zarc extract` to write its
-  contents directly; regular files are written in parallel. Standalone gzip
+  contents without creating a ZAR archive. Files are staged temporarily and
+  written to the destination in parallel; ZIP entries are also decompressed in
+  parallel where multiple workers are available. Standalone gzip
   extraction removes the `.gz` suffix from the output filename. These formats
   can also be passed to create or add, where their contents are imported under
   their paths in the new ZAR commit. This works through `zarlib`, `zarc`,
@@ -120,7 +127,9 @@ Highlights:
   or the [Python API](./bindings/pyzarlib/README.md#searching-archive-files).
 - **Desktop workflows.** `zarg` supports drag-and-drop, selected-file
   extraction, archive testing and benchmarking, and file-manager context
-  actions for creating, opening, extracting, and testing archives.
+  actions for creating, opening, extracting, and testing archives. Dragging
+  entries out prepares the selected files for the desktop's file-transfer
+  operation.
 - **Configurable defaults.** `zarc.json` supplies per-command defaults from
   the current directory or user configuration directory. Command-line options
   override these settings, and `--no-config` disables them.
@@ -239,7 +248,7 @@ More recent dataset reports, each with a linked chart, are available for:
 | Dataset | Linux, Core i7-10700 | Windows, Core Ultra 7 265HX |
 | --- | --- | --- |
 | Linux 4.0.1 source | [Report](./doc/benchmarks/benchmark-report-linux-x86_64-core-i7-linux-4.0.1.md) | [Report](./doc/benchmarks/benchmark-report-windows-x86_64-core-u7-linux-4.0.1.md) |
-| Linux 6.1.1 | [Report](./doc/benchmarks/benchmark-report-linux-x86_64-core-i7-linux-6.1.1.md) | [Report](./doc/benchmarks/benchmark-report-windows-x86_64-core-u7-linux-6.1.1.md) |
+| Historical Linux 6.18.67 | [Report](./doc/benchmarks/benchmark-report-linux-x86_64-core-i7-linux-6.18.67.md) | [Report](./doc/benchmarks/benchmark-report-windows-x86_64-core-u7-linux-6.18.67.md) |
 | Duplicate icon tree | [Report](./doc/benchmarks/benchmark-report-linux-x86_64-core-i7-duplicates.md) | [Report](./doc/benchmarks/benchmark-report-windows-x86_64-core-u7-duplicates.md) |
 | Icons | [Report](./doc/benchmarks/benchmark-report-linux-x86_64-core-i7-icons.md) | [Report](./doc/benchmarks/benchmark-report-windows-x86_64-core-u7-icons.md) |
 | Small archive | [Report](./doc/benchmarks/benchmark-report-linux-x86_64-core-i7-small_archive.md) | [Report](./doc/benchmarks/benchmark-report-windows-x86_64-core-u7-small_archive.md) |
@@ -264,8 +273,12 @@ precautions.
   (`--ct`), and access times with `--access-time` (`--at`). Creation- or
   access-time recording fails if a stored entry's filesystem does not provide
   it. Access times can change as files or directories are read and depend on
-  filesystem policies. Archive extraction does not restore these timestamps. `zcopy` transfers and
-  restores file modification times separately in its unpack mode.
+  filesystem policies. ZAR extraction with `--metadata` restores recorded
+  modification and access times; creation times are restored for files and
+  directories on Windows and Apple platforms when supported, and otherwise
+  produce warnings. The single-file-to-path API does not restore timestamps.
+  `zcopy` transfers and restores file modification times separately in its
+  unpack mode.
 - `zarc add` can use passwords for existing encrypted commits. The CLI
   `remove` and `join` commands do not accept those passwords: `remove` cannot
   operate when encrypted commits need passwords, and `join` skips locked
@@ -408,7 +421,7 @@ The [packaging](./packaging) directory contains installer definitions for the
   with `Zarg.app` and a `.pkg` that also installs `zarc`.
 
 ```sh
-iscc /DAppVersion=0.19.0 packaging\windows\zar-rs.iss  # Windows
+iscc /DAppVersion=0.21.0 packaging\windows\zar-rs.iss  # Windows
 packaging/linux/build-packages.sh deb                  # Linux
 ```
 
@@ -633,10 +646,20 @@ and attach their assets to the same release. The tag must match the workspace
 and Python package versions. CI also runs for pull requests and supports
 manual dispatch.
 
-The normal workflows build baseline x86-64 binaries, wheels, and packages.
+The normal workflows build baseline x86-64 (x86-64-v1) binaries, wheels, and
+packages; they do not compile for the CPU running CI. Runtime CPU-feature
+detection in optimized dependencies can select accelerated implementations
+when the host supports them and use portable implementations otherwise. For
+example, XXH3 selects AVX-512 or AVX2 hashing at runtime when available, while
+Zstandard can use runtime BMI2 dispatch on supported build configurations.
+These optimizations do not raise the baseline CPU requirement.
+
 The separate v3 workflows target `x86-64-v3`, which requires AVX2 and other
-CPU features. Their binary archives and package filenames end in `-v3` before
-the extension. ARM assets are not affected by the x86-64 CPU target.
+CPU features. These assets may contain v3 instructions outside runtime-
+dispatched dependency code, so dependency fallbacks do not make a v3 binary
+compatible with older CPUs. Their binary archives and package filenames end
+in `-v3` before the extension. ARM assets are not affected by the x86-64 CPU
+target.
 
 The v3 Python wheels are grouped in `pyzarlib-wheels-*-v3.zip` assets;
 extract the ZIP before installing a wheel. Wheel filenames inside the ZIP use
@@ -645,8 +668,8 @@ use `manylinux_2_28_x86_64`. Operating-system, system-library, and Flatpak
 runtime requirements still apply to all assets.
 
 To rebuild v3 assets for an existing release, run
-`gh workflow run ci-v3.yml -f tag=0.19.0`. To rebuild just its packages,
-run `gh workflow run packaging-v3.yml -f tag=0.19.0` after the v3 binary assets
+`gh workflow run ci-v3.yml -f tag=0.21.0`. To rebuild just its packages,
+run `gh workflow run packaging-v3.yml -f tag=0.21.0` after the v3 binary assets
 have been published.
 
 To explicitly build locally for the baseline:
@@ -661,6 +684,11 @@ Alternatively, build for the current machine:
 RUSTFLAGS="-C target-cpu=native" cargo build --release --bins
 ```
 
+`target-cpu=native` may emit instructions unavailable on older processors.
+Use it only when the binary will run on a compatible CPU; the baseline release
+build retains broad x86-64 compatibility while using runtime-dispatched
+optimizations where available.
+
 ## License
 
 This workspace is licensed under either of the licenses listed in the
@@ -668,10 +696,6 @@ workspace manifests: [MIT](./LICENSE-MIT) or [Apache-2.0](./LICENSE-APACHE).
 
 ## AI assistance
 
-This project refactors an originally hand-written project. AI tools assisted
-with the refactoring and improvements to the code and documentation. Changes
-should be reviewed by people and validated with tests, with particular care
-for security-sensitive behavior.
+zar-rs is a new implementation based on an older project that was written entirely by hand. The code—including the application, tests, and workflows—and the documentation were generated using AI tools. GPT-6.1 Terra was used for most of the development, with GPT-6 Luna used for some parts.
 
-An independent security audit is not documented in this repository. AI
-assistance and automated tests are not substitutes for a security review.
+The project was developed over five weeks and contains approximately 222,000 lines of code, including comments and excluding blank lines. Only small portions of the code have been manually reviewed; the entire codebase has not been reviewed. Functionality is supported by extensive [test coverage](./doc/test-coverage.md) and manual testing. These tests provide evidence about the tested behavior, but do not replace a full code review.

@@ -28,6 +28,7 @@ jobs:
   publish:
     name: Publish zar-rs Chocolatey packages
     runs-on: windows-latest
+    environment: chocolatey
     steps:
       - name: Check out release
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,6 +40,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
+          CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -52,11 +54,13 @@ jobs:
               Id = 'zar-rs'
               Nuspec = 'packaging/windows/chocolatey/zar-rs/zarg.nuspec'
               Installer = 'packaging/windows/chocolatey/zar-rs/tools/chocolateyInstall.ps1'
+              UrlSuffix = '.zip'
             },
             @{
               Id = 'zar-rs-v3'
               Nuspec = 'packaging/windows/chocolatey/zar-rs-v3/zarc.nuspec'
               Installer = 'packaging/windows/chocolatey/zar-rs-v3/tools/chocolateyInstall.ps1'
+              UrlSuffix = '-v3.zip'
             }
           )
 
@@ -67,9 +71,11 @@ jobs:
               throw "$($package.Id) nuspec id or version does not match release $env:RELEASE_TAG"
             }
 
-            $releasePath = "/releases/download/$env:RELEASE_TAG/"
-            if (-not (Select-String -Path $package.Installer -SimpleMatch $releasePath -Quiet)) {
-              throw "$($package.Id) installer does not download assets for release $env:RELEASE_TAG"
+            $installerText = Get-Content $package.Installer -Raw
+            $expectedUrl = 'https://github.com/' + $env:GITHUB_REPOSITORY +
+              '/releases/download/' + $env:RELEASE_TAG + '/zar-rs-windows-$arch' + $package.UrlSuffix
+            if (-not $installerText.Contains($expectedUrl)) {
+              throw "$($package.Id) installer does not contain the expected release URL: $expectedUrl"
             }
           }
 
@@ -87,31 +93,37 @@ jobs:
               Name = 'zar-rs-windows-x86_64.zip'
               Installer = 'packaging/windows/chocolatey/zar-rs/tools/chocolateyInstall.ps1'
               Architecture = 'AMD64'
+              ArchiveArchitecture = 'x86_64'
             },
             @{
               Name = 'zar-rs-windows-aarch64.zip'
               Installer = 'packaging/windows/chocolatey/zar-rs/tools/chocolateyInstall.ps1'
               Architecture = 'ARM64'
+              ArchiveArchitecture = 'aarch64'
             },
             @{
               Name = 'zar-rs-windows-x86_64-v3.zip'
               Installer = 'packaging/windows/chocolatey/zar-rs-v3/tools/chocolateyInstall.ps1'
               Architecture = 'AMD64'
+              ArchiveArchitecture = 'x86_64'
             }
           )
+          $releaseJson = & gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json assets
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $release = $releaseJson | ConvertFrom-Json
+          $updatedInstallers = @{}
           foreach ($check in $assetChecks) {
-            $installerText = Get-Content $check.Installer -Raw
-            $branchPattern = "(?s)'" + [regex]::Escape($check.Architecture) +
-              "'\s*\{(?<branch>.*?)\}"
-            $branch = [regex]::Match($installerText, $branchPattern)
-            if (-not $branch.Success) {
-              throw "Could not read the $($check.Architecture) branch from $($check.Installer)"
+            if (-not $updatedInstallers.ContainsKey($check.Installer)) {
+              $updatedInstallers[$check.Installer] = Get-Content $check.Installer -Raw
             }
-
-            $checksumPattern = [regex]::Escape('$checksum') + "\s*=\s*'([0-9a-f]{64})'"
-            $declaredHash = [regex]::Match($branch.Groups['branch'].Value, $checksumPattern)
-            if (-not $declaredHash.Success) {
-              throw "Could not read the $($check.Architecture) checksum from $($check.Installer)"
+            $installerText = $updatedInstallers[$check.Installer]
+            $checksumPattern = "('" + [regex]::Escape($check.Architecture) +
+              "'\s*\{\s*" + [regex]::Escape('$arch') + "\s*=\s*'" +
+              [regex]::Escape($check.ArchiveArchitecture) + "'\s*" +
+              [regex]::Escape('$checksum') + "\s*=\s*')[0-9a-fA-F]{64}(')"
+            $matches = [regex]::Matches($installerText, $checksumPattern)
+            if ($matches.Count -ne 1) {
+              throw "Expected one $($check.Architecture) checksum in $($check.Installer), found $($matches.Count)"
             }
 
             $assetPath = Join-Path $assetDirectory $check.Name
@@ -119,9 +131,20 @@ jobs:
               throw "Release asset was not downloaded: $($check.Name)"
             }
             $actualHash = (Get-FileHash $assetPath -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($declaredHash.Groups[1].Value -ne $actualHash) {
-              throw "Checksum mismatch for release asset $($check.Name): declared $($declaredHash.Groups[1].Value), actual $actualHash"
+            $assets = @($release.assets | Where-Object { $_.name -ceq $check.Name })
+            if ($assets.Count -ne 1 -or $assets[0].digest -cne "sha256:$actualHash") {
+              throw "Release digest mismatch or missing digest for $($check.Name)"
             }
+            $match = $matches[0]
+            $replacement = $match.Groups[1].Value + $actualHash + $match.Groups[2].Value
+            $updatedInstallers[$check.Installer] = $installerText.Substring(0, $match.Index) +
+              $replacement + $installerText.Substring($match.Index + $match.Length)
+          }
+          foreach ($installer in $updatedInstallers.Keys) {
+            [IO.File]::WriteAllText(
+              (Resolve-Path $installer).Path, $updatedInstallers[$installer],
+              [Text.UTF8Encoding]::new($false)
+            )
           }
 
       - name: Pack Chocolatey packages

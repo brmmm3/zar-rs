@@ -1,6 +1,9 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
 mod extraction_checksum;
+#[cfg(test)]
+#[path = "file_dialog.rs"]
+mod file_dialog;
 mod password_store;
 mod settings;
 mod theme;
@@ -9,6 +12,8 @@ mod ui;
 mod wayland_drag;
 #[cfg(windows)]
 mod windows_move;
+#[cfg(windows)]
+mod windows_shell;
 #[cfg(target_os = "linux")]
 mod x11_drag;
 
@@ -22,6 +27,16 @@ static GLOBAL_ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 const WINDOW_TITLE: &str = "ZAR Archive Manager";
 
 fn main() -> eframe::Result {
+    #[cfg(windows)]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--shell-create-server"))
+    {
+        if let Err(error) = windows_shell::run() {
+            windows_shell::show_error(&error.to_string());
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+
     let saved = settings::Settings::load();
     saved.performance.apply();
     let mut create_default_archive = false;
@@ -372,6 +387,41 @@ mod tests {
                 vec![PathBuf::from("/tmp/foo.zar")]
             ))
         );
+    }
+
+    #[test]
+    fn every_context_action_and_argument_error_is_handled() {
+        for (name, action) in [
+            ("add", ui::ContextAction::Add),
+            ("create-named", ui::ContextAction::CreateNamed),
+            ("open", ui::ContextAction::Open),
+            ("extract-here", ui::ContextAction::ExtractHere),
+            ("extract-to", ui::ContextAction::ExtractTo),
+            ("test", ui::ContextAction::Test),
+        ] {
+            assert_eq!(
+                parse_context_args(os_args(&["--context", name, "archive.zar"])).unwrap(),
+                Some((action, vec![PathBuf::from("archive.zar")]))
+            );
+        }
+
+        assert!(parse_context_args(os_args(&["--unknown"])).is_err());
+        assert!(parse_context_args(os_args(&["--context"])).is_err());
+        assert!(parse_context_args(os_args(&["--context", "create", "--", "a", "b"])).is_ok());
+        assert!(
+            parse_context_args(os_args(&["archive.zar", "another.zar"]))
+                .unwrap_err()
+                .contains("one path")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn non_utf8_context_action_is_rejected() {
+        use std::os::unix::ffi::OsStringExt;
+
+        let args = vec![OsString::from("--context"), OsString::from_vec(vec![0xff])];
+        assert!(parse_context_args(args).is_err());
     }
 
     #[test]

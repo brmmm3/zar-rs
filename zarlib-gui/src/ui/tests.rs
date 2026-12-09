@@ -45,6 +45,128 @@ fn about_dialog_renders_product_and_version() {
 }
 
 #[test]
+fn open_password_window_waits_for_main_window_and_retries_focus_once() {
+    let context = egui::Context::default();
+    context.set_embed_viewports(false);
+    let viewport_id = egui::ViewportId::from_hash_of("open-archive-passwords");
+    let (answers, _receiver) = mpsc::channel();
+    let mut app = ZargApp {
+        open_password_dialog: Some(OpenPasswordDialog {
+            rows: Vec::new(),
+            answers,
+            error: None,
+            busy: false,
+            presentation_started: None,
+            presented_at: None,
+            delayed_focus_done: false,
+            centered: false,
+        }),
+        ..Default::default()
+    };
+
+    for (time, shown, refocused) in [
+        (0.0, false, false),
+        (0.29, false, false),
+        (0.31, true, false),
+        (0.62, true, true),
+        (0.9, true, false),
+    ] {
+        let mut input = egui::RawInput {
+            time: Some(time),
+            ..Default::default()
+        };
+        input
+            .viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .focused = Some(true);
+        input.viewports.insert(
+            viewport_id,
+            egui::ViewportInfo {
+                focused: Some(true),
+                ..Default::default()
+            },
+        );
+        let output = context.run_ui(input, |ui| {
+            app.render_open_password_dialog(ui.ctx());
+            ui.ctx().show_viewport_deferred(
+                viewport_id,
+                egui::ViewportBuilder::default(),
+                |_, _| {},
+            );
+        });
+        let focus_requested = output.viewport_output[&viewport_id]
+            .commands
+            .iter()
+            .any(|command| matches!(command, egui::ViewportCommand::Focus));
+        output.drop_without_applying_deltas();
+        assert_eq!(
+            app.open_password_dialog
+                .as_ref()
+                .unwrap()
+                .presented_at
+                .is_some(),
+            shown
+        );
+        assert_eq!(focus_requested, refocused, "time {time}");
+    }
+}
+
+#[test]
+fn open_password_window_skips_delayed_focus_when_app_is_unfocused() {
+    let context = egui::Context::default();
+    context.set_embed_viewports(false);
+    let viewport_id = egui::ViewportId::from_hash_of("open-archive-passwords");
+    let (answers, _receiver) = mpsc::channel();
+    let mut app = ZargApp {
+        open_password_dialog: Some(OpenPasswordDialog {
+            rows: Vec::new(),
+            answers,
+            error: None,
+            busy: false,
+            presentation_started: Some(0.0),
+            presented_at: Some(0.3),
+            delayed_focus_done: false,
+            centered: false,
+        }),
+        ..Default::default()
+    };
+    let mut input = egui::RawInput {
+        time: Some(0.7),
+        ..Default::default()
+    };
+    input
+        .viewports
+        .get_mut(&egui::ViewportId::ROOT)
+        .unwrap()
+        .focused = Some(false);
+    input.viewports.insert(
+        viewport_id,
+        egui::ViewportInfo {
+            focused: Some(false),
+            ..Default::default()
+        },
+    );
+    let output = context.run_ui(input, |ui| {
+        app.render_open_password_dialog(ui.ctx());
+        ui.ctx()
+            .show_viewport_deferred(viewport_id, egui::ViewportBuilder::default(), |_, _| {});
+    });
+    let focus_requested = output.viewport_output[&viewport_id]
+        .commands
+        .iter()
+        .any(|command| matches!(command, egui::ViewportCommand::Focus));
+    output.drop_without_applying_deltas();
+    assert!(!focus_requested);
+    assert!(
+        app.open_password_dialog
+            .as_ref()
+            .unwrap()
+            .delayed_focus_done
+    );
+}
+
+#[test]
 fn menu_navigation_changes_view_and_opens_dialogs() {
     fn text_positions(shape: &egui::Shape, texts: &mut Vec<(String, egui::Pos2)>) {
         match shape {
@@ -356,6 +478,10 @@ fn alt_c_closes_dialogs_and_cancels_their_actions() {
         answers,
         error: None,
         busy: true,
+        presentation_started: None,
+        presented_at: None,
+        delayed_focus_done: false,
+        centered: false,
     });
     frame(
         &egui::Context::default(),
@@ -778,6 +904,61 @@ fn context_create_opens_new_dialog_on_top_without_root_stealing_focus() {
         builder.window_level,
         Some(egui::viewport::WindowLevel::AlwaysOnTop)
     );
+}
+
+#[test]
+fn context_create_keeps_all_selected_files_and_folders() {
+    let directory = tempfile::tempdir().unwrap();
+    let paths = vec![
+        directory.path().join("first file.txt"),
+        directory.path().join("Grüße.txt"),
+        directory.path().join("a folder"),
+    ];
+    std::fs::write(&paths[0], b"a").unwrap();
+    std::fs::write(&paths[1], b"b").unwrap();
+    std::fs::create_dir(&paths[2]).unwrap();
+    let app = ZargApp::from_context_action(
+        ContextAction::Create,
+        paths.clone(),
+        &crate::settings::Settings::default(),
+    )
+    .unwrap();
+    assert_eq!(app.operation.kind, Some(OperationKind::NewArchive));
+    assert_eq!(app.operation.input_paths, paths);
+}
+
+#[test]
+fn context_create_dialog_waits_for_main_window_before_showing() {
+    let directory = tempfile::tempdir().unwrap();
+    let input_path = directory.path().join("input.txt");
+    std::fs::write(&input_path, b"test").unwrap();
+    let mut app = ZargApp::from_context_action(
+        ContextAction::Create,
+        vec![input_path],
+        &crate::settings::Settings::default(),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+
+    for (time, should_render) in [(0.0, false), (0.29, false), (0.31, true)] {
+        let mut rendered = false;
+        let output = context.run_ui(
+            egui::RawInput {
+                time: Some(time),
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1200.0, 680.0),
+                )),
+                ..Default::default()
+            },
+            |ui| rendered = app.should_render_operation_dialog(ui.ctx()),
+        );
+        output.drop_without_applying_deltas();
+        assert_eq!(
+            rendered, should_render,
+            "unexpected dialog readiness at time {time}"
+        );
+    }
 }
 
 #[test]
@@ -1488,9 +1669,11 @@ fn extract_dialog_detects_encryption_for_main_and_context_actions() {
 fn extract_to_standalone_dialog_cancel_requests_exit() {
     let mut app = ZargApp {
         extract_to_mode: true,
+        last_extract_destination: Some("previous".to_owned()),
         ..Default::default()
     };
     app.operation = app.new_operation_form(OperationKind::ExtractArchive, "sample.zar");
+    app.operation.destination = "cancelled".to_owned();
     assert_eq!(app.operation.kind, Some(OperationKind::ExtractArchive));
 
     let context = egui::Context::default();
@@ -1509,6 +1692,8 @@ fn extract_to_standalone_dialog_cancel_requests_exit() {
         .drop_without_applying_deltas();
     assert_eq!(app.operation.kind, None);
     assert!(app.exit_requested);
+    assert_eq!(app.last_extract_destination.as_deref(), Some("previous"));
+    assert!(!app.extract_destination_changed);
 }
 
 #[test]
@@ -1528,7 +1713,7 @@ fn extract_to_standalone_dialog_extracts_and_requests_exit_when_finished() {
 
     let mut app = ZargApp::from_context_action(
         ContextAction::ExtractTo,
-        vec![archive],
+        vec![archive.clone()],
         &crate::settings::Settings::default(),
     )
     .unwrap();
@@ -1555,6 +1740,11 @@ fn extract_to_standalone_dialog_extracts_and_requests_exit_when_finished() {
 
     assert!(app.busy);
     assert_eq!(app.operation.kind, None);
+    assert_eq!(
+        app.last_extract_destination.as_deref(),
+        Some(dest_dir.to_str().unwrap())
+    );
+    assert!(app.extract_destination_changed);
 
     wait_for_worker(&mut app);
     assert!(app.report.is_none(), "{:?}", app.report);
@@ -1563,6 +1753,19 @@ fn extract_to_standalone_dialog_extracts_and_requests_exit_when_finished() {
     let extracted = dest_dir.join("sample.txt");
     assert!(extracted.exists());
     assert_eq!(std::fs::read(&extracted).unwrap(), b"extract to content");
+
+    app.extract_to_mode = false;
+    app.show_operation(OperationKind::ExtractArchive);
+    assert_eq!(app.operation.destination, dest_dir.to_string_lossy());
+    app.operation.destination = "cancelled destination".to_owned();
+    app.close_operation();
+    app.show_operation(OperationKind::ExtractArchive);
+    assert_eq!(app.operation.destination, dest_dir.to_string_lossy());
+
+    let restored = crate::settings::Settings::parse(&app.current_settings().render());
+    let next =
+        ZargApp::from_context_action(ContextAction::ExtractTo, vec![archive], &restored).unwrap();
+    assert_eq!(next.operation.destination, dest_dir.to_string_lossy());
 }
 
 #[test]
@@ -1586,6 +1789,12 @@ fn extract_destination_defaults_to_archive_parent_or_current_directory() {
     wait_for_worker(&mut unsaved);
     unsaved.show_operation(OperationKind::ExtractArchive);
     assert_eq!(unsaved.operation.destination, ".");
+    unsaved.apply_settings(&crate::settings::Settings {
+        last_extract_destination: Some("/saved destination".to_owned()),
+        ..Default::default()
+    });
+    unsaved.show_operation(OperationKind::ExtractArchive);
+    assert_eq!(unsaved.operation.destination, "/saved destination");
 }
 
 #[test]
@@ -1603,7 +1812,16 @@ fn extract_here_context_action_extracts_and_requests_exit_when_finished() {
     let mut app = ZargApp::from_context_action(
         ContextAction::ExtractHere,
         vec![archive],
-        &crate::settings::Settings::default(),
+        &crate::settings::Settings {
+            last_extract_destination: Some(
+                directory
+                    .path()
+                    .join("elsewhere")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            ..Default::default()
+        },
     )
     .unwrap();
     assert!(app.is_extract_here_mode());
@@ -1614,6 +1832,119 @@ fn extract_here_context_action_extracts_and_requests_exit_when_finished() {
     assert!(app.exit_requested);
     assert!(input.exists());
     assert_eq!(std::fs::read(&input).unwrap(), b"extract here content");
+}
+
+#[test]
+fn foreign_context_extraction_avoids_zar_conversion() {
+    let directory = tempfile::tempdir().unwrap();
+    let archive = directory.path().join("sample.gz");
+    std::fs::write(
+        &archive,
+        [
+            0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x4b, 0xcb, 0x2f, 0x4a,
+            0xcd, 0x4c, 0xcf, 0x53, 0x48, 0xce, 0xcf, 0x2b, 0x49, 0xcd, 0x2b, 0x01, 0x00, 0xfd,
+            0x1b, 0xdb, 0x11, 0x0f, 0x00, 0x00, 0x00,
+        ],
+    )
+    .unwrap();
+    let settings = crate::settings::Settings::default();
+    let mut here =
+        ZargApp::from_context_action(ContextAction::ExtractHere, vec![archive.clone()], &settings)
+            .unwrap();
+    wait_for_worker(&mut here);
+    assert!(here.report.is_none(), "{:?}", here.report);
+    assert_eq!(
+        std::fs::read(directory.path().join("sample")).unwrap(),
+        b"foreign content"
+    );
+
+    let mut to =
+        ZargApp::from_context_action(ContextAction::ExtractTo, vec![archive.clone()], &settings)
+            .unwrap();
+    let destination = directory.path().join("output");
+    to.operation.destination = destination.to_string_lossy().into_owned();
+    let form = std::mem::take(&mut to.operation);
+    to.start_operation(form);
+    wait_for_worker(&mut to);
+    assert!(to.report.is_none(), "{:?}", to.report);
+    assert_eq!(
+        std::fs::read(destination.join("sample")).unwrap(),
+        b"foreign content"
+    );
+
+    let mut direct =
+        ZargApp::from_context_action(ContextAction::ExtractTo, vec![archive], &settings).unwrap();
+    direct.operation.destination = directory
+        .path()
+        .join("direct")
+        .to_string_lossy()
+        .into_owned();
+    let (events, received) = std::sync::mpsc::channel();
+    let (_answers, answer_receiver) = std::sync::mpsc::channel();
+    let progress = UiProgress {
+        events: events.clone(),
+        answers: Arc::new(Mutex::new(answer_receiver)),
+        cancellation: None,
+        limit_status_updates: false,
+        last_status_update: Mutex::new(None),
+    };
+    build_job(
+        OperationKind::ExtractArchive,
+        std::mem::take(&mut direct.operation),
+        events,
+        progress,
+        None,
+        ExtractionChecksum::Never,
+    )
+    .unwrap()()
+    .unwrap();
+    let messages: Vec<_> = received
+        .try_iter()
+        .filter_map(|event| match event {
+            UiEvent::Message(message) => Some(message),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|message| message == "Unpacking archive")
+    );
+    assert!(messages.iter().any(|message| message == "Extracting files"));
+    assert!(
+        !messages
+            .iter()
+            .any(|message| message == "Reading archive headers")
+    );
+}
+
+#[test]
+fn extract_to_archive_folder_ignores_remembered_destination() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("input.txt");
+    let archive = directory.path().join("archive.zar");
+    std::fs::write(&input, b"content").unwrap();
+    operations::create_archive(archive.to_str().unwrap(), std::slice::from_ref(&input)).unwrap();
+    let elsewhere = directory.path().join("elsewhere");
+    let settings = crate::settings::Settings {
+        last_extract_destination: Some(elsewhere.to_string_lossy().into_owned()),
+        ..Default::default()
+    };
+
+    let mut app =
+        ZargApp::from_context_action(ContextAction::ExtractToFolder, vec![archive], &settings)
+            .unwrap();
+    wait_for_worker(&mut app);
+    assert!(app.report.is_none(), "{:?}", app.report);
+    assert_eq!(
+        std::fs::read(directory.path().join("archive/input.txt")).unwrap(),
+        b"content"
+    );
+    assert!(!elsewhere.exists());
+    assert_eq!(
+        app.last_extract_destination,
+        settings.last_extract_destination
+    );
 }
 
 #[test]
@@ -4000,6 +4331,93 @@ fn non_strict_encryption_preserves_skipped_commit_passwords_and_undo_restores_th
 }
 
 #[test]
+fn successive_commit_encryption_uses_each_remembered_password() {
+    let directory = tempfile::tempdir().unwrap();
+    let archive = directory.path().join("history.zar");
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata/archive_with_history.zar");
+    std::fs::copy(fixture, &archive).unwrap();
+    let original = std::fs::read(&archive).unwrap();
+    let extracted = directory.path().join("Cargo.toml");
+    operations::extract_single_file_through(
+        archive.to_str().unwrap(),
+        "Cargo.toml",
+        &extracted,
+        &PasswordSet::default(),
+        None,
+    )
+    .unwrap();
+    let original_cargo = std::fs::read(&extracted).unwrap();
+    let mut app = ZargApp::default();
+    app.open_archive(archive.clone(), None);
+    wait_for_worker(&mut app);
+    assert!(app.report.is_none(), "{:?}", app.report);
+    let ids = app.commit_ids.clone();
+    assert!(ids.len() > 3);
+    for (id, password) in [
+        (&ids[0], "FirstPassword9!"),
+        (&ids[2], "ThirdPassword9!"),
+        (ids.last().unwrap(), "LastPassword9!"),
+    ] {
+        app.show_operation(OperationKind::ChangeCommits);
+        app.operation.from_id.clone_from(id);
+        app.operation.to_id.clone_from(id);
+        app.operation.password = password.to_owned();
+        app.operation.password_confirm = password.to_owned();
+        let form = std::mem::take(&mut app.operation);
+        app.start_operation(form);
+        wait_for_worker(&mut app);
+        assert!(app.report.is_none(), "{:?}", app.report);
+    }
+    assert_eq!(std::fs::read(&archive).unwrap(), original);
+    assert_eq!(app.archive_passwords.len(), 3);
+    let passwords = password_set(&app.archive_passwords, None);
+    app.save_archive();
+    wait_for_worker(&mut app);
+    assert!(app.report.is_none(), "{:?}", app.report);
+    let commits = operations::info_archive(archive.to_str().unwrap(), false).unwrap();
+    assert_eq!(commits.len(), ids.len());
+    for index in [0, 2, ids.len() - 1] {
+        assert!(commits[index].header_encrypted || commits[index].data_encrypted);
+    }
+    operations::extract_single_file_through(
+        archive.to_str().unwrap(),
+        "Cargo.toml",
+        &extracted,
+        &passwords,
+        None,
+    )
+    .unwrap();
+    assert_eq!(std::fs::read(extracted).unwrap(), original_cargo);
+}
+
+#[test]
+fn encryption_uses_entered_password_for_selected_commit() {
+    let (_directory, mut app, _archive) = rewrite_fixture();
+    run_encrypt(&mut app, None);
+    assert!(app.report.is_none(), "{:?}", app.report);
+    let before = std::fs::read(&app.read_archive).unwrap();
+    app.show_operation(OperationKind::ChangeCommits);
+    app.operation.from_id = app.commit_ids[0].clone();
+    app.operation.to_id = app.commit_ids[0].clone();
+    app.operation.existing_password = "WrongPassword9!".to_owned();
+    app.operation.password = "Replacement9!".to_owned();
+    app.operation.password_confirm = app.operation.password.clone();
+    let form = std::mem::take(&mut app.operation);
+    app.start_operation(form);
+    wait_for_worker(&mut app);
+    assert!(
+        app.report
+            .as_deref()
+            .unwrap_or_default()
+            .contains("authentication failed"),
+        "{:?}",
+        app.report
+    );
+    assert_eq!(std::fs::read(&app.read_archive).unwrap(), before);
+}
+
+#[test]
 fn staged_rewrites_undo_multiple_steps_and_restore_previous_changes() {
     let (_directory, mut app, archive) = rewrite_fixture();
     let original = std::fs::read(&archive).unwrap();
@@ -5088,6 +5506,54 @@ fn drag_preparation_extracts_selected_roots_and_their_children() {
     assert!(!temporary_path.exists());
 }
 
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[test]
+fn drag_preparation_does_not_wait_for_pending_background_validation() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("input.txt");
+    let archive = directory.path().join("archive.zar");
+    std::fs::write(&input, b"dragged content").unwrap();
+    operations::create_archive(archive.to_str().unwrap(), &[input]).unwrap();
+
+    let metadata = std::fs::metadata(&archive).unwrap();
+    let (background_sender, background_receiver) = mpsc::channel();
+    let background = BackgroundExtraction {
+        archive: archive.to_string_lossy().into_owned(),
+        commit: None,
+        to: None,
+        passwords: BTreeMap::new(),
+        size: metadata.len(),
+        modified: metadata.modified().unwrap(),
+        state: Arc::new(Mutex::new(BackgroundExtractionState {
+            receiver: background_receiver,
+            result: None,
+        })),
+    };
+    let mut app = ZargApp {
+        read_archive: archive.to_string_lossy().into_owned(),
+        selected: ["input.txt".to_owned()].into_iter().collect(),
+        background_extraction: Some(background),
+        ..Default::default()
+    };
+
+    app.start_selected_drag();
+    let prepared = app
+        .native_drag_preparation
+        .as_ref()
+        .unwrap()
+        .receiver
+        .recv_timeout(Duration::from_secs(3))
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(
+        std::fs::read(&prepared.paths[0]).unwrap(),
+        b"dragged content"
+    );
+    assert!(app.background_extraction.is_none());
+    drop(background_sender);
+}
+
 #[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn native_drag_prepares_dropped_cached_file_on_worker() {
@@ -5270,6 +5736,22 @@ fn drag_preparation_rejects_special_entries_inside_selected_folder() {
     let archive = directory.path().join("archive.zar");
     operations::create_archive(archive.to_str().unwrap(), &[input]).unwrap();
     let selected = ["input".to_owned()].into_iter().collect();
+    let known_special_entries = ["input/link".to_owned()].into_iter().collect();
+    let known_error = match prepare_drag_with_known_special_entries(
+        archive.to_str().unwrap(),
+        &selected,
+        (None, None, &[]),
+        &PasswordSet::default(),
+        None,
+        Some(&known_special_entries),
+        false,
+        (None, false),
+    ) {
+        Ok(_) => panic!("special entry must not be silently omitted"),
+        Err(error) => error,
+    };
+    assert!(known_error.to_string().contains("input/link"));
+
     let error = match prepare_drag(
         archive.to_str().unwrap(),
         &selected,
@@ -5282,6 +5764,115 @@ fn drag_preparation_rejects_special_entries_inside_selected_folder() {
         Err(error) => error,
     };
     assert!(error.to_string().contains("input/link"));
+}
+
+#[cfg(unix)]
+#[test]
+fn drag_preparation_can_skip_special_entries_without_omitting_regular_files() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("input");
+    std::fs::create_dir(&input).unwrap();
+    std::fs::write(input.join("pipe1"), b"file").unwrap();
+    std::os::unix::fs::symlink("pipe1", input.join("link")).unwrap();
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(input.join("pipe[1]"))
+            .status()
+            .unwrap()
+            .success()
+    );
+    let archive = directory.path().join("archive.zar");
+    operations::create_archive(archive.to_str().unwrap(), &[input]).unwrap();
+    let special = ["input/link".to_owned(), "input/pipe[1]".to_owned()]
+        .into_iter()
+        .collect();
+
+    for known in [None, Some(&special)] {
+        for (selected, expected_paths) in [
+            (vec!["input"], 1),
+            (vec!["input/link", "input/pipe1"], 1),
+            (vec!["input/link", "input/pipe[1]"], 0),
+        ] {
+            let selected = selected.into_iter().map(str::to_owned).collect();
+            let prepared = prepare_drag_with_known_special_entries(
+                archive.to_str().unwrap(),
+                &selected,
+                (None, None, &[]),
+                &PasswordSet::default(),
+                None,
+                known,
+                true,
+                (None, true),
+            )
+            .unwrap();
+            assert_eq!(prepared.paths.len(), expected_paths);
+            assert!(!prepared.directory.path().join("input/link").exists());
+            assert!(!prepared.directory.path().join("input/pipe[1]").exists());
+            if expected_paths == 1 {
+                assert_eq!(
+                    std::fs::read(prepared.directory.path().join("input/pipe1")).unwrap(),
+                    b"file"
+                );
+            }
+        }
+
+        let selected = ["input/link".to_owned(), "missing".to_owned()]
+            .into_iter()
+            .collect();
+        let result = prepare_drag_with_known_special_entries(
+            archive.to_str().unwrap(),
+            &selected,
+            (None, None, &[]),
+            &PasswordSet::default(),
+            None,
+            known,
+            true,
+            (None, true),
+        );
+        assert!(matches!(result, Err(error) if error.to_string().contains("missing")));
+    }
+}
+
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[test]
+fn drag_with_only_unsupported_entries_finishes_without_error() {
+    let (sender, receiver) = mpsc::channel();
+    let (events, results) = mpsc::channel();
+    sender
+        .send(Ok(PreparedDrag {
+            directory: tempfile::tempdir().unwrap(),
+            paths: Vec::new(),
+        }))
+        .unwrap();
+    let mut app = ZargApp {
+        native_drag_preparation: Some(NativeDragPreparation {
+            receiver,
+            events,
+            cancellation: Arc::new(AtomicBool::new(false)),
+        }),
+        ..Default::default()
+    };
+    let context = egui::Context::default();
+    let frame = eframe::Frame::_new_kittest();
+    context
+        .run_ui(
+            egui::RawInput {
+                events: vec![egui::Event::PointerButton {
+                    pos: egui::pos2(10.0, 10.0),
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                ..Default::default()
+            },
+            |ui| app.poll_native_drag(ui.ctx(), &frame),
+        )
+        .drop_without_applying_deltas();
+    assert!(matches!(
+        results.try_recv().unwrap(),
+        UiEvent::Finished(Ok(message)) if message == "No supported archive entries to drag"
+    ));
+    assert!(app.report.is_none());
 }
 
 #[test]
@@ -5496,7 +6087,7 @@ fn new_archive_preserves_commit_details_with_encrypted_header() {
 
     let locked = operations::info_archive(&app.read_archive, false).unwrap();
     assert!(locked[0].header_encrypted);
-    assert_eq!(locked[0].name, None);
+    assert_eq!(locked[0].name.as_deref(), Some("encrypted"));
     assert_eq!(locked[0].description, None);
     let passwords = PasswordSet::new(Some(b"secret".to_vec()));
     let unlocked =
@@ -6469,8 +7060,8 @@ fn opening_encrypted_archive_accepts_per_commit_passwords_and_cancel() {
     assert!(!dialog.rows[0].encrypted);
     assert!(dialog.rows[1].encrypted && dialog.rows[2].encrypted);
     assert_eq!(dialog.rows[0].name, None);
-    assert_eq!(dialog.rows[1].name, None);
-    assert_eq!(dialog.rows[2].name, None);
+    assert_eq!(dialog.rows[1].name.as_deref(), Some("first"));
+    assert_eq!(dialog.rows[2].name.as_deref(), Some("second"));
     dialog.answers.send(None).unwrap();
     wait_for_worker(&mut app);
     assert_eq!(app.archive, "previous.zar");

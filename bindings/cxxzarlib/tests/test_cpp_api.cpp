@@ -1,7 +1,9 @@
 #include "cxxzarlib/src/lib.rs.h"
+#include "cxxzarlib/controls.hpp"
 #include "rust/cxx.h"
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -81,6 +83,94 @@ void create_fixture() {
     }
     write_file("input/nested/beta.bin", bytes);
     write_file("input/empty.txt", "");
+}
+
+void test_json_binary_passwords() {
+    write_file("binary-password-input", "secret");
+    invoke("create_archive", R"({"archive":"binary-password.zar","paths":["binary-password-input"],"password":[255,0,128]})");
+    const auto listing = invoke("list_archive", R"({"archive":"binary-password.zar","passwords":{"00000001":[255,0,128]}})");
+    require(listing.find("binary-password-input") != std::string::npos, "binary password did not unlock archive");
+    expect_error("list_archive", R"({"archive":"binary-password.zar","password":[256]})", "bytes");
+}
+
+void test_progress_callbacks() {
+    write_file("callback-input", "new");
+    invoke("create_archive", R"({"archive":"callback.zar","paths":["callback-input"]})");
+    fs::create_directories("callback-output");
+    write_file("callback-output/callback-input", "old");
+    const std::string request = R"({"archive":"callback.zar","destination":"callback-output","existing":"ask"})";
+    std::atomic<int> events{0}, prompts{0};
+    cxxzarlib::ArchiveCallbacks callbacks;
+    callbacks.on_progress = [&](cxxzarlib::ProgressEvent, const std::string &, std::uint64_t) { ++events; };
+    callbacks.confirm_overwrite = [&](const std::string &) {
+        ++prompts;
+        return cxxzarlib::OverwriteDecision::No;
+    };
+    cxxzarlib::execute_json_with_callbacks("extract_archive", request, callbacks);
+    require(events > 0 && prompts == 1, "callbacks not invoked");
+    require(read_file("callback-output/callback-input") == "old", "overwrite declined");
+    callbacks.confirm_overwrite = [](const std::string &) { return cxxzarlib::OverwriteDecision::Yes; };
+    cxxzarlib::execute_json_with_callbacks("extract_archive", request, callbacks);
+    require(read_file("callback-output/callback-input") == "new", "overwrite accepted");
+    callbacks.is_cancelled = [] { return true; };
+    try {
+        cxxzarlib::execute_json_with_callbacks("check_archive", R"({"archive":"callback.zar"})", callbacks);
+        throw std::logic_error("cancellation was ignored");
+    } catch (const std::runtime_error &error) {
+        require(std::string(error.what()).find("cancel") != std::string::npos, "expected cancellation");
+    }
+    callbacks.is_cancelled = {};
+    callbacks.on_progress = [](cxxzarlib::ProgressEvent, const std::string &, std::uint64_t) {
+        throw std::logic_error("callback exception");
+    };
+    try {
+        cxxzarlib::execute_json_with_callbacks("check_archive", R"({"archive":"callback.zar"})", callbacks);
+        throw std::runtime_error("callback exception was ignored");
+    } catch (const std::logic_error &error) {
+        require(std::string(error.what()) == "callback exception", "expected callback exception");
+    }
+}
+
+void test_encrypted_operations() {
+    write_file("encrypted-first", "first");
+    write_file("encrypted-second", "second");
+    invoke("create_archive", R"({"archive":"encrypted-ops.zar","paths":["encrypted-first"],"password":"old"})");
+    invoke("add_archive", R"({"archive":"encrypted-ops.zar","paths":["encrypted-second"],"password":"old"})");
+    invoke("remove_archive", R"({"archive":"encrypted-ops.zar","paths":["encrypted-first"],"password":"old"})");
+    invoke("join_archive", R"({"archive":"encrypted-ops.zar","from_id":"00000001","to_id":"00000003","password":"old","new_password":"joined"})");
+    invoke("change_encryption_for_commits", R"({"archive":"encrypted-ops.zar","from_id":"00000004","to_id":"00000004","password":"joined","new_password":"new","strict":true})");
+    auto listing = invoke("list_archive", R"({"archive":"encrypted-ops.zar","password":"new"})");
+    require(listing.find("encrypted-second") != std::string::npos, "encrypted file missing");
+    require(listing.find("encrypted-first") == std::string::npos, "removed file remains");
+}
+
+void test_overlay_workflow() {
+    write_file("overlay-first.txt", "first");
+    write_file("overlay-second.txt", "second");
+    invoke("create_archive", R"({"archive":"overlay-base.zar","paths":["overlay-first.txt"]})");
+    invoke("create_overlay_archive", R"({"base":"overlay-base.zar","overlay":"overlay.zar"})");
+    invoke("add_overlay", R"({"base":"overlay-base.zar","overlay":"overlay.zar","paths":["overlay-second.txt"]})");
+    invoke("remove_overlay_entries", R"({"base":"overlay-base.zar","overlay":"overlay.zar","paths":["overlay-first.txt"]})");
+    invoke("update_overlay_custom_metadata", R"({"base":"overlay-base.zar","overlay":"overlay.zar","set":{"project":"cpp"}})");
+    auto metadata = invoke("read_custom_metadata_with_overlay", R"({"base":"overlay-base.zar","overlay":"overlay.zar"})");
+    require(metadata.find("\"project\":\"cpp\"") != std::string::npos, "overlay metadata missing");
+    auto listing = invoke("list_archive_with_overlay", R"({"base":"overlay-base.zar","overlay":"overlay.zar"})");
+    require(listing.find("overlay-second.txt") != std::string::npos, "overlay file missing");
+    require(listing.find("overlay-first.txt") == std::string::npos, "removed base file remains");
+    invoke("combine_archives", R"({"base":"overlay-base.zar","overlay":"overlay.zar","destination":"overlay-combined.zar"})");
+    require(invoke("list_archive", R"({"archive":"overlay-combined.zar"})") == listing,
+            "combined archive differs from overlay listing");
+}
+
+void test_detailed_inspection() {
+    write_file("inspection.txt", "inspection");
+    invoke("create_archive", R"({"archive":"inspection.zar","paths":["inspection.txt"],"save_modification_time":true})");
+    auto listing = invoke("list_archive", R"({"archive":"inspection.zar","details":true})");
+    require(listing.find("\"modified_unix_millis\":") != std::string::npos, "entry time missing");
+    require(listing.find("\"compressed_size\":") != std::string::npos, "entry compression missing");
+    auto info = invoke("info_archive", R"({"archive":"inspection.zar","include_blocks":true})");
+    require(info.find("\"blocks\":[{") != std::string::npos, "block information missing");
+    require(info.find("\"files_added_or_updated\":1") != std::string::npos, "header changes missing");
 }
 
 void test_create_list_check_info_extract() {
@@ -301,6 +391,63 @@ void test_remove_selected_commits() {
     }
 }
 
+void test_rename_entries() {
+    write_file("rename-first", "first");
+    write_file("rename-second", "second");
+    (void)invoke("create_archive",
+                 R"({"archive":"rename.zar","paths":["rename-first","rename-second"]})");
+    rust::Vec<cxxzarlib::ArchiveRename> renames;
+    cxxzarlib::ArchiveRename first{};
+    first.from = rust::String("rename-first");
+    first.to = rust::String("new-first");
+    renames.push_back(std::move(first));
+    cxxzarlib::ArchiveRename second{};
+    second.from = rust::String("rename-second");
+    second.to = rust::String("new-second");
+    renames.push_back(std::move(second));
+    cxxzarlib::RenameOptions options{};
+    cxxzarlib::rename_archive_entries("rename.zar", renames, options);
+    auto current = invoke("extract_archive_to_memory", R"({"archive":"rename.zar"})");
+    require(current.find(R"("new-first":[102,105,114,115,116])") != std::string::npos,
+            "renamed file contents missing");
+    auto previous = invoke("extract_archive_to_memory",
+                           R"({"archive":"rename.zar","to":"00000001"})");
+    require(previous.find(R"("rename-first":[102,105,114,115,116])") != std::string::npos,
+            "history changed after rename");
+    auto before = read_file("rename.zar");
+    renames.clear();
+    cxxzarlib::ArchiveRename invalid{};
+    invalid.from = rust::String("../bad");
+    invalid.to = rust::String("invalid");
+    renames.push_back(std::move(invalid));
+    try {
+        cxxzarlib::rename_archive_entries("rename.zar", renames, options);
+        throw std::runtime_error("invalid rename unexpectedly accepted");
+    } catch (const rust::Error &) {
+    }
+    require(read_file("rename.zar") == before, "invalid rename changed archive");
+    renames.clear();
+    cxxzarlib::ArchiveRename encrypted{};
+    encrypted.from = rust::String("new-first");
+    encrypted.to = rust::String("encrypted");
+    renames.push_back(std::move(encrypted));
+    options.has_password = true;
+    options.password.push_back(0);
+    options.password.push_back(255);
+    options.password.push_back(42);
+    options.aead = rust::String("chacha20-poly1305");
+    cxxzarlib::rename_archive_entries("rename.zar", renames, options);
+    renames.clear();
+    cxxzarlib::ArchiveRename again{};
+    again.from = rust::String("encrypted");
+    again.to = rust::String("final");
+    renames.push_back(std::move(again));
+    cxxzarlib::rename_archive_entries("rename.zar", renames, options);
+    auto info = invoke("info_archive", R"({"archive":"rename.zar"})");
+    require(info.find("\"header_encrypted\":true") != std::string::npos,
+            "binary password did not encrypt rename commit");
+}
+
 void test_encrypt_decrypt_commit_range() {
     write_file("transform-first.txt", "first");
     write_file("transform-second.txt", "second");
@@ -403,11 +550,13 @@ void test_extract_policies_memory_and_encryption() {
         "check_archive",
         R"({"archive":"encrypted.zar","password":"wrong"})",
         "authentication");
-    expect_error(
+    auto locked = invoke(
         "extract_archive",
-        R"({"archive":"encrypted.zar","destination":"locked"})",
-        "password");
-    require(!fs::exists("locked"), "failed encrypted extraction created output");
+        R"({"archive":"encrypted.zar","destination":"locked"})");
+    require(locked.find("input/alpha.txt") == std::string::npos,
+            "locked extraction exposed an entry from an unreadable header");
+    require(!fs::exists("locked/input/alpha.txt"),
+            "locked extraction restored an encrypted file");
     copy_file("encrypted.zar", "encrypted-before-failed-add.zar");
     expect_error(
         "add_archive",
@@ -535,7 +684,7 @@ void test_custom_metadata() {
 
 }
 
-int main() {
+int main(int argc, char **argv) {
     const auto unique = std::chrono::steady_clock::now()
                            .time_since_epoch()
                            .count();
@@ -545,8 +694,53 @@ int main() {
     try {
         fs::create_directories(temporary);
         fs::current_path(temporary);
+        if (argc == 2 && std::string(argv[1]) == "--binary-password-only") {
+            test_json_binary_passwords();
+            fs::current_path(original);
+            fs::remove_all(temporary);
+            return 0;
+        }
+        if (argc == 2 && std::string(argv[1]) == "--progress-only") {
+            test_progress_callbacks();
+            fs::current_path(original);
+            fs::remove_all(temporary);
+            return 0;
+        }
+        if (argc == 2 && std::string(argv[1]) == "--rename-only") {
+            test_rename_entries();
+            fs::current_path(original);
+            fs::remove_all(temporary);
+            std::cout << "cxxzarlib rename test passed\n";
+            return 0;
+        }
+        if (argc == 2 && std::string(argv[1]) == "--inspection-only") {
+            test_detailed_inspection();
+            fs::current_path(original);
+            fs::remove_all(temporary);
+            std::cout << "cxxzarlib inspection test passed\n";
+            return 0;
+        }
+        if (argc == 2 && std::string(argv[1]) == "--encrypted-operations-only") {
+            test_encrypted_operations();
+            fs::current_path(original);
+            fs::remove_all(temporary);
+            std::cout << "cxxzarlib encrypted operations test passed\n";
+            return 0;
+        }
+        if (argc == 2 && std::string(argv[1]) == "--overlay-only") {
+            test_overlay_workflow();
+            fs::current_path(original);
+            fs::remove_all(temporary);
+            std::cout << "cxxzarlib overlay test passed\n";
+            return 0;
+        }
         create_fixture();
         test_request_validation();
+        test_json_binary_passwords();
+        test_progress_callbacks();
+        test_detailed_inspection();
+        test_encrypted_operations();
+        test_overlay_workflow();
         test_create_list_check_info_extract();
         test_custom_metadata();
         test_options_filters_and_atomic_failures();
@@ -554,6 +748,7 @@ int main() {
         test_join_and_suffix_preservation();
         test_undo_retains_the_first_commit();
         test_remove_selected_commits();
+        test_rename_entries();
         test_encrypt_decrypt_commit_range();
         test_extract_policies_memory_and_encryption();
         test_concurrent_calls();

@@ -70,6 +70,14 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
+      - name: Set source epoch
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          epoch="$(git show -s --format=%ct "$SOURCE_SHA")"
+          [[ "$epoch" =~ ^[0-9]+$ ]] || { echo "Invalid source commit timestamp" >&2; exit 1; }
+          echo "SOURCE_DATE_EPOCH=$epoch" >> "$GITHUB_ENV"
       - name: Download x86-64-v3 Linux binaries
         id: linux-binaries
         if: matrix.format != 'flatpak'
@@ -185,6 +193,16 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
+      - name: Set source epoch
+        shell: pwsh
+        env:
+          SOURCE_SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          $epoch = git show -s --format=%ct $env:SOURCE_SHA
+          if ($LASTEXITCODE -ne 0 -or $epoch -notmatch '^\d+$') {
+            throw "Invalid source commit timestamp"
+          }
+          "SOURCE_DATE_EPOCH=$epoch" >> $env:GITHUB_ENV
       - name: Download x86-64-v3 Windows binaries
         id: binaries
         env:
@@ -255,54 +273,9 @@ jobs:
           path: dist/*-setup-v3.exe
           if-no-files-found: error
 
-  macos-packages:
-    name: macOS x86-64-v3 packages
-    needs: prepare
-    runs-on: macos-15-intel
-    steps:
-      - name: Checkout source commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.prepare.outputs.sha }}
-          persist-credentials: false
-      - name: Download x86-64-v3 macOS binaries
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-        run: |
-          mkdir -p reused
-          gh release download "$RELEASE_TAG" --repo "$REPO" \
-            --pattern 'zar-rs-macos-x86_64-v3.tar.gz' --dir reused
-          mkdir -p dist/reused
-          tar -xzf reused/zar-rs-macos-x86_64-v3.tar.gz -C dist/reused
-          test -x dist/reused/zar-rs-macos-x86_64-v3/zarc
-          test -x dist/reused/zar-rs-macos-x86_64-v3/zarg
-          echo "BIN_DIR=$PWD/dist/reused/zar-rs-macos-x86_64-v3" >> "$GITHUB_ENV"
-          echo "SKIP_BUILD=1" >> "$GITHUB_ENV"
-      - name: Build packages
-        run: |
-          packaging/macos/build-packages.sh all
-          for extension in dmg pkg; do
-            set -- dist/*."$extension"
-            if [[ $# -ne 1 || ! -f "$1" ]]; then
-              echo "Expected exactly one .$extension package" >&2
-              exit 1
-            fi
-            mv "$1" "${1%.*}-v3.$extension"
-          done
-      - name: Upload packages
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: package-macos-x86_64-v3
-          path: |
-            dist/*-v3.dmg
-            dist/*-v3.pkg
-          if-no-files-found: error
-
   attach-to-release:
     name: Attach x86-64-v3 packages
-    needs: [prepare, linux-packages, windows-installer, macos-packages]
+    needs: [prepare, linux-packages, windows-installer]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -323,8 +296,8 @@ jobs:
           shopt -s nullglob
           packages=(packages/*-v3.deb packages/*-v3.rpm packages/*-v3.AppImage \
             packages/*-v3.flatpak packages/*-setup-v3.exe packages/*-v3.dmg packages/*-v3.pkg)
-          if [[ ${#packages[@]} -ne 7 ]]; then
-            echo "Expected seven x86-64-v3 package assets, found ${#packages[@]}" >&2
+          if [[ ${#packages[@]} -ne 5 ]]; then
+            echo "Expected five x86-64-v3 package assets, found ${#packages[@]}" >&2
             exit 1
           fi
           gh release upload "$RELEASE_TAG" "${packages[@]}" --repo "$REPO" --clobber

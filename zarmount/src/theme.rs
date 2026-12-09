@@ -293,3 +293,7 @@ pub fn install(ctx: &egui::Context, mode: ThemeMode) {
     ctx.options_mut(|options| options.fallback_theme = Theme::Light);
     apply_theme(ctx, mode);
 }
+
+#[cfg(test)]
+#[path = "theme_tests.rs"]
+mod tests;

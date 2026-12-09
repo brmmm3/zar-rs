@@ -1,10 +1,32 @@
 # csharpzarlib
 
+`ZarLibrary.InspectArchiveStream` supports bounded `list`, `metadata`, `extract`,
+`commit_ids`, `resolve_name`, and `materialize` on a readable, seekable stream.
+Its options and limits match the C
+reader API; the source must remain unchanged and its position is not preserved.
+The `ArchiveCallbacks` overload reports bytes actually read, including repeated
+reads, and supports cancellation at I/O boundaries. Overwrite callbacks are
+rejected.
+
+`ZarLibrary.Execute` and `ExecuteJson` accept an `ArchiveCallbacks` argument
+for progress, cooperative cancellation and interactive overwrite decisions.
+Callbacks may run concurrently on worker threads; their exceptions propagate.
+For events, operation support and partial-output caveats, see the
+[C callback contract](../czarlib/include/czarlib.h).
+
 C# (.NET 10) wrapper for ZAR. It P/Invokes the `czarlib` JSON C ABI and exposes
 archive operations for create, add, remove, custom metadata, join, undo,
 encrypt/decrypt commit ranges, check, info, list, grep, extract and in-memory extract.
 Request and response fields are documented in
 [../czarlib/README.md](../czarlib/README.md).
+Overlay JSON methods are `CreateOverlayArchive`, `SaveOverlayArchive`,
+`CombineArchives`, `AddOverlay`, `RemoveOverlayEntries`,
+`ListArchiveWithOverlay`, `ReadCustomMetadataWithOverlay`, and
+`UpdateOverlayCustomMetadata`; they use the shared C request schemas.
+`ChangeEncryptionForCommits` re-encrypts only encrypted commits; `RemoveArchive`
+and `JoinArchive` accept the encryption fields in those same schemas.
+`ListArchive` and `ListArchiveWithOverlay` accept `details = true`; `InfoArchive`
+accepts `include_blocks = true` for the shared detailed inspection schema.
 Create and Add requests may include `.zip`, `.7z`, `.tar`, `.tar.gz`, or `.tgz`
 source paths; their contents are imported into the resulting ZAR using the
 source archive's internal paths.
@@ -18,7 +40,21 @@ inventory. `InfoArchive` reports per-commit cross-reference counts.
 using the [C request schema](../czarlib/README.md).
 `RemoveArchiveCommits(archive, commits, output, password, passwords)` removes
 selected commits and returns whether retained history was replay-validated.
-The optional output path leaves the input unchanged; passwords are UTF-8 strings.
+The optional output path leaves the input unchanged; this overload uses strings.
+`RemoveArchiveCommitsBytes` accepts arbitrary default and per-commit byte passwords.
+
+Generic JSON requests accept byte passwords through `ZarLibrary.PasswordBytes(bytes)`
+for `password`, `new_password`, and values in `passwords`. The helper produces
+integer arrays; ordinary `byte[]` is serialized as base64 by `System.Text.Json`.
+Password-bearing requests contain plaintext credentials and must not be logged.
+
+`RenameArchiveEntries(archive, renames, baseArchive, password, passwords, aead,
+encryptionScope)` moves archive-relative `(From, To)` pairs in one commit.
+`baseArchive` selects an overlay base. `password` is an arbitrary byte array
+used to unlock history and encrypt the new commit; `passwords` maps commit IDs
+to byte arrays for history. A null password disables new-commit encryption,
+while an empty array is an empty password. Callers retain and must clear their
+password arrays.
 
 The C# wrapper provides `ReadCustomMetadata` and `UpdateCustomMetadata`:
 
@@ -54,6 +90,11 @@ The release workflow also builds the `ZarLib.x64` and `ZarLib.arm64` packages
 with native binaries for `win-x64` and `win-arm64`, respectively. Packages
 built with `NativeLibraryPath` include only the library for the specified
 `RuntimeIdentifier`; other runtimes still need their own compatible library.
+The manually triggered **Build and upload Windows NuGet packages** workflow
+rebuilds these packages from the selected workflow branch or tag and uploads
+them to an existing release whose version matches the project. Existing release
+assets are replaced only when explicitly requested. GitHub release uploads do
+not replace an already published NuGet.org package version.
 For example, to bundle a locally built Linux x64 library:
 
 ```sh
@@ -80,6 +121,8 @@ application directory.
 
 The streaming methods use .NET streams directly, without buffering entire files
 or archives in the wrapper. They require a `czarlib` build with the streaming ABI.
+Creation options support `directories`, `entries`, and `entry_metadata` using
+the [C streaming schema](../czarlib/README.md#streaming).
 
 ```csharp
 using Zar;
@@ -107,6 +150,40 @@ Creation supports `encoding_options` (including `block_size` and
 `compression_level`), `password`, `aead`, and `encryption_scope`; extraction
 supports `password`, per-commit `passwords`, and `to`. See the C wrapper's
 documentation for their values.
+
+`ZarCompressedStream` wraps a caller-owned `Stream` as a compressed,
+checksummed transport. `Flush()` emits buffered blocks and flushes the
+underlying stream; disposal releases the wrapper without flushing or closing
+the transport. `LastWrittenBlock`, `LastReadBlock`, and `NextWriteBlock`
+expose optional `ZarStreamBlockId` checkpoints. Constructor checkpoints resume
+identified streams; legacy mode has no IDs. Resume requires caller-coordinated
+acknowledgements and identical replay. Calls on a wrapper are serialized, but
+its callbacks must not reenter it. Checksums do not authenticate or encrypt
+data; see the [streaming guide](../../doc/streaming.md) for recovery details.
+
+### Automatic recovery
+
+`ZarLibrary.SendRecoverableStream(source, connector, options)` and
+`ReceiveRecoverableStream(destination, connector, options)` transfer bytes
+using the separate `ZARREC01` protocol, not `ZarCompressedStream`. The
+`Func<Stream>` connector returns a fresh readable, writable stream for the
+same authenticated peer each time and must configure I/O timeouts. Each
+connection is disposed before reconnecting or returning. Source and
+destination remain caller-owned; the destination is not flushed.
+
+`ZarStreamRecoveryOptions` defaults to three reconnects and a 100 ms delay;
+zero reconnects disables retries. The delay must be a nonnegative whole
+number of milliseconds. Retryable socket exceptions include connection
+reset, aborted or refused, not connected, timeout and would-block; wrapped
+`SocketException`, `TimeoutException`, and `EndOfStreamException` are
+recognized. Other exceptions fail the transfer. Callback exceptions are
+re-thrown; when connection disposal fails, an `AggregateException` contains
+the transfer failure, if any, and all recorded disposal failures.
+
+Acknowledgements confirm writes, not durability; a lost final acknowledgement
+can leave completion uncertain. Errors can leave partial output. Recovery
+state is in memory only, and the protocol supplies neither encryption nor
+authentication. See the [streaming guide](../../doc/streaming.md#library-apis).
 
 ## API
 

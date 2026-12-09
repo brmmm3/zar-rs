@@ -40,7 +40,7 @@ pkg-fmt = "zip"
 
 [dependencies]
 clap.workspace = true
-zarlib = { version = "0.19.0", path = "../zarlib" }
+zarlib = { version = "0.21.0", path = "../zarlib" }
 zeroize.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -67,7 +67,7 @@ eframe = { version = "0.38", default-features = false, features = [
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-projfs = "0.1"
+projfs-rs.workspace = true
 log = "0.4"
 catppuccin-egui = { version = "5.7.0", default-features = false, features = [
     "egui33",

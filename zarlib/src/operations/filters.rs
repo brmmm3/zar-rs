@@ -21,6 +21,7 @@ struct FilterRule {
 pub struct FilterSet {
     rules: Vec<FilterRule>,
     selected_paths: Option<BTreeSet<ArchivePath>>,
+    excluded_paths: BTreeSet<ArchivePath>,
 }
 
 impl FilterSet {
@@ -118,7 +119,15 @@ impl FilterSet {
         self.selected_paths = Some(paths.into_iter().collect());
     }
 
+    /// Exclude exact archive paths without excluding their descendants.
+    pub fn exclude_exact_paths(&mut self, paths: impl IntoIterator<Item = ArchivePath>) {
+        self.excluded_paths.extend(paths);
+    }
+
     pub fn includes(&self, path: &str, is_directory: bool) -> bool {
+        if self.excluded_paths.contains(path) {
+            return false;
+        }
         if self.selected_paths.as_ref().is_some_and(|selected| {
             !selected.contains(path)
                 && !path_ancestors(path).any(|ancestor| selected.contains(ancestor))
@@ -337,6 +346,22 @@ mod tests {
 
         filters.restrict_to_paths([]);
         assert!(!filters.includes("exact?.txt", false));
+    }
+
+    #[test]
+    fn exact_exclusions_intersect_selected_paths_without_glob_matching() {
+        let mut filters = FilterSet::default();
+        filters.restrict_to_paths([ArchivePath::new("folder").unwrap()]);
+        filters.exclude_exact_paths(
+            ["folder/pipe[1]", "folder/dir"]
+                .into_iter()
+                .map(|path| ArchivePath::new(path).unwrap()),
+        );
+        assert!(!filters.includes("folder/pipe[1]", false));
+        assert!(filters.includes("folder/pipe1", false));
+        assert!(!filters.includes("folder/dir", true));
+        assert!(filters.includes("folder/dir/child", false));
+        assert!(!filters.includes("other", false));
     }
 
     #[test]

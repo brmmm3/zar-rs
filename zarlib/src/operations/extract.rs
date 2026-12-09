@@ -1,6 +1,6 @@
 use super::archive_input::{
     ImportArchiveKind, extract_7z, extract_gzip_file, extract_iso, extract_rar, extract_tar,
-    extract_zip, import_archive_kind,
+    extract_zip_parallel, import_archive_kind,
 };
 use super::common::*;
 use super::filters::FilterSet;
@@ -290,6 +290,7 @@ impl PreparedExtraction {
             offset,
             Some(size_limit),
             Some(&mut cache),
+            None,
         )?;
         self.check_metadata(&file.metadata()?)?;
         self.check_unchanged()?;
@@ -428,6 +429,7 @@ pub struct ExtractionOptions<'a> {
     pub to: Option<&'a str>,
     pub collision_policy: CollisionPolicy,
     pub existing_policy: ExistingPolicy,
+    /// Restore recorded timestamps and supported platform-specific metadata.
     pub restore_metadata: bool,
     pub restore_symlinks: bool,
     pub restore_devices: bool,
@@ -570,6 +572,7 @@ pub fn extract_archive_to_memory_with_selection(
             offset,
             size_limit,
             None,
+            None,
         )?;
         files.insert(path.as_str().to_owned(), contents);
     }
@@ -627,9 +630,7 @@ pub fn extract_archive_reader_to_memory_with_limits(
             bounded_work: Some((limits.validation, max_total_size.saturating_mul(8))),
         },
     )?;
-    let mut files = HashMap::new();
-    let mut read_budget = max_total_size.saturating_mul(8);
-    let mut cache = None;
+    let mut selected = Vec::new();
     for (path, entry) in filtered.iter() {
         let TocEntry::File(file) = entry else {
             continue;
@@ -638,11 +639,14 @@ pub fn extract_archive_reader_to_memory_with_limits(
         if !matches!(source.kind, ExtractedKind::File) || source.entry != *file {
             return Err("extraction source mismatch".into());
         }
-        for block in &source.blocks {
-            read_budget = read_budget
-                .checked_sub(block.uncompressed_size as u64)
-                .ok_or("archive decoded file work limit exceeded")?;
-        }
+        selected.push((path, file, source));
+    }
+    // Keep files sharing a block together so the bounded cache can reuse it.
+    selected.sort_unstable_by_key(|(_, _, source)| source.blocks.first().map(|block| block.offset));
+    let mut files = HashMap::new();
+    let mut read_budget = max_total_size.saturating_mul(8);
+    let mut cache = None;
+    for (path, file, source) in selected {
         let contents = read_file_range_from_state(
             reader,
             path.as_str(),
@@ -651,12 +655,14 @@ pub fn extract_archive_reader_to_memory_with_limits(
             0,
             None,
             Some(&mut cache),
+            Some(&mut read_budget),
         )?;
         files.insert(path.as_str().to_owned(), contents);
     }
     Ok(files)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn read_file_range_from_state(
     archive_file: &mut (impl Read + Seek),
     path: &str,
@@ -665,6 +671,7 @@ fn read_file_range_from_state(
     offset: u64,
     size_limit: Option<u64>,
     mut cache: Option<&mut DecodedBlockCache>,
+    mut read_budget: Option<&mut u64>,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let requested_size = file_entry.size.saturating_sub(offset);
     let selected_size = size_limit.map_or(requested_size, |limit| requested_size.min(limit));
@@ -694,6 +701,11 @@ fn read_file_range_from_state(
                     .as_ref()
                     .is_none_or(|(offset, _)| *offset != block.offset)
                 {
+                    if let Some(budget) = read_budget.as_deref_mut() {
+                        *budget = (*budget)
+                            .checked_sub(block.uncompressed_size as u64)
+                            .ok_or("archive decoded file work limit exceeded")?;
+                    }
                     *cache = Some((
                         block.offset,
                         Zeroizing::new(
@@ -704,6 +716,11 @@ fn read_file_range_from_state(
                 }
                 &**cache.as_ref().expect("decoded block is cached").1
             } else {
+                if let Some(budget) = read_budget.as_deref_mut() {
+                    *budget = (*budget)
+                        .checked_sub(block.uncompressed_size as u64)
+                        .ok_or("archive decoded file work limit exceeded")?;
+                }
                 uncached = decode_extraction_block(archive_file, block)
                     .map_err(ExtractionFailure::from_send_sync)?;
                 &uncached
@@ -1031,8 +1048,9 @@ fn extract_external_archive(
             .tempdir_in(parent)?
     };
     let temporary_root = temporary.path().canonicalize()?;
+    progress.set_message("Unpacking archive");
     match kind {
-        ImportArchiveKind::Zip => extract_zip(archive, &temporary_root, &progress)?,
+        ImportArchiveKind::Zip => extract_zip_parallel(archive, &temporary_root, &progress)?,
         ImportArchiveKind::SevenZip => extract_7z(archive, &temporary_root, &progress)?,
         ImportArchiveKind::Rar => extract_rar(archive, &temporary_root, &progress)?,
         ImportArchiveKind::Iso => extract_iso(archive, &temporary_root, &progress)?,
@@ -1824,6 +1842,9 @@ fn extract_archive_impl(
             restore_metadata,
             progress.0,
         )?;
+        if restore_metadata {
+            restore_special_timestamps(destination, &target, source.metadata.as_ref(), progress.0)?;
+        }
         progress.inc(1);
     }
     regular_files.sort_by_key(|(_, source)| {
@@ -2088,6 +2109,7 @@ fn extract_regular_file(
     if restore_metadata {
         apply_metadata(&output, source.metadata.as_ref(), target, callback)
             .map_err(ExtractionFailure::from_error)?;
+        restore_file_timestamps(&output, source.metadata.as_ref(), target, callback)?;
     }
     drop(output);
     progress.inc(1);
@@ -2781,9 +2803,9 @@ pub fn list_commit_ids_from_reader_with_limits(
 
 /// Resolves an exact commit name to its unique ID within a bounded archive.
 ///
-/// Every commit header must be readable, including encrypted headers, so that
-/// missing or duplicate names cannot be mistaken for a unique match. The
-/// caller must keep the archive unchanged for the duration of this call.
+/// Legacy encrypted headers without a public name require a password so that
+/// missing or duplicate names cannot be mistaken for a unique match. The caller
+/// must keep the archive unchanged for the duration of this call.
 pub fn resolve_commit_name_from_reader_with_limits(
     reader: &mut (impl Read + Seek),
     name: &str,
@@ -2799,16 +2821,15 @@ pub fn resolve_commit_name_from_reader_with_limits(
     )?;
     let mut matched = None;
     for commit in headers.commits {
-        let header = commit
-            .validated
-            .logical_header
-            .ok_or("password required to resolve commit names")?;
-        if matches!(
-            header.metadata.get(super::commit_details::COMMIT_NAME_KEY),
-            Some(crate::MetadataType::String(value)) if value == name
-        ) && matched
-            .replace(commit.validated.commit_header.commit_id)
-            .is_some()
+        let stored_name = crate::commit_name::name(
+            &commit.validated.extensions,
+            commit.validated.logical_header.as_ref(),
+        )?
+        .ok_or("password required to resolve legacy commit names")?;
+        if stored_name == Some(name)
+            && matched
+                .replace(commit.validated.commit_header.commit_id)
+                .is_some()
         {
             return Err("commit name is ambiguous".into());
         }
@@ -3214,7 +3235,7 @@ fn load_selected_extraction_headers_with_limits(
         }
         if stopped_at_to {
             let (commit, _, next) = read_commit_at_offset_from_reader(file, offset, limits)?;
-            selector.observe(commit.commit_id, None)?;
+            selector.observe(commit.commit_id, None, &[])?;
             if requested_id == Some(commit.commit_id) {
                 return Err("--to commit ID is ambiguous".into());
             }
@@ -3251,7 +3272,11 @@ fn load_selected_extraction_headers_with_limits(
                 u32::from_le_bytes(commit.commit_id)
             ));
         }
-        let selected = selector.observe(commit.commit_id, validated.logical_header.as_ref())?;
+        let selected = selector.observe(
+            commit.commit_id,
+            validated.logical_header.as_ref(),
+            &validated.extensions,
+        )?;
         if let Some(header) = validated.logical_header.as_ref() {
             toc.apply_selected_archive_commit(commit.commit_id, &header.changes, selected)?;
         } else if !validated.encryption.is_header_encrypted() {
@@ -3803,6 +3828,146 @@ fn load_extraction_state_from_reader(
     Ok((toc, file_contents, archived_metadata))
 }
 
+#[cfg(not(unix))]
+fn has_timestamps(metadata: &EntryMetadata) -> bool {
+    metadata.modified_unix_millis.is_some()
+        || metadata.accessed_unix_millis.is_some()
+        || metadata.created_unix_millis.is_some()
+}
+
+fn timestamp_from_millis(millis: i64) -> io::Result<std::time::SystemTime> {
+    let duration = std::time::Duration::from_millis(millis.unsigned_abs());
+    let time = if millis < 0 {
+        std::time::UNIX_EPOCH.checked_sub(duration)
+    } else {
+        std::time::UNIX_EPOCH.checked_add(duration)
+    };
+    time.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "timestamp out of range"))
+}
+
+fn warn_creation_time(target: &Path, progress: Option<&dyn Progress>) {
+    let message = format!(
+        "warning: creation time could not be restored for {}",
+        target.display()
+    );
+    if let Some(progress) = progress {
+        progress.warning(&message);
+    } else {
+        eprintln!("{message}");
+    }
+}
+
+fn restore_file_timestamps(
+    file: &File,
+    metadata: Option<&EntryMetadata>,
+    target: &Path,
+    progress: Option<&dyn Progress>,
+) -> io::Result<()> {
+    let Some(metadata) = metadata else {
+        return Ok(());
+    };
+    let mut times = std::fs::FileTimes::new();
+    if let Some(modified) = metadata.modified_unix_millis {
+        times = times.set_modified(timestamp_from_millis(modified)?);
+    }
+    if let Some(accessed) = metadata.accessed_unix_millis {
+        times = times.set_accessed(timestamp_from_millis(accessed)?);
+    }
+    if metadata.modified_unix_millis.is_some() || metadata.accessed_unix_millis.is_some() {
+        file.set_times(times)?;
+    }
+    if let Some(created) = metadata.created_unix_millis {
+        #[cfg(any(windows, target_vendor = "apple"))]
+        {
+            #[cfg(target_vendor = "apple")]
+            use std::os::darwin::fs::FileTimesExt;
+            #[cfg(windows)]
+            use std::os::windows::fs::FileTimesExt;
+            let times = std::fs::FileTimes::new().set_created(timestamp_from_millis(created)?);
+            if let Err(error) = file.set_times(times) {
+                if error.kind() == io::ErrorKind::Unsupported
+                    || cfg!(windows) && matches!(error.raw_os_error(), Some(1 | 50))
+                {
+                    warn_creation_time(target, progress);
+                } else {
+                    return Err(error);
+                }
+            }
+        }
+        #[cfg(not(any(windows, target_vendor = "apple")))]
+        {
+            let _ = created;
+            warn_creation_time(target, progress);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn restore_special_timestamps(
+    destination: &Path,
+    target: &Path,
+    metadata: Option<&EntryMetadata>,
+    progress: Option<&dyn Progress>,
+) -> io::Result<()> {
+    let Some(metadata) = metadata else {
+        return Ok(());
+    };
+    if metadata.modified_unix_millis.is_some() || metadata.accessed_unix_millis.is_some() {
+        fn timespec(millis: Option<i64>) -> io::Result<libc::timespec> {
+            match millis {
+                #[allow(clippy::useless_conversion)]
+                Some(millis) => Ok(libc::timespec {
+                    tv_sec: millis.div_euclid(1000).try_into().map_err(|_| {
+                        io::Error::new(io::ErrorKind::InvalidData, "timestamp out of range")
+                    })?,
+                    tv_nsec: (millis.rem_euclid(1000) * 1_000_000) as _,
+                }),
+                None => Ok(libc::timespec {
+                    tv_sec: 0,
+                    tv_nsec: libc::UTIME_OMIT,
+                }),
+            }
+        }
+        let times = [
+            timespec(metadata.accessed_unix_millis)?,
+            timespec(metadata.modified_unix_millis)?,
+        ];
+        let parent = open_parent_directory(destination, target, false)?;
+        let name = CString::new(
+            target
+                .file_name()
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing filename"))?
+                .as_bytes(),
+        )?;
+        if unsafe {
+            libc::utimensat(
+                parent.as_raw_fd(),
+                name.as_ptr(),
+                times.as_ptr(),
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        } < 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    if metadata.created_unix_millis.is_some() {
+        warn_creation_time(target, progress);
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn restore_special_timestamps(
+    _destination: &Path,
+    _target: &Path,
+    _metadata: Option<&EntryMetadata>,
+    _progress: Option<&dyn Progress>,
+) -> io::Result<()> {
+    Ok(())
+}
+
 #[cfg(unix)]
 fn restore_directory_metadata(
     destination: &Path,
@@ -3833,6 +3998,7 @@ fn restore_directory_metadata(
         }
         let directory_handle = unsafe { File::from_raw_fd(fd) };
         apply_metadata(&directory_handle, Some(metadata), directory, progress)?;
+        restore_file_timestamps(&directory_handle, Some(metadata), directory, progress)?;
     }
     Ok(())
 }
@@ -3847,6 +4013,20 @@ fn restore_directory_metadata(
         let Some(metadata) = metadata else {
             continue;
         };
+        let directory_handle = if has_timestamps(metadata) {
+            use std::os::windows::fs::OpenOptionsExt;
+            Some(
+                OpenOptions::new()
+                    .access_mode(0x100)
+                    .custom_flags(0x0200_0000 | 0x0020_0000)
+                    .open(directory)?,
+            )
+        } else {
+            None
+        };
+        if let Some(handle) = &directory_handle {
+            restore_file_timestamps(handle, Some(metadata), directory, progress)?;
+        }
         if metadata.platform != platform_identifier() {
             if let Some(progress) = progress {
                 progress.warning(&format!(
@@ -3867,9 +4047,17 @@ fn restore_directory_metadata(
 #[cfg(not(any(unix, windows)))]
 fn restore_directory_metadata(
     _destination: &Path,
-    _directories: &[(PathBuf, Option<EntryMetadata>)],
-    _progress: Option<&dyn Progress>,
+    directories: &[(PathBuf, Option<EntryMetadata>)],
+    progress: Option<&dyn Progress>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    for (directory, metadata) in directories.iter().rev() {
+        if let Some(metadata) = metadata
+            && has_timestamps(metadata)
+        {
+            let file = File::open(directory)?;
+            restore_file_timestamps(&file, Some(metadata), directory, progress)?;
+        }
+    }
     Ok(())
 }
 
@@ -4528,6 +4716,96 @@ mod tests {
     use super::*;
     use std::cell::Cell;
     use std::fs::OpenOptions;
+
+    #[cfg(unix)]
+    #[test]
+    fn special_entry_timestamps_do_not_follow_symlinks() {
+        use std::os::unix::fs::symlink;
+        use std::time::{Duration, UNIX_EPOCH};
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("target");
+        let link = dir.path().join("link");
+        std::fs::write(&file, b"target").unwrap();
+        symlink("target", &link).unwrap();
+        let before = std::fs::metadata(&file).unwrap().modified().unwrap();
+        let metadata = entry_date_metadata(
+            &ArchivePath::new("link").unwrap(),
+            Some(1_600_000_000_123),
+            None,
+            Some(1_500_000_000_456),
+        );
+        restore_special_timestamps(dir.path(), &link, Some(&metadata), None).unwrap();
+        let link_metadata = std::fs::symlink_metadata(&link).unwrap();
+        assert_eq!(
+            link_metadata.modified().unwrap(),
+            UNIX_EPOCH + Duration::from_millis(1_600_000_000_123)
+        );
+        assert_eq!(
+            link_metadata.accessed().unwrap(),
+            UNIX_EPOCH + Duration::from_millis(1_500_000_000_456)
+        );
+        assert_eq!(std::fs::metadata(file).unwrap().modified().unwrap(), before);
+    }
+
+    #[cfg(all(unix, not(target_vendor = "apple")))]
+    #[test]
+    fn unsupported_creation_time_warns_and_other_times_are_restored() {
+        #[derive(Default)]
+        struct Warnings(std::sync::Mutex<Vec<String>>);
+        impl Progress for Warnings {
+            fn message(&self, _: &str) {}
+            fn advance(&self, _: u64) {}
+            fn warning(&self, message: &str) {
+                self.0.lock().unwrap().push(message.to_owned());
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("file");
+        std::fs::write(&target, b"test").unwrap();
+        let file = File::open(&target).unwrap();
+        let mut metadata = entry_date_metadata(
+            &ArchivePath::new("file").unwrap(),
+            Some(-1_500),
+            Some(1_600_000_000_000),
+            None,
+        );
+        metadata.platform = "another-platform".to_owned();
+        let warnings = Warnings::default();
+        restore_file_timestamps(&file, Some(&metadata), &target, Some(&warnings)).unwrap();
+        assert_eq!(
+            file.metadata().unwrap().modified().unwrap(),
+            std::time::UNIX_EPOCH - std::time::Duration::from_millis(1_500)
+        );
+        assert_eq!(warnings.0.lock().unwrap().len(), 1);
+        assert!(warnings.0.lock().unwrap()[0].contains("creation time"));
+    }
+
+    #[cfg(any(windows, target_vendor = "apple"))]
+    #[test]
+    fn creation_time_is_restored_for_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("file");
+        std::fs::write(&target, b"test").unwrap();
+        let file = OpenOptions::new().write(true).open(&target).unwrap();
+        let metadata = entry_date_metadata(
+            &ArchivePath::new("file").unwrap(),
+            Some(1_600_000_100_000),
+            Some(1_600_000_000_000),
+            None,
+        );
+        restore_file_timestamps(&file, Some(&metadata), &target, None).unwrap();
+        let restored = file.metadata().unwrap();
+        assert_eq!(
+            restored.created().unwrap(),
+            std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000)
+        );
+        assert_eq!(
+            restored.modified().unwrap(),
+            std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_100)
+        );
+    }
 
     #[cfg(unix)]
     #[test]

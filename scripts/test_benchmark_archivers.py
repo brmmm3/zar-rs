@@ -18,6 +18,53 @@ import pytest
 from scripts import benchmark_archivers
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux sysfs")
+@pytest.mark.parametrize(("rotational", "expected"), [
+    ("0", "SSD / non-rotational (may be virtual)"),
+    ("1", "HDD / rotational"),
+])
+def test_linux_storage_detects_device_for_missing_output_directory(
+    tmp_path, monkeypatch, rotational, expected
+) -> None:
+    sys_block = tmp_path / "sys-dev-block"
+    sys_block.mkdir()
+    disk = tmp_path / "devices" / "nvme0n1"
+    partition = disk / "nvme0n1p1"
+    partition.mkdir(parents=True)
+    (partition / "partition").write_text("1")
+    (disk / "queue").mkdir()
+    (disk / "queue" / "rotational").write_text(rotational)
+    (disk / "device").mkdir()
+    (disk / "device" / "model").write_text("Test drive\n")
+    device = tmp_path.stat().st_dev
+    (sys_block / f"{os.major(device)}:{os.minor(device)}").symlink_to(partition)
+    monkeypatch.setattr(
+        benchmark_archivers, "Path",
+        lambda value: sys_block if value == "/sys/dev/block" else Path(value),
+    )
+
+    existing = benchmark_archivers._linux_storage_info("output", tmp_path)
+    missing = benchmark_archivers._linux_storage_info("output", tmp_path / "new" / "output")
+
+    assert existing == missing
+    assert missing == benchmark_archivers.StorageInfo(
+        "output", expected, "Test drive", "nvme0n1"
+    )
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux sysfs")
+def test_linux_storage_does_not_hide_unusable_path(tmp_path) -> None:
+    parent = tmp_path / "file"
+    parent.write_text("not a directory")
+    result = benchmark_archivers._linux_storage_info("output", parent / "output")
+    assert result.media_type == "Unknown (could not inspect benchmark path)"
+
+    link = tmp_path / "broken-link"
+    link.symlink_to(tmp_path / "missing-target")
+    result = benchmark_archivers._linux_storage_info("output", link / "output")
+    assert result.media_type == "Unknown (could not inspect benchmark path)"
+
+
 @pytest.mark.parametrize("fails", [False, True])
 def test_progress_flushes_updates_and_stops_on_exit(monkeypatch, fails) -> None:
     messages = []
@@ -296,7 +343,8 @@ def test_missing_dataset_archive_downloads_and_extraction_is_reused(
         commands.append(command)
         if command[1] == "extract":
             output = Path(command[command.index("--output") + 1])
-            source = output / dataset_name
+            archive_root = "linux-6.18.67" if dataset_name == benchmark_archivers.KERNEL_NAME else dataset_name
+            source = output / archive_root
             (source / "init").mkdir(parents=True)
             (source / "Makefile").write_bytes(b"makefile")
             if dataset_name == benchmark_archivers.KERNEL_NAME:
@@ -320,6 +368,47 @@ def test_missing_dataset_archive_downloads_and_extraction_is_reused(
     assert not list(extraction_dir.iterdir())
     benchmark_archivers.ensure_dataset_source(Path("zarc"), dataset_name)
     assert sum(command[1] == "extract" for command in commands) == 1
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows directory replacement errors")
+@pytest.mark.parametrize("failures", [2, 5])
+@pytest.mark.parametrize("winerror", [5, 32, 33])
+def test_dataset_replace_retries_windows_access_denied(
+    tmp_path, monkeypatch, failures, winerror
+) -> None:
+    source = tmp_path / "source"
+    destination = tmp_path / "destination"
+    source.mkdir()
+    original_replace = Path.replace
+    attempts = []
+
+    def replace(path, target):
+        attempts.append(path)
+        if len(attempts) <= failures:
+            raise OSError(None, "Directory is in use", str(path), winerror)
+        return original_replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", replace)
+    monkeypatch.setattr(benchmark_archivers.time, "sleep", lambda _seconds: None)
+    with pytest.raises(OSError) if failures == 5 else nullcontext():
+        benchmark_archivers._replace_dataset_with_retry(source, destination)
+
+    assert len(attempts) == min(failures + 1, 5)
+    assert destination.exists() == (failures < 5)
+
+
+def test_dataset_replace_does_not_retry_other_errors(tmp_path, monkeypatch) -> None:
+    attempts = []
+
+    def replace(path, target):
+        attempts.append(path)
+        raise OSError("disk error")
+
+    monkeypatch.setattr(Path, "replace", replace)
+    with pytest.raises(OSError, match="disk error"):
+        benchmark_archivers._replace_dataset_with_retry(tmp_path / "source", tmp_path / "target")
+
+    assert len(attempts) == 1
 
 
 def test_dataset_archive_download_replaces_local_lfs_pointer(tmp_path, monkeypatch) -> None:
@@ -885,6 +974,33 @@ def test_precompiled_dataset_tar_round_trip(tmp_path, monkeypatch) -> None:
         list(benchmark_archivers.KERNEL_PARTIAL_FILES),
     )
     benchmark_archivers.verify_partial_extraction(source, benchmark_archivers.KERNEL_PARTIAL_FILES)
+
+
+def test_compress_encrypted_tar_uses_cms_streaming(tmp_path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    with patch.object(benchmark_archivers, "run_command") as run_command:
+        benchmark_archivers.compress_tar(
+            "tar",
+            "tar",
+            "openssl",
+            tmp_path / "archive.tar.cms",
+            True,
+            tmp_path / "cert.pem",
+            tmp_path / "key.pem",
+            tmp_path,
+            source,
+        )
+
+    cms_command = run_command.call_args_list[1].args[0]
+    assert cms_command[:6] == [
+        "openssl",
+        "cms",
+        "-encrypt",
+        "-binary",
+        "-stream",
+        "-aes-256-gcm",
+    ]
 
 
 @pytest.mark.parametrize("platform", ["posix", "nt"])

@@ -5,7 +5,7 @@ if (-not $architecture) { $architecture = $env:PROCESSOR_ARCHITECTURE }
 switch ($architecture) {
     'AMD64' {
         $arch = 'x86_64'
-        $checksum = 'd96a15caf1545da62c8dff1b905c732f68dc1824e8cab36d10819a2036482a18'
+        $checksum = '7241686f61aa87af4a301d9eca018a43c5e3b2f68039862d5f26146656224100'
     }
     default { throw "Unsupported Windows architecture: $architecture" }
 }
@@ -31,7 +31,7 @@ if (-not [ZarRs.CpuFeatures]::IsProcessorFeaturePresent($pfAvx2InstructionsAvail
 $tools = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $archive = Join-Path $tools 'zar-rs-v3.zip'
 Get-ChocolateyWebFile -PackageName 'zar-rs-v3' -FileFullPath $archive `
-    -Url "https://github.com/brmmm3/zar-rs/releases/download/0.19.0/zar-rs-windows-$arch-v3.zip" `
+    -Url "https://github.com/brmmm3/zar-rs/releases/download/0.21.0/zar-rs-windows-$arch-v3.zip" `
     -Checksum $checksum -ChecksumType 'sha256' | Out-Null
 Get-ChocolateyUnzip -FileFullPath $archive -Destination $tools
 Remove-Item $archive

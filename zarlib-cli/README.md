@@ -351,6 +351,9 @@ zarc decrypt encrypted-copy.zar --from 00000002 --to 00000003 --password --stric
 `encrypt` and `decrypt` transform the inclusive range of commit IDs in physical
 commit order. Without `--output`, the archive is transformed in place; when
 specified, `--output FILE` (`-o FILE`) must identify a different path.
+References to earlier commits outside the range are copied into the transformed
+commit; their earlier copies retain their original encryption. Transforming a
+source referenced by an unchanged later commit remains unsupported.
 `encrypt` always prompts without echo for the new encryption password. It
 accepts `--aead` and `--encryption-scope` to select the algorithm and encrypted
 content.
@@ -384,9 +387,11 @@ zarc check --recover backup.zar
 - `list` and `extract` accept inclusive `--from ID` and `--to ID` endpoints,
   or repeated `--commit-name PATTERN` fnmatch patterns instead of a range.
   Only changes in selected commits are applied; unnamed commits do not match.
-  Earlier commits can still supply referenced blocks. Matching encrypted
-  commit names requires the corresponding header passwords. Extraction does
-  not validate data from unselected commits unless selected files reference it.
+  Earlier commits can still supply referenced blocks. New and rewritten
+  commit names are public even when headers are encrypted. Legacy encrypted
+  names require their passwords until rewritten. Names read without unlocking
+  the header are not authenticated. Extraction still requires passwords for
+  encrypted content and does not validate unselected, unreferenced data.
 - `info` shows per-commit header content changes, commit IDs, stored sizes,
   creation date/time, optional username, logical uncompressed file sizes, and
   the ratio of commit size to uncompressed size. Descriptions show one line by
@@ -448,7 +453,10 @@ reconstructed file sizes.
   `rename` (default), `first`, `latest`, `error`, or interactive `ask`.
 - `--existing POLICY`: handle files already at the destination: `error`
   (default), `skip`, `overwrite`, or interactive `ask`.
-- `--metadata`: restore supported owner, group, and permissions.
+- `--metadata`: restore supported owner, group, permissions, and recorded ZAR
+  modification and access times. Creation times are restored for files and
+  directories on Windows and Apple platforms when supported; otherwise
+  extraction warns.
 - `--symlinks`: create symlinks whose targets remain within the extraction
   root. This is disabled by default.
 - `--devices`: create archived Unix character and block devices; privileges

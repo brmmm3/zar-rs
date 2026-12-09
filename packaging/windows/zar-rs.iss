@@ -6,7 +6,7 @@
 ; the tasks page or pass /ALLUSERS on the command line.
 ;
 ; Build (from the repository root, after `cargo build --release --bins`):
-;   iscc /DAppVersion=0.19.0 packaging\windows\zar-rs.iss
+;   iscc /DAppVersion=0.21.0 packaging\windows\zar-rs.iss
 ; Options:
 ;   /DSourceDir=<dir>   directory containing zarc.exe, zarg.exe, zcopy.exe and
 ;                       zarmount.exe (default: target\release; use
@@ -14,7 +14,7 @@
 ;   /DArch=arm64        build the installer for Windows on ARM (default: x64)
 
 #ifndef AppVersion
-  #define AppVersion "0.19.0"
+  #define AppVersion "0.21.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\..\target\release"
@@ -27,7 +27,7 @@
 #define AppPublisher "Martin Bammer"
 #define AppURL "https://github.com/brmmm3/zar-rs"
 #define SupportedArchivesAppliesTo "System.FileExtension:=.zar OR System.FileExtension:=.zip OR System.FileExtension:=.7z OR System.FileExtension:=.rar OR System.FileExtension:=.iso OR System.FileExtension:=.tar OR System.FileExtension:=.tgz OR System.FileExtension:=.gz"
-#define ConvertToZarAppliesTo "System.ItemType:=Directory OR System.FileExtension:=.zip OR System.FileExtension:=.7z OR System.FileExtension:=.rar OR System.FileExtension:=.iso OR System.FileExtension:=.tar OR System.FileExtension:=.tgz OR System.FileExtension:=.gz"
+#define ConvertToZarAppliesTo "System.FileExtension:=.zip OR System.FileExtension:=.7z OR System.FileExtension:=.rar OR System.FileExtension:=.iso OR System.FileExtension:=.tar OR System.FileExtension:=.tgz OR System.FileExtension:=.gz"
 
 [Setup]
 AppId={{6F0B7A5C-3E57-4D5E-9B0A-5A1D6E2F7C11}
@@ -78,6 +78,12 @@ Source: "{#SourceDir}\zarmount.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\zarlib-gui\assets\zarg-icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE-MIT"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE-APACHE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\third-party-licenses\egui-default-fonts-0.38.0\README.md"; DestDir: "{app}\licenses\third-party\egui-default-fonts-0.38.0"; Flags: ignoreversion
+Source: "..\third-party-licenses\egui-default-fonts-0.38.0\OFL.txt"; DestDir: "{app}\licenses\third-party\egui-default-fonts-0.38.0"; Flags: ignoreversion
+Source: "..\third-party-licenses\egui-default-fonts-0.38.0\UFL.txt"; DestDir: "{app}\licenses\third-party\egui-default-fonts-0.38.0"; Flags: ignoreversion
+Source: "..\third-party-licenses\egui-default-fonts-0.38.0\Hack-Regular.txt"; DestDir: "{app}\licenses\third-party\egui-default-fonts-0.38.0"; Flags: ignoreversion
+Source: "..\third-party-licenses\egui-default-fonts-0.38.0\emoji-icon-font-mit-license.txt"; DestDir: "{app}\licenses\third-party\egui-default-fonts-0.38.0"; Flags: ignoreversion
+Source: "..\third-party-licenses\egui-default-fonts-0.38.0\egui-icons.txt"; DestDir: "{app}\licenses\third-party\egui-default-fonts-0.38.0"; Flags: ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\zarlib-cli\README.md"; DestDir: "{app}"; DestName: "zarc-README.md"; Flags: ignoreversion
 Source: "..\..\zarlib-gui\README.md"; DestDir: "{app}"; DestName: "zarg-README.md"; Flags: ignoreversion
@@ -101,13 +107,14 @@ Root: HKCU; Subkey: "Environment"; \
 ; ZAR context-menu submenu for all filesystem objects.
 ;
 ; The top-level "ZAR" entry uses Explorer's SubCommands registry pattern to
-; produce a cascading menu.  Each verb uses the "Player" selection model so
-; that multiple selected paths arrive together (including paths with spaces).
+; produce a cascading menu. Create uses a COM drop target to receive the full
+; selection; the other legacy commands operate on individual paths.
 ;
 ; When the "allusers" task is selected the entries go under HKLM (machine-wide);
 ; otherwise they go under HKCU (current user only, no elevation needed).
 ; ---------------------------------------------------------------------------
 #define ClassesRoot "Software\Classes"
+#define CreateVerbClsid "{{B3C0CE8E-5F37-43C2-A0B8-3CC65CD40939}"
 
 Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR"; \
   ValueType: string; ValueName: "MUIVerb"; ValueData: "ZAR"; \
@@ -251,8 +258,16 @@ Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05creat
 Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create"; \
   ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
   Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+; Remove legacy commands on upgrade so Explorer uses the drop target.
 Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create\command"; \
-  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --context create -- ""%1"""; \
+  Flags: deletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create\DropTarget"; \
+  ValueType: string; ValueName: "Clsid"; ValueData: "{#CreateVerbClsid}"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\CLSID\{#CreateVerbClsid}\LocalServer32"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --shell-create-server"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\CLSID\{#CreateVerbClsid}"; \
   Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
 Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create"; \
   ValueType: string; ValueName: "MUIVerb"; ValueData: "Create Archive..."; \
@@ -261,7 +276,14 @@ Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05creat
   ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
   Flags: uninsdeletekey; Check: not IsAllUsers
 Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create\command"; \
-  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --context create -- ""%1"""; \
+  Flags: deletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create\DropTarget"; \
+  ValueType: string; ValueName: "Clsid"; ValueData: "{#CreateVerbClsid}"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\CLSID\{#CreateVerbClsid}\LocalServer32"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --shell-create-server"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\CLSID\{#CreateVerbClsid}"; \
   Flags: uninsdeletekey; Check: not IsAllUsers
 
 ; --- Convert to ZAR ---

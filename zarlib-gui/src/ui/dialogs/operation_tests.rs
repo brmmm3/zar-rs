@@ -917,6 +917,52 @@ fn new_archive_advanced_scroll_area_spans_available_width() {
 }
 
 #[test]
+fn extract_advanced_scroll_area_spans_available_width() {
+    let context = egui::Context::default();
+    context.all_styles_mut(|style| style.animation_time = 0.0);
+    let mut app = ZargApp {
+        operation: form(OperationKind::ExtractArchive, ""),
+        ..Default::default()
+    };
+    app.operation.extract_tab = ExtractTab::Advanced;
+
+    for (width, height) in [(500.0, 100.0), (700.0, 100.0), (500.0, 400.0)] {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
+        for frame in 0..3 {
+            context
+                .run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(screen),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let right = ui.available_rect_before_wrap().right();
+                        let output = app.render_extract_scroll_area(ui);
+                        if height == 100.0 {
+                            assert!(output.content_size.y > output.inner_rect.height());
+                            if frame == 2 {
+                                let scrollbar = ui.ctx().read_response(output.id.with(1)).unwrap();
+                                let expected = right - ui.spacing().scroll.bar_outer_margin;
+                                assert!(
+                                    (scrollbar.rect.right() - expected).abs() <= 1.0,
+                                    "scrollbar ends at {}, expected {expected}",
+                                    scrollbar.rect.right()
+                                );
+                            }
+                        }
+                        assert!(
+                            (ui.min_rect().right() - right).abs() <= 1.0,
+                            "scroll area ends at {}, expected {right}",
+                            ui.min_rect().right()
+                        );
+                    },
+                )
+                .drop_without_applying_deltas();
+        }
+    }
+}
+
+#[test]
 fn new_archive_tabs_switch_and_preserve_values_and_validation() {
     let context = egui::Context::default();
     let mut app = ZargApp {
@@ -1766,4 +1812,697 @@ fn closing_operation_viewport_remembers_add_settings() {
     app.archive = archive.to_string_lossy().into_owned();
     app.show_operation_now(OperationKind::AddToArchive);
     assert_eq!(app.operation.compression_level, "5");
+}
+
+#[test]
+fn operation_dialogs_render_every_tab_state() {
+    let directory = tempfile::tempdir().unwrap();
+    let archive = directory.path().join("archive.zar");
+    let input = directory.path().join("input.txt");
+    std::fs::write(&input, b"content").unwrap();
+    operations::create_archive(archive.to_str().unwrap(), std::slice::from_ref(&input)).unwrap();
+
+    let mut empty = ZargApp::default();
+    run_frame(&egui::Context::default(), |ui| {
+        empty.render_operation_dialog(ui.ctx())
+    });
+    empty.operation.kind = Some(OperationKind::RemoveEntries);
+    run_frame(&egui::Context::default(), |ui| {
+        empty.render_operation_dialog(ui.ctx())
+    });
+
+    for (kind, key, legacy_size) in [
+        (OperationKind::JoinCommits, "operation-join", [440.0, 180.0]),
+        (OperationKind::JoinCommits, "operation-join", [440.0, 200.0]),
+        (
+            OperationKind::CustomMetadata,
+            "operation-metadata",
+            [440.0, 180.0],
+        ),
+        (
+            OperationKind::CustomMetadata,
+            "operation-metadata",
+            [440.0, 210.0],
+        ),
+        (
+            OperationKind::ChangeCommits,
+            "operation-change-commits",
+            [560.0, 400.0],
+        ),
+    ] {
+        let context = egui::Context::default();
+        let mut app = ZargApp {
+            operation: form(kind, archive.to_str().unwrap()),
+            ..Default::default()
+        };
+        app.dialog_sizes.insert(key.into(), legacy_size);
+        run_frame(&context, |ui| app.render_operation_dialog(ui.ctx()));
+    }
+
+    for tab in NewArchiveTab::ALL {
+        let context = egui::Context::default();
+        let mut app = ZargApp {
+            operation: form(OperationKind::NewArchive, archive.to_str().unwrap()),
+            ..Default::default()
+        };
+        app.operation.input_paths.push(input.clone());
+        app.operation.new_archive_tab = tab;
+        app.operation.password_is_set = true;
+        app.operation.password = "StrongPassword9!".into();
+        app.operation.password_confirm = app.operation.password.clone();
+        run_frame(&context, |ui| app.render_operation_dialog(ui.ctx()));
+        assert_eq!(app.operation.new_archive_tab, tab);
+    }
+
+    for tab in AddArchiveTab::ALL {
+        let context = egui::Context::default();
+        let mut app = ZargApp {
+            operation: form(OperationKind::AddToArchive, archive.to_str().unwrap()),
+            ..Default::default()
+        };
+        app.operation.input_paths.push(input.clone());
+        app.operation.add_archive_tab = tab;
+        app.operation.commit_unlocks.push(CommitUnlock {
+            id: 1_u32.to_le_bytes(),
+            selected: true,
+            password: "commit-password".into(),
+        });
+        app.operation.password_is_set = true;
+        app.operation.password = "StrongPassword9!".into();
+        app.operation.password_confirm = app.operation.password.clone();
+        run_frame(&context, |ui| app.render_operation_dialog(ui.ctx()));
+        assert_eq!(app.operation.add_archive_tab, tab);
+    }
+
+    for tab in ExtractTab::ALL {
+        let context = egui::Context::default();
+        let mut app = ZargApp {
+            operation: form(OperationKind::ExtractArchive, archive.to_str().unwrap()),
+            ..Default::default()
+        };
+        app.operation.destination = directory.path().to_string_lossy().into_owned();
+        app.operation.extract_has_encrypted_commits = true;
+        app.operation.extract_tab = tab;
+        run_frame(&context, |ui| app.render_operation_dialog(ui.ctx()));
+        assert_eq!(app.operation.extract_tab, tab);
+    }
+}
+
+#[test]
+fn operation_dropdowns_and_metadata_rows_are_interactive() {
+    fn frame(
+        context: &egui::Context,
+        app: &mut ZargApp,
+        kind: OperationKind,
+        events: Vec<egui::Event>,
+    ) -> Vec<(String, egui::Pos2)> {
+        let output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1000.0, 900.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| app.render_operation_fields(ui, kind),
+        );
+        let mut texts = Vec::new();
+        for shape in &output.shapes {
+            collect_text_positions(&shape.shape, &mut texts);
+        }
+        output.drop_without_applying_deltas();
+        texts
+    }
+
+    fn click(context: &egui::Context, app: &mut ZargApp, kind: OperationKind, pos: egui::Pos2) {
+        for pressed in [true, false] {
+            frame(
+                context,
+                app,
+                kind,
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+    }
+
+    fn select(
+        context: &egui::Context,
+        app: &mut ZargApp,
+        kind: OperationKind,
+        current: &str,
+        choice: &str,
+    ) {
+        let current = frame(context, app, kind, vec![])
+            .into_iter()
+            .find(|(text, _)| text == current)
+            .unwrap_or_else(|| panic!("missing selected option {current:?}"))
+            .1;
+        click(context, app, kind, current);
+        let choice = frame(context, app, kind, vec![])
+            .into_iter()
+            .find(|(text, _)| text == choice)
+            .unwrap_or_else(|| panic!("missing dropdown option {choice:?}"))
+            .1;
+        click(context, app, kind, choice);
+    }
+
+    let directory = tempfile::tempdir().unwrap();
+    let archive = directory.path().join("archive.zar");
+    std::fs::write(&archive, b"archive").unwrap();
+    let encrypted = std::collections::BTreeSet::from([
+        "first".to_owned(),
+        "middle".to_owned(),
+        "last".to_owned(),
+    ]);
+
+    let context = egui::Context::default();
+    let mut app = ZargApp {
+        operation: form(OperationKind::RemoveCommits, archive.to_str().unwrap()),
+        ..Default::default()
+    };
+    app.operation.encrypted_commit_ids = encrypted.clone();
+    app.operation
+        .archive_passwords
+        .insert(1_u32.to_le_bytes(), "verified".into());
+    select(
+        &context,
+        &mut app,
+        OperationKind::RemoveCommits,
+        "first",
+        "middle",
+    );
+    select(
+        &context,
+        &mut app,
+        OperationKind::RemoveCommits,
+        "last",
+        "last",
+    );
+    assert_eq!(app.operation.from_id, "middle");
+
+    let context = egui::Context::default();
+    let mut app = ZargApp {
+        operation: form(OperationKind::JoinCommits, archive.to_str().unwrap()),
+        ..Default::default()
+    };
+    app.operation.encrypted_commit_ids = encrypted.clone();
+    select(
+        &context,
+        &mut app,
+        OperationKind::JoinCommits,
+        "first",
+        "middle",
+    );
+    select(
+        &context,
+        &mut app,
+        OperationKind::JoinCommits,
+        "last",
+        "last",
+    );
+    select(
+        &context,
+        &mut app,
+        OperationKind::JoinCommits,
+        "8 MB",
+        "16 MB",
+    );
+    select(&context, &mut app, OperationKind::JoinCommits, "3", "-7");
+    assert_eq!(app.operation.from_id, "middle");
+
+    let context = egui::Context::default();
+    let mut app = ZargApp {
+        operation: form(OperationKind::ChangeCommits, archive.to_str().unwrap()),
+        ..Default::default()
+    };
+    app.operation.encrypted_commit_ids = encrypted.clone();
+    select(
+        &context,
+        &mut app,
+        OperationKind::ChangeCommits,
+        "Encrypt",
+        "Change encryption",
+    );
+    select(
+        &context,
+        &mut app,
+        OperationKind::ChangeCommits,
+        "AES-256-GCM",
+        "ChaCha20-Poly1305",
+    );
+    select(
+        &context,
+        &mut app,
+        OperationKind::ChangeCommits,
+        "Header and data",
+        "Data only",
+    );
+    select(
+        &context,
+        &mut app,
+        OperationKind::ChangeCommits,
+        "first",
+        "middle",
+    );
+    select(
+        &context,
+        &mut app,
+        OperationKind::ChangeCommits,
+        "last",
+        "last",
+    );
+    assert_eq!(app.operation.transform_action, 2);
+    select(
+        &context,
+        &mut app,
+        OperationKind::ChangeCommits,
+        "Change encryption",
+        "Decrypt",
+    );
+
+    let context = egui::Context::default();
+    let mut app = ZargApp {
+        operation: form(OperationKind::ListArchive, archive.to_str().unwrap()),
+        ..Default::default()
+    };
+    app.operation.password_is_set = true;
+    select(
+        &context,
+        &mut app,
+        OperationKind::ListArchive,
+        "last",
+        "middle",
+    );
+
+    let context = egui::Context::default();
+    let mut app = ZargApp {
+        operation: form(OperationKind::ExtractArchive, archive.to_str().unwrap()),
+        ..Default::default()
+    };
+    app.operation.encrypted_commit_ids = encrypted;
+    select(
+        &context,
+        &mut app,
+        OperationKind::ExtractArchive,
+        "first",
+        "middle",
+    );
+    select(
+        &context,
+        &mut app,
+        OperationKind::ExtractArchive,
+        "last",
+        "last",
+    );
+    select(
+        &context,
+        &mut app,
+        OperationKind::ExtractArchive,
+        "Error",
+        "Rename",
+    );
+    select(
+        &context,
+        &mut app,
+        OperationKind::ExtractArchive,
+        "Overwrite",
+        "Skip",
+    );
+
+    let context = egui::Context::default();
+    let mut app = ZargApp {
+        operation: form(OperationKind::CustomMetadata, archive.to_str().unwrap()),
+        ..Default::default()
+    };
+    app.operation.meta_items = vec![("existing".into(), "old".into(), "value".into(), false)];
+    app.operation.meta_new = vec![("zar.reserved".into(), "x".repeat(1025))];
+    let texts = frame(&context, &mut app, OperationKind::CustomMetadata, vec![]);
+    let remove = texts.iter().find(|(text, _)| text == "Remove").unwrap().1;
+    click(&context, &mut app, OperationKind::CustomMetadata, remove);
+    assert!(app.operation.meta_items[0].3);
+    let undo = frame(&context, &mut app, OperationKind::CustomMetadata, vec![])
+        .into_iter()
+        .find(|(text, _)| text == "Undo")
+        .unwrap()
+        .1;
+    click(&context, &mut app, OperationKind::CustomMetadata, undo);
+    assert!(!app.operation.meta_items[0].3);
+    let add = frame(&context, &mut app, OperationKind::CustomMetadata, vec![])
+        .into_iter()
+        .find(|(text, _)| text == "Add another entry")
+        .unwrap()
+        .1;
+    click(&context, &mut app, OperationKind::CustomMetadata, add);
+    assert_eq!(app.operation.meta_new.len(), 2);
+
+    let context = egui::Context::default();
+    let mut app = ZargApp {
+        operation: form(OperationKind::NewArchive, ""),
+        ..Default::default()
+    };
+    app.operation
+        .input_paths
+        .push(directory.path().join("input.txt"));
+    app.operation.new_archive_tab = NewArchiveTab::Encryption;
+    app.operation.password_is_set = true;
+    run_frame(&context, |ui| {
+        app.render_operation_fields(ui, OperationKind::NewArchive)
+    });
+    select(
+        &context,
+        &mut app,
+        OperationKind::NewArchive,
+        "AES-256-GCM",
+        "ChaCha20-Poly1305",
+    );
+    select(
+        &context,
+        &mut app,
+        OperationKind::NewArchive,
+        "Header and data",
+        "Header only",
+    );
+    app.operation.new_archive_tab = NewArchiveTab::General;
+    app.operation.compression_level = "5".into();
+    app.operation.block_size = "8M".into();
+    select(&context, &mut app, OperationKind::NewArchive, "5", "-7");
+    select(
+        &context,
+        &mut app,
+        OperationKind::NewArchive,
+        "8 MB",
+        "16 MB",
+    );
+
+    let context = egui::Context::default();
+    let mut app = ZargApp {
+        operation: form(OperationKind::AddToArchive, archive.to_str().unwrap()),
+        ..Default::default()
+    };
+    app.operation.input_archive_folder = Some(ArchivePath::new("source").unwrap());
+    app.operation.add_archive_tab = AddArchiveTab::Files;
+    app.operation
+        .input_paths
+        .push(directory.path().join("input.txt"));
+    run_frame(&context, |ui| {
+        app.render_operation_fields(ui, OperationKind::AddToArchive)
+    });
+    app.operation.add_archive_tab = AddArchiveTab::Compression;
+    run_frame(&context, |ui| {
+        app.render_operation_fields(ui, OperationKind::AddToArchive)
+    });
+
+    let context = egui::Context::default();
+    let mut app = ZargApp {
+        operation: form(OperationKind::RemoveEntries, archive.to_str().unwrap()),
+        ..Default::default()
+    };
+    run_frame(&context, |ui| {
+        app.render_operation_fields(ui, OperationKind::RemoveEntries)
+    });
+}
+
+#[test]
+fn commit_details_editor_and_operation_actions_render_validation_states() {
+    let directory = tempfile::tempdir().unwrap();
+    let archive = directory.path().join("archive.zar");
+    std::fs::write(&archive, b"archive").unwrap();
+    let context = egui::Context::default();
+    let mut app = ZargApp {
+        operation: form(OperationKind::ChangeCommits, archive.to_str().unwrap()),
+        ..Default::default()
+    };
+    app.operation.transform_action = 3;
+    app.operation.commit_ids = vec!["00000001".into()];
+    app.operation.details_commit_id = "00000001".into();
+    app.operation.encrypted_commit_ids.insert("00000001".into());
+    app.operation.commit_details.insert(
+        "00000001".into(),
+        (Some("release".into()), Some("Notes".into())),
+    );
+
+    fn field_texts(context: &egui::Context, app: &mut ZargApp, kind: OperationKind) -> Vec<String> {
+        let output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1000.0, 900.0),
+                )),
+                ..Default::default()
+            },
+            |ui| app.render_operation_fields(ui, kind),
+        );
+        let mut texts = Vec::new();
+        for shape in &output.shapes {
+            collect_text(&shape.shape, &mut texts);
+        }
+        output.drop_without_applying_deltas();
+        texts
+    }
+
+    fn frame_positions(context: &egui::Context, app: &mut ZargApp) -> Vec<(String, egui::Pos2)> {
+        let output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1000.0, 900.0),
+                )),
+                ..Default::default()
+            },
+            |ui| app.render_operation_fields(ui, OperationKind::ChangeCommits),
+        );
+        let mut texts = Vec::new();
+        for shape in &output.shapes {
+            collect_text_positions(&shape.shape, &mut texts);
+        }
+        output.drop_without_applying_deltas();
+        texts
+    }
+
+    fn click(context: &egui::Context, app: &mut ZargApp, position: egui::Pos2) {
+        for pressed in [true, false] {
+            let output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1000.0, 900.0),
+                    )),
+                    events: vec![
+                        egui::Event::PointerMoved(position),
+                        egui::Event::PointerButton {
+                            pos: position,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                    ..Default::default()
+                },
+                |ui| app.render_operation_fields(ui, OperationKind::ChangeCommits),
+            );
+            output.drop_without_applying_deltas();
+        }
+    }
+
+    let texts = field_texts(&context, &mut app, OperationKind::ChangeCommits);
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.contains("Unlock this commit to view"))
+    );
+    app.operation.details_commit_id.clear();
+    let texts = field_texts(&context, &mut app, OperationKind::ChangeCommits);
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.contains("Select a commit to edit"))
+    );
+    app.operation
+        .archive_passwords
+        .insert(1_u32.to_le_bytes(), "verified".into());
+    let position = frame_positions(&context, &mut app)
+        .into_iter()
+        .find(|(text, _)| text == "Select commit")
+        .unwrap()
+        .1;
+    click(&context, &mut app, position);
+    let position = frame_positions(&context, &mut app)
+        .into_iter()
+        .find(|(text, _)| text == "00000001")
+        .unwrap()
+        .1;
+    click(&context, &mut app, position);
+    assert_eq!(app.operation.details_commit_id, "00000001");
+    assert_eq!(app.operation.commit_name, "release");
+    assert_eq!(app.operation.commit_description, "Notes");
+
+    app.operation.details_commit_id = "00000001".into();
+    app.operation.commit_name = "release".into();
+    app.operation.commit_description = "Notes".into();
+    let texts = field_texts(&context, &mut app, OperationKind::ChangeCommits);
+    assert!(texts.iter().any(|text| text == "No changes to apply."));
+    app.operation.commit_name = "invalid name".into();
+    app.operation.commit_description = "x".repeat(129);
+    let texts = field_texts(&context, &mut app, OperationKind::ChangeCommits);
+    assert!(texts.iter().any(|text| text.contains("Name must be 1-64")));
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.contains("Description allows up to 8 lines"))
+    );
+
+    fn action_texts(app: &mut ZargApp, kind: OperationKind) -> Vec<String> {
+        let context = egui::Context::default();
+        let output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1000.0, 400.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                app.render_operation_actions(ui, kind);
+            },
+        );
+        let mut texts = Vec::new();
+        for shape in &output.shapes {
+            collect_text(&shape.shape, &mut texts);
+        }
+        output.drop_without_applying_deltas();
+        texts
+    }
+
+    app.operation = form(OperationKind::NewArchive, "");
+    app.operation.password_is_set = true;
+    app.operation.password = "first".into();
+    app.operation.password_confirm = "different".into();
+    app.operation.commit_name = "invalid name".into();
+    app.operation.commit_description = "x".repeat(129);
+    let texts = action_texts(&mut app, OperationKind::NewArchive);
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.contains("Passwords do not match"))
+    );
+    assert!(texts.iter().any(|text| text.contains("Invalid name")));
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.contains("Invalid description"))
+    );
+    app.operation.password.clear();
+    app.operation.password_confirm.clear();
+    let texts = action_texts(&mut app, OperationKind::NewArchive);
+    assert!(texts.iter().any(|text| text.contains("Enter a password")));
+
+    app.operation = form(OperationKind::AddToArchive, archive.to_str().unwrap());
+    app.operation.commit_unlocks.push(CommitUnlock {
+        id: 1_u32.to_le_bytes(),
+        selected: true,
+        password: String::new(),
+    });
+    app.operation.commit_name = "invalid name".into();
+    app.operation.password_is_set = true;
+    let texts = action_texts(&mut app, OperationKind::AddToArchive);
+    assert!(texts.iter().any(|text| text.contains("Invalid name")));
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.contains("Enter a password for every selected commit"))
+    );
+
+    app.operation = form(OperationKind::ListArchive, archive.to_str().unwrap());
+    app.operation.first_commit = "last".into();
+    app.operation.to = "first".into();
+    let texts = action_texts(&mut app, OperationKind::ListArchive);
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.contains("Last commit must not precede"))
+    );
+    app.operation.commit_pattern = Some("[".into());
+    let texts = action_texts(&mut app, OperationKind::ListArchive);
+    assert!(texts.iter().any(|text| text.contains("pattern")));
+}
+
+#[test]
+fn standalone_operation_dialogs_render_progress_and_escape_states() {
+    fn render_texts(
+        app: &mut ZargApp,
+        mut render: impl FnMut(&mut ZargApp, &mut egui::Ui),
+    ) -> Vec<String> {
+        let context = egui::Context::default();
+        let output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 400.0),
+                )),
+                ..Default::default()
+            },
+            |ui| render(app, ui),
+        );
+        let mut texts = Vec::new();
+        for shape in &output.shapes {
+            collect_text(&shape.shape, &mut texts);
+        }
+        output.drop_without_applying_deltas();
+        texts
+    }
+
+    let mut app = ZargApp {
+        operation: form(OperationKind::ExtractArchive, "archive.zar"),
+        ..Default::default()
+    };
+    app.archive = "archive.zar".into();
+    app.busy = true;
+    app.progress = 0.5;
+    app.progress_known = true;
+    app.progress_message = "Extracting files".into();
+    let texts = render_texts(&mut app, |app, ui| app.render_extract_here_dialog(ui));
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.contains("Extracting archive.zar")),
+        "{texts:?}"
+    );
+    assert!(texts.iter().any(|text| text == "Extracting files"));
+
+    app.progress_known = false;
+    app.progress_message.clear();
+    app.busy = false;
+    let texts = render_texts(&mut app, |app, ui| app.render_extract_here_dialog(ui));
+    assert!(texts.iter().any(|text| text == "Done"));
+
+    let texts = render_texts(&mut app, |app, ui| app.render_convert_to_zar_dialog(ui));
+    assert!(texts.iter().any(|text| text == "Converting to ZAR..."));
+    assert!(texts.iter().any(|text| text == "Done"));
+
+    let context = egui::Context::default();
+    let mut escape = egui::RawInput::default();
+    escape.events.push(egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    context
+        .run_ui(escape, |ui| app.render_standalone_extract_dialog(ui))
+        .drop_without_applying_deltas();
+    assert!(app.exit_requested);
+    assert!(app.operation.kind.is_none());
+
+    let texts = render_texts(&mut app, |app, ui| app.render_standalone_extract_dialog(ui));
+    assert!(texts.iter().any(|text| text == "Destination:"));
 }

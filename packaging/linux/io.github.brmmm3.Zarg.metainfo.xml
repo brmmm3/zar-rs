@@ -5,23 +5,47 @@
   <summary>Create, browse and extract ZAR archives</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT OR Apache-2.0</project_license>
+  <developer id="io.github.brmmm3">
+    <name>Martin Bammer</name>
+  </developer>
   <url type="homepage">https://github.com/brmmm3/zar-rs</url>
   <url type="bugtracker">https://github.com/brmmm3/zar-rs/issues</url>
   <description>
     <p>
-      zarg is the graphical companion to the zarc command-line tool. It creates,
-      appends to, browses and extracts ZAR archives, a block-based format with
-      Zstandard compression and optional encryption.
+      zarg is the graphical archive manager for zar archives.
+      It creates, appends to, browses and extracts zar archives.
+      Zar archives are a block-based format with Zstandard compression and optional encryption.
+      This package includes also the command-line tool zarc, zarmount for read-only mounting
+      zar archives and zarmcp for providing contents of the zar archives to LLMs.
     </p>
   </description>
+  <screenshots>
+    <screenshot type="default">
+      <caption>ZAR Archive Manager main window</caption>
+      <image>https://raw.githubusercontent.com/brmmm3/zar-rs/master/doc/media/zarg-main-window.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>ZAR Archive Manager new archive</caption>
+      <image>https://raw.githubusercontent.com/brmmm3/zar-rs/master/doc/media/zarg-new-general.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>ZAR Archive Manager extract archive</caption>
+      <image>https://raw.githubusercontent.com/brmmm3/zar-rs/master/doc/media/zarg-extract-general.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>ZAR Archive Manager open encrypted archive</caption>
+      <image>https://raw.githubusercontent.com/brmmm3/zar-rs/master/doc/media/zarg-passwords.png</image>
+    </screenshot>
+  </screenshots>
   <launchable type="desktop-id">io.github.brmmm3.Zarg.desktop</launchable>
   <provides>
     <binary>zarg</binary>
     <binary>zarc</binary>
+    <binary>zarmount</binary>
+    <binary>zarmcp</binary>
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
-    <release version="0.8.0" date="2026-11-01" />
-    <release version="0.7.0" date="2026-10-31" />
+    <release version="0.20.0" date="2026-12-08" />
   </releases>
 </component>
