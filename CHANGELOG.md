@@ -5,8 +5,16 @@ until a version is released.
 
 ## Unreleased
 
+## 0.21.0 - 2026-12-??
+
+### Added
+
+- Added swift binding.
+
 ### Fixed
 
+- Improved reliability when opening the create-archive dialog from file-manager
+  context actions.
 - Restore recorded modification and access times when metadata restoration is
   requested during ZAR extraction. Restore creation times for files and
   directories on supported Windows and Apple filesystems, and warn when
