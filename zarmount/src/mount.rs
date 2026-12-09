@@ -207,6 +207,18 @@ struct ArchiveFs {
 
 impl ArchiveFs {
     fn new(archive: PreparedExtraction) -> Result<Self> {
+        let nodes = Self::build_nodes(
+            archive
+                .toc()
+                .iter()
+                .map(|(path, entry)| (path.as_str(), entry)),
+        )?;
+        Ok(Self { archive, nodes })
+    }
+
+    fn build_nodes<'a>(
+        entries: impl Iterator<Item = (&'a str, &'a TocEntry)>,
+    ) -> Result<Vec<Node>> {
         let uid = unsafe { libc::geteuid() };
         let gid = unsafe { libc::getegid() };
         let mut nodes = vec![Node::new(
@@ -219,7 +231,7 @@ impl ArchiveFs {
             gid,
         )];
         let mut paths = BTreeMap::from([(String::new(), ROOT)]);
-        for (path, entry) in archive.toc().iter() {
+        for (path, entry) in entries {
             let (kind, size, target) = match entry {
                 TocEntry::File(file) => (FileType::RegularFile, file.size, None),
                 TocEntry::Directory => (FileType::Directory, 0, None),
@@ -233,7 +245,7 @@ impl ArchiveFs {
                     return Err(format!("unsupported special file in archive: {path}").into());
                 }
             };
-            let components: Vec<_> = path.as_str().split('/').collect();
+            let components: Vec<_> = path.split('/').collect();
             let mut parent = ROOT;
             let mut name = String::new();
             for (index, component) in components.iter().enumerate() {
@@ -288,7 +300,7 @@ impl ArchiveFs {
                     .ok_or("too many subdirectories")?;
             }
         }
-        Ok(Self { archive, nodes })
+        Ok(nodes)
     }
 
     fn node(&self, ino: INodeNo) -> Option<&Node> {

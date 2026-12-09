@@ -13,6 +13,7 @@
 #   APPIMAGETOOL   path to appimagetool (default: appimagetool from PATH)
 #   DIST_DIR       package output and work directory (default: dist/)
 #   FLATPAK_MANIFEST  Flatpak manifest path (default: bundled manifest)
+#   SOURCE_DATE_EPOCH  package timestamp (default: checked-out commit time)
 #
 # Required tools per format: dpkg-deb (deb), rpmbuild (rpm), appimagetool
 # (appimage), flatpak-builder and flatpak (flatpak).
@@ -22,6 +23,14 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HERE="$ROOT/packaging/linux"
 DIST="${DIST_DIR:-$ROOT/dist}"
 BIN_DIR="${BIN_DIR:-$ROOT/target/release}"
+if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
+    SOURCE_DATE_EPOCH="$(git -C "$ROOT" log -1 --format=%ct HEAD)"
+fi
+[[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]] || {
+    echo "error: SOURCE_DATE_EPOCH must be a non-negative integer" >&2
+    exit 1
+}
+export SOURCE_DATE_EPOCH
 VERSION="$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p}' "$ROOT/Cargo.toml")"
 APP_ID="io.github.brmmm3.Zarg"
 
@@ -66,6 +75,11 @@ stage_files() {
             "$stage/usr/share/kio/servicemenus/zarg-files.desktop"
         install -Dm644 "$HERE/dolphin-archives.desktop" \
             "$stage/usr/share/kio/servicemenus/zarg-archives.desktop"
+        install -Dm644 "$HERE/dolphin-zar.desktop" \
+            "$stage/usr/share/kio/servicemenus/zarg-zar.desktop"
+        install -Dm644 "$HERE/dolphin-convert.desktop" \
+            "$stage/usr/share/kio/servicemenus/zarg-convert.desktop"
+        install -Dm755 "$ROOT/packaging/context-action.sh" "$stage/usr/bin/zarg-context"
         install -Dm755 "$HERE/nautilus-script.sh" \
             "$stage/usr/libexec/zar-rs/nautilus-script"
         mkdir -p "$stage/usr/share/nautilus/scripts"
@@ -74,12 +88,15 @@ stage_files() {
             "ZAR - Open Archive" \
             "ZAR - Extract here" \
             "ZAR - Extract to..." \
+            "ZAR - Extract to archive folder" \
+            "ZAR - Test Archive" \
             "ZAR - Create Archive..." \
-            "ZAR - Convert to ZAR" \
             "ZAR - Mount Archive"; do
             ln -s /usr/libexec/zar-rs/nautilus-script \
                 "$stage/usr/share/nautilus/scripts/$script_name"
         done
+        install -Dm644 "$HERE/nautilus-convert-extension.py" \
+            "$stage/usr/share/nautilus-python/extensions/zar_rs_convert.py"
         install -Dm644 "$HERE/thunar-uca.xml" \
             "$stage/usr/share/zar-rs/thunar-uca.xml"
         install -Dm755 "$HERE/install-thunar-actions.py" \
@@ -87,6 +104,10 @@ stage_files() {
     fi
     install -Dm644 "$ROOT/LICENSE-MIT" "$stage/usr/share/doc/zar-rs/LICENSE-MIT"
     install -Dm644 "$ROOT/LICENSE-APACHE" "$stage/usr/share/doc/zar-rs/LICENSE-APACHE"
+    local font_licenses="$ROOT/packaging/third-party-licenses/egui-default-fonts-0.38.0"
+    local font_license_dir="$stage/usr/share/doc/zar-rs/third-party/egui-default-fonts-0.38.0"
+    mkdir -p "$font_license_dir"
+    install -m644 "$font_licenses/"* "$font_license_dir/"
     install -Dm644 "$ROOT/README.md" "$stage/usr/share/doc/zar-rs/README.md"
 }
 
@@ -106,7 +127,7 @@ Architecture: $DEB_ARCH
 Installed-Size: $size
 Depends: libc6, libgcc-s1
 Recommends: xdg-desktop-portal, libgl1, libxkbcommon0, libwayland-client0, libx11-6,
- python3, shared-mime-info
+ python3, python3-nautilus, shared-mime-info
 Maintainer: Martin Bammer <mrbm74@gmail.com>
 Homepage: https://github.com/brmmm3/zar-rs
 Description: ZAR archive command-line tool and archive manager
@@ -148,6 +169,8 @@ Files: *
 Copyright: 2026 Martin Bammer
 License: MIT or Apache-2.0
  The full texts are in LICENSE-MIT and LICENSE-APACHE in this directory.
+ The bundled GUI font notices and license texts are in
+ third-party/egui-default-fonts-0.38.0.
 EOF
     chmod 644 "$stage/usr/share/doc/zar-rs/copyright"
     mkdir -p "$DIST"
@@ -183,21 +206,43 @@ build_appimage() {
     echo "Created $DIST/ZAR-${VERSION}-$(uname -m).AppImage"
 }
 
-build_flatpak() {
+build_flatpak() (
     need flatpak-builder
     need flatpak
     local work="$DIST/work/flatpak"
+    local manifest="${FLATPAK_MANIFEST:-$HERE/$APP_ID.yml}"
+    local epoch_manifest
     local -a state_arg=()
+    if [ "$(grep -c '^    CARGO_HOME:' "$manifest")" -ne 1 ]; then
+        echo "error: cannot locate the Flatpak build environment in $manifest" >&2
+        exit 1
+    fi
+    epoch_manifest="$(mktemp "$(dirname "$manifest")/.flatpak-manifest.XXXXXX.yml")"
+    trap 'rm -f -- "$epoch_manifest"' EXIT
+    awk -v epoch="$SOURCE_DATE_EPOCH" '
+        /^    SOURCE_DATE_EPOCH:/ {
+            if (!inserted++) print "    SOURCE_DATE_EPOCH: \"" epoch "\""
+            next
+        }
+        /^    CARGO_HOME:/ {
+            print
+            if (!inserted++) print "    SOURCE_DATE_EPOCH: \"" epoch "\""
+            next
+        }
+        { print }
+        END { if (!inserted) exit 1 }
+    ' "$manifest" > "$epoch_manifest"
     if [ -n "${DIST_DIR:-}" ]; then
         state_arg=(--state-dir="$work/state")
     fi
     rm -rf "$work"
     mkdir -p "$work" "$DIST"
     flatpak-builder --force-clean --user --install-deps-from=flathub \
-        "${state_arg[@]}" --repo="$work/repo" "$work/build" "${FLATPAK_MANIFEST:-$HERE/$APP_ID.yml}"
+        --override-source-date-epoch="$SOURCE_DATE_EPOCH" \
+        "${state_arg[@]}" --repo="$work/repo" "$work/build" "$epoch_manifest"
     flatpak build-bundle "$work/repo" "$DIST/zar-rs-${VERSION}-$(uname -m).flatpak" "$APP_ID"
     echo "Created $DIST/zar-rs-${VERSION}-$(uname -m).flatpak"
-}
+)
 
 formats=("$@")
 [ ${#formats[@]} -eq 0 ] && formats=(all)

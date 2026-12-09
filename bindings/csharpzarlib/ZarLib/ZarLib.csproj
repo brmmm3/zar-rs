@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Version>0.19.0</Version>
+    <Version>0.21.0</Version>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -15,6 +15,10 @@
     <RepositoryUrl>https://github.com/brmmm3/zar-rs</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Authors>Martin Bammer</Authors>
+    <Copyright>Copyright (c) 2026 Martin Bammer</Copyright>
+    <PackageTags>zar archive compression deduplication</PackageTags>
+    <PackageReleaseNotes>https://github.com/brmmm3/zar-rs/releases/tag/0.20.0</PackageReleaseNotes>
   </PropertyGroup>
 
   <ItemGroup>

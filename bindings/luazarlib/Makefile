@@ -11,13 +11,19 @@ all: build/_luazarlib.so
 
 build/_luazarlib.so: src/luazarlib.c ../czarlib/include/czarlib.h
 	@mkdir -p build
-	$(CC) $(CFLAGS) -std=c11 -Wall -Wextra -Werror -fPIC -shared \
+	$(CC) $(CFLAGS) -std=c11 -Wall -Wextra -Werror -pthread -fPIC -shared \
 		$(shell $(PKG_CONFIG) --cflags $(LUA_PKG)) -I../czarlib/include $< \
 		-L$(CZARLIB_DIR) -lczarlib $(shell $(PKG_CONFIG) --libs $(LUA_PKG)) -o $@
 
 test: all
 	LUA_PATH='./?.lua;;' LUA_CPATH='./build/?.so;;' \
 	LD_LIBRARY_PATH="$(abspath $(CZARLIB_DIR)):$${LD_LIBRARY_PATH:-}" $(LUA) tests/test.lua
+	LUA_PATH='./?.lua;;' LUA_CPATH='./build/?.so;;' \
+	LD_LIBRARY_PATH="$(abspath $(CZARLIB_DIR)):$${LD_LIBRARY_PATH:-}" $(LUA) tests/test_compressed_stream.lua
+	LUA_PATH='./?.lua;;' LUA_CPATH='./build/?.so;;' \
+	LD_LIBRARY_PATH="$(abspath $(CZARLIB_DIR)):$${LD_LIBRARY_PATH:-}" $(LUA) tests/test_recovery_stream.lua
+	LUA_PATH='./?.lua;;' LUA_CPATH='./build/?.so;;' \
+	LD_LIBRARY_PATH="$(abspath $(CZARLIB_DIR)):$${LD_LIBRARY_PATH:-}" $(LUA) tests/test_rename.lua
 
 clean:
 	rm -f build/_luazarlib.so

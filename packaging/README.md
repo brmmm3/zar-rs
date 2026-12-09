@@ -14,6 +14,10 @@ Pushing a stable `x.y.z` tag on a `master` commit runs
 Each attaches its assets to the `x.y.z` release. CI also runs on
 pull requests and supports manual dispatch; selecting a branch builds workflow
 artifacts without attaching them to a release.
+The desktop packages include third-party font license notices under
+`licenses/third-party/egui-default-fonts-0.38.0` (or the platform's standard
+license directory). The notice index is
+[third-party-licenses/README.md](./third-party-licenses/README.md).
 
 The release packaging workflow reuses binaries from its calling CI run.
 Standalone packaging attempts to reuse binaries from the latest successful CI
@@ -52,8 +56,8 @@ prerequisites and Flatpak runtimes; Windows may install Rust and Inno Setup.
 From the repository root, use Python 3.11 or newer:
 
 ```sh
-python3 scripts/update_version.py 0.19.0 --dry-run
-python3 scripts/update_version.py 0.19.0
+python3 scripts/update_version.py 0.21.0 --dry-run
+python3 scripts/update_version.py 0.21.0
 ```
 
 The script updates the Rust workspace and local dependency versions, Cargo and
@@ -62,24 +66,29 @@ package versions, and current release examples in the READMEs.
 It preserves file line endings, third-party dependency versions, and changelog
 history, and updates the current `Brmmm3.ZarRs` winget manifests and version
 directory. It does not create Git tags or publish.
-Scoop and Chocolatey checksums are deliberately left unchanged. After the release
-assets are published, update them before publishing or installing the packages:
+Scoop, Chocolatey and winget checksums are deliberately left unchanged. After the
+release assets are published, update them before using the repository package
+definitions:
 
 ```sh
-python3 scripts/update_checksums.py 0.19.0 --dry-run
-python3 scripts/update_checksums.py 0.19.0
+python3 scripts/update_checksums.py 0.21.0 --dry-run
+python3 scripts/update_checksums.py 0.21.0
 ```
 
-The checksum updater fetches SHA-256 digests from GitHub and defaults to the Scoop
-manifest version when no version is provided. It also resolves that release tag
-to its commit and refreshes the Arch PKGBUILD source archive checksum. Both
-scripts prepare and validate all manifest edits before writing files.
+The checksum updater fetches SHA-256 digests from GitHub for Scoop, Chocolatey
+and winget, and defaults to the Scoop manifest version when no version is
+provided. It also resolves that release tag to its commit and refreshes the
+Arch PKGBUILD source archive checksum. Both scripts prepare and validate all
+manifest edits before writing files.
+The Chocolatey publishing workflow checks out the release tag and replaces
+its installer checksums in the runner with hashes of the downloaded release
+assets, verified against GitHub's release digests, before packing.
 
 ## Windows (Inno Setup)
 
 ```powershell
 cargo build --release --bins
-iscc /DAppVersion=0.19.0 packaging\windows\zar-rs.iss
+iscc /DAppVersion=0.21.0 packaging\windows\zar-rs.iss
 ```
 
 Use `/DSourceDir=target\<triple>\release` when building with `--target`, and
@@ -88,8 +97,7 @@ Use `/DSourceDir=target\<triple>\release` when building with `--target`, and
 for files, folders and `.zar` archives. Explorer passes multiple selections to
 the create actions. Verbs for opening and extracting archives appear only for supported archive formats
 (`.zar`, `.zip`, `.7z`, `.rar`, `.iso`, `.tar`, `.tgz`, `.gz`), **Mount Archive** appears only for `.zar` archives,
-and **Convert to ZAR** converts selected archives into `.zar` archives beside the originals (appearing only for folders
-and convertible archive formats: `.zip`, `.7z`, `.rar`, `.iso`, `.tar`, `.tgz`, `.gz`, and hidden for `.zar` and unsupported files).
+and **Convert to ZAR** converts selected archives into `.zar` archives beside the originals (appearing only for convertible archive formats: `.zip`, `.7z`, `.rar`, `.iso`, `.tar`, `.tgz`, `.gz`, and hidden for folders, `.zar`, and unsupported files).
 **Extract to archive folder** extracts `foo.zar` into a sibling folder named `foo`.
 The `.zar` file icon is generated from the PNG MIME icon.
 
@@ -99,20 +107,16 @@ Versioned winget manifests are in `packaging/windows/winget`. Install one
 locally with, for example:
 
 ```powershell
-winget install --manifest packaging\windows\winget\Brmmm3.Zcopy\0.11.0
+winget install --manifest packaging\windows\winget\Brmmm3.ZarRs\0.21.0
 ```
 
 Validate all manifest sets with `./packaging/windows/winget/validate.ps1`.
 
-The `zarc` and `zarg` manifests install portable executables from the release
-ZIPs; the portable `zarg` does not register Explorer actions or create a Start
-menu shortcut. The 0.11.0 ZIPs do not contain `zcopy`, so its manifest uses
-the machine-wide Inno installer, requires administrator approval, and installs
-all three programs with `zarc` and `zcopy` on the system PATH. Uninstalling
-that package removes the whole installed suite. Installing the portable
-packages as well can result in duplicate executables on PATH. These manifests
-are local files and are not available through the winget community source until
-submitted and accepted. Update the version, URLs, and hashes for each release.
+The manifest installs the portable `zarc`, `zarg`, `zcopy`, and `zarmcp`
+executables from the release ZIPs. Portable `zarg` does not register Explorer
+actions or create a Start menu shortcut. The manifest is a local file and is not
+available through the winget community source until submitted and accepted.
+Update the version, URLs, and hashes for each release.
 
 ### Chocolatey
 
@@ -124,7 +128,7 @@ package locally, for example:
 Push-Location packaging\windows\chocolatey\zar-rs
 choco pack zarg.nuspec --output-directory "$env:TEMP"
 Pop-Location
-choco install zar-rs --version 0.19.0 --source "$env:TEMP" -y
+choco install zar-rs --version 0.21.0 --source "$env:TEMP" -y
 ```
 
 For the x86-64-v3 package, pack
@@ -184,9 +188,11 @@ environment.systemPackages = [
 
 The GUI needs a working X11 or Wayland desktop and an XDG desktop portal for
 native file dialogs. `zarmount` needs access to `/dev/fuse` and the system
-`fusermount3` helper; see the [mount guide](../zarmount/README.md). File-manager
-context menus are not installed by this expression. The package is not
-published to Nixpkgs.
+`fusermount3` helper; see the [mount guide](../zarmount/README.md). The package
+also installs Dolphin menus, a Thunar action template and Nautilus scripts.
+Run `zarg-install-thunar-actions` for Thunar; Nautilus users can link the
+scripts from the package's `share/nautilus/scripts` directory into their own
+scripts directory. The package is not published to Nixpkgs.
 
 ### Arch Linux
 
@@ -206,7 +212,8 @@ excluded when unpacking the build sources. `check()` runs the tests for the
 packaged programs and `zarlib`. For new releases, update `_commit` to the
 release's commit and run `updpkgsums`; the version updater sets `pkgver`.
 
-Thunar users should run `zarg-install-thunar-actions` once after installation.
+Thunar users should run `zarg-install-thunar-actions` after installation or
+upgrade. It updates unchanged packaged actions and preserves customized commands.
 Nautilus uses per-user scripts, so each user can enable the packaged actions
 without overwriting existing scripts:
 
@@ -241,13 +248,19 @@ deb, rpm and AppImage are assembled from the release binaries
 The AppImage starts `zarg`; invoked through a symlink named `zarc` (or with
 `ZAR_CLI=1`) it starts the CLI.
 
-The deb and rpm packages register Nautilus scripts and a Dolphin service menu,
-including an action to extract into a folder named after the archive.
+The deb and rpm packages install Nautilus scripts and Dolphin service menus.
 They also install a Thunar action template and the
 `zarg-install-thunar-actions` helper. Thunar keeps actions in each user's
 configuration, so run that helper once as the user to merge the ZAR actions
 without replacing existing ones. Nautilus actions apply to local selections;
 its script interface cannot represent filenames containing newlines.
+The menus provide Open Archive, Extract here, Extract to, Create Archive,
+Convert to ZAR, Extract to archive folder, Test Archive and Mount Archive.
+Create uses the complete selection in one window; the other actions run once per
+selected item. Dolphin filters actions by MIME type and Thunar by filename.
+Nautilus uses a Python menu extension for Convert to ZAR, which is shown only
+for supported archive files (install `python3-nautilus` to enable it); its
+other script actions remain visible for all selections.
 The packages declare `application/x-zar` and install the supplied MIME icon.
 AppImage and Flatpak include the MIME metadata and icon but do not register
 host file-manager actions.
@@ -268,7 +281,13 @@ Must run on macOS. Builds `Zarg.app` (with `zarc` bundled in
 `.pkg`; the pkg also installs `zarc` to `/usr/local/bin` and Finder Quick
 Actions under `/Library/Services`. The DMG includes the same workflows in a
 `Finder Quick Actions` folder; copy them to `~/Library/Services` to install
-them for only the current user. The app registers `.zar` as an alternate
+them for only the current user. The workflows invoke the app in `/Applications`
+and provide the same actions as Windows except Mount Archive. Create opens one
+window for the complete selection; the other actions run once per selected item.
+Finder's Convert to ZAR Quick Action is offered only for archive files, not
+folders; its other workflows remain offered for filesystem items regardless of
+extension.
+The app registers `.zar` as an alternate
 archive viewer without changing the default handler, using the icon derived
 from `application-x-zar.png`. `zarmount` and its Finder mount action are not
 included because mounting is not supported on macOS. Packages are ad-hoc signed unless

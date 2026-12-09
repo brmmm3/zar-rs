@@ -61,6 +61,80 @@ public sealed partial class ZarLibTests : IDisposable
     }
 
     [Fact]
+    public void ProgressCancellationAndOverwriteCallbacks()
+    {
+        Write("input", "new");
+        ZarLibrary.CreateArchive(new { archive = "callbacks.zar", paths = new[] { "input" } });
+        Write("out/input", "old");
+        var events = 0;
+        var prompts = 0;
+        var request = new { archive = "callbacks.zar", destination = "out", existing = "ask" };
+        var callbacks = new ArchiveCallbacks
+        {
+            OnProgress = (_, _, _) => Interlocked.Increment(ref events),
+            ConfirmOverwrite = _ => { Interlocked.Increment(ref prompts); return OverwriteDecision.No; }
+        };
+        ZarLibrary.Execute("extract_archive", request, callbacks);
+        Assert.True(events > 0);
+        Assert.Equal(1, prompts);
+        Assert.Equal("old", File.ReadAllText("out/input"));
+        ZarLibrary.Execute("extract_archive", request, new ArchiveCallbacks {
+            ConfirmOverwrite = _ => OverwriteDecision.Yes
+        });
+        Assert.Equal("new", File.ReadAllText("out/input"));
+        ExpectError(
+            () => ZarLibrary.Execute("check_archive", new { archive = "callbacks.zar" },
+                new ArchiveCallbacks { IsCancelled = () => true }),
+            "cancel");
+        var error = Assert.Throws<InvalidOperationException>(
+            () => ZarLibrary.Execute("check_archive", new { archive = "callbacks.zar" },
+                new ArchiveCallbacks { OnProgress = (_, _, _) => throw new InvalidOperationException("callback failure") }));
+        Assert.Equal("callback failure", error.Message);
+    }
+
+    [Fact]
+    public void ChangesEncryptionOfEncryptedCommits()
+    {
+        Write("first", "first");
+        ZarLibrary.CreateArchive(new { archive = "source.zar", paths = new[] { "first" }, password = "old" });
+        ZarLibrary.ChangeEncryptionForCommits(new {
+            archive = "source.zar", from_id = "00000001", to_id = "00000001",
+            password = "old", new_password = "new", strict = true
+        });
+        AssertFile(ZarLibrary.ExtractArchiveToMemory(new { archive = "source.zar", password = "new" }), "first", "first");
+    }
+
+    [Fact]
+    public void DetailedInspection()
+    {
+        Write("first", "first");
+        ZarLibrary.CreateArchive(new { archive = "details.zar", paths = new[] { "first" }, save_modification_time = true });
+        using var list = JsonDocument.Parse(ZarLibrary.ListArchive(new { archive = "details.zar", details = true }));
+        Assert.Equal(JsonValueKind.Number, list.RootElement[0].GetProperty("details").GetProperty("modified_unix_millis").ValueKind);
+        using var info = JsonDocument.Parse(ZarLibrary.InfoArchive(new { archive = "details.zar", include_blocks = true }));
+        Assert.Equal(1, info.RootElement[0].GetProperty("header_changes").GetProperty("files_added_or_updated").GetInt32());
+        Assert.NotEmpty(info.RootElement[0].GetProperty("blocks").EnumerateArray());
+    }
+
+    [Fact]
+    public void OverlayWorkflowUsesBaseState()
+    {
+        Write("first", "first");
+        Write("second", "second");
+        ZarLibrary.CreateArchive(new { archive = "base.zar", paths = new[] { "first" } });
+        ZarLibrary.CreateOverlayArchive(new { @base = "base.zar", overlay = "overlay.zar" });
+        ZarLibrary.AddOverlay(new { @base = "base.zar", overlay = "overlay.zar", paths = new[] { "second" } });
+        ZarLibrary.RemoveOverlayEntries(new { @base = "base.zar", overlay = "overlay.zar", paths = new[] { "first" } });
+        ZarLibrary.UpdateOverlayCustomMetadata(new { @base = "base.zar", overlay = "overlay.zar", set = new { project = "test" } });
+        Assert.Contains("\"project\":\"test\"", ZarLibrary.ReadCustomMetadataWithOverlay(new { @base = "base.zar", overlay = "overlay.zar" }));
+        var entries = ZarLibrary.ListArchiveWithOverlay(new { @base = "base.zar", overlay = "overlay.zar" });
+        Assert.Contains("\"path\":\"second\"", entries);
+        Assert.DoesNotContain("\"path\":\"first\"", entries);
+        ZarLibrary.CombineArchives(new { @base = "base.zar", overlay = "overlay.zar", destination = "combined.zar" });
+        Assert.Contains("\"path\":\"second\"", ZarLibrary.ListArchive(new { archive = "combined.zar" }));
+    }
+
+    [Fact]
     public void DiffArchiveReturnsSizeMaps()
     {
         Write("input.txt", "old");
@@ -88,6 +162,67 @@ public sealed partial class ZarLibTests : IDisposable
         Assert.Contains("\"commits\":2", ZarLibrary.CheckArchive(new { archive = "history.zar" }));
         Assert.Contains("\"commits\":1", ZarLibrary.CheckArchive(new { archive = "result.zar" }));
         Assert.Throws<ZarException>(() => ZarLibrary.RemoveArchiveCommits("history.zar", new[] { "bad" }));
+    }
+
+    [Fact]
+    public void RemoveArchiveCommitsAcceptsBinaryPasswords()
+    {
+        Write("first", "first");
+        Write("second", "second");
+        byte[] password = [255, 0, 128];
+        ZarLibrary.CreateArchive(new { archive = "history.zar", paths = new[] { "first" }, password = ZarLibrary.PasswordBytes(password) });
+        ZarLibrary.AddArchive(new { archive = "history.zar", paths = new[] { "second" }, password = ZarLibrary.PasswordBytes(password) });
+        Assert.True(ZarLibrary.RemoveArchiveCommitsBytes("history.zar", ["00000002"], "result.zar",
+            passwords: new Dictionary<string, byte[]> { ["00000001"] = password }));
+        var files = ZarLibrary.ExtractArchiveToMemory(new { archive = "result.zar", password = ZarLibrary.PasswordBytes(password) });
+        AssertFile(files, "first", "first");
+    }
+
+    [Fact]
+    public void RenameArchiveEntriesPreservesHistoryAndRejectsInvalidInputs()
+    {
+        Write("first.txt", "first");
+        Write("second.txt", "second");
+        ZarLibrary.CreateArchive(new { archive = "history.zar", paths = new[] { "first.txt", "second.txt" } });
+        var before = File.ReadAllBytes("history.zar");
+        Assert.Throws<ArgumentException>(() => ZarLibrary.RenameArchiveEntries("history.zar", []));
+        Assert.Throws<ArgumentException>(() => ZarLibrary.RenameArchiveEntries("history.zar", [("first\0.txt", "new")]));
+        Assert.Throws<ZarException>(() => ZarLibrary.RenameArchiveEntries("history.zar", [("../first", "new")]));
+        Assert.Throws<ZarException>(() => ZarLibrary.RenameArchiveEntries("history.zar", [("first.txt", "second.txt")]));
+        Assert.Equal(before, File.ReadAllBytes("history.zar"));
+        ZarLibrary.RenameArchiveEntries("history.zar",
+            [("first.txt", "new-first"), ("second.txt", "new-second")]);
+        var current = ZarLibrary.ExtractArchiveToMemory(new { archive = "history.zar" });
+        var previous = ZarLibrary.ExtractArchiveToMemory(new { archive = "history.zar", to = "00000001" });
+        AssertFile(current, "new-first", "first");
+        AssertFile(current, "new-second", "second");
+        AssertFile(previous, "first.txt", "first");
+        Assert.DoesNotContain("first.txt", current.Keys);
+    }
+
+    [Fact]
+    public void RenameArchiveEntriesSupportsBinaryAndEmptyPasswords()
+    {
+        Write("input", "data");
+        ZarLibrary.CreateArchive(new { archive = "history.zar", paths = new[] { "input" } });
+        byte[] binary = [0, 255, 42];
+        ZarLibrary.RenameArchiveEntries("history.zar", [("input", "moved")],
+            password: binary, aead: "chacha20-poly1305");
+        var before = File.ReadAllBytes("history.zar");
+        Assert.Throws<ZarException>(() => ZarLibrary.RenameArchiveEntries(
+            "history.zar", [("moved", "again")], password: [1]));
+        Assert.Equal(before, File.ReadAllBytes("history.zar"));
+        ZarLibrary.RenameArchiveEntries("history.zar", [("moved", "again")],
+            password: [], passwords: new Dictionary<string, byte[]> { ["00000002"] = binary });
+        ZarLibrary.RenameArchiveEntries("history.zar", [("again", "final")],
+            passwords: new Dictionary<string, byte[]> { ["00000002"] = binary, ["00000003"] = [] });
+        using var info = JsonDocument.Parse(ZarLibrary.InfoArchive(new { archive = "history.zar" }));
+        var commits = info.RootElement.EnumerateArray().ToArray();
+        Assert.Equal(4, commits.Length);
+        Assert.True(commits[1].GetProperty("header_encrypted").GetBoolean());
+        Assert.True(commits[2].GetProperty("header_encrypted").GetBoolean());
+        Assert.False(commits[3].GetProperty("header_encrypted").GetBoolean());
+        Assert.Equal(new byte[] { 0, 255, 42 }, binary);
     }
 
     [Fact]

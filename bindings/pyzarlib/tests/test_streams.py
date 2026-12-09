@@ -1,4 +1,7 @@
+import errno
 import io
+import queue
+import socket
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -82,8 +85,247 @@ def test_stream_creation_is_compatible_with_path_operations(tmp_path):
     assert pyzarlib.extract_archive_to_memory(archive_path)["folder/file"] == b"payload"
 
 
+def test_stream_creation_with_entries_and_metadata(tmp_path):
+    archive_path = tmp_path / "entries.zar"
+    with archive_path.open("w+b") as archive:
+        pyzarlib.create_archive_from_streams(
+            archive, [("file", io.BytesIO(b"payload"))],
+            directories=["empty"],
+            entries=[
+                {"type": "symlink", "path": "link", "target": "file"},
+                {"type": "named_pipe", "path": "pipe"},
+                {"type": "character_device", "path": "char", "major": 1, "minor": 2},
+                {"type": "block_device", "path": "block", "major": 3, "minor": 4},
+            ],
+            entry_metadata=[{
+                "path": "empty", "platform": "unix", "owner": 42, "group": 43,
+                "permissions": 0o700, "modified_unix_millis": -123,
+                "created_unix_millis": 456, "accessed_unix_millis": 789,
+            }],
+        )
+    items = {entry["path"]: entry for entry in pyzarlib.list_archive(archive_path, details=True)}
+    assert set(items) == {"file", "empty", "link", "pipe", "char", "block"}
+    assert items["link"]["target"] == "file"
+    assert items["char"]["major"] == 1 and items["block"]["minor"] == 4
+    details = items["empty"]["details"]
+    assert (details["owner"], details["group"], details["permissions"]) == (42, 43, 0o700)
+    assert (details["modified_unix_millis"], details["created_unix_millis"],
+            details["accessed_unix_millis"]) == (-123, 456, 789)
+    with pytest.raises(RuntimeError, match="duplicate"):
+        pyzarlib.create_archive_from_streams(io.BytesIO(), [], directories=["dup", "dup"])
+    with pytest.raises(ValueError, match="unexpected"):
+        pyzarlib.create_archive_from_streams(
+            io.BytesIO(), [], entries=[{"type": "named_pipe", "path": "pipe", "target": "bad"}]
+        )
+    with pytest.raises(RuntimeError, match="metadata"):
+        pyzarlib.create_archive_from_streams(
+            io.BytesIO(), [], entry_metadata=[{"path": "missing", "platform": "unix"}]
+        )
+    with pytest.raises(TypeError, match="integer"):
+        pyzarlib.create_archive_from_streams(
+            io.BytesIO(), [], directories=["empty"],
+            entry_metadata=[{"path": "empty", "platform": "unix", "owner": True}]
+        )
+
+
 class MarkerError(Exception):
     pass
+
+
+@pytest.mark.parametrize("fault", ["partial", "lost_ack", "connect"])
+def test_recoverable_stream_reconnects_without_duplicate_output(fault):
+    pairs = queue.Queue()
+    sockets = []
+    sender_connections = 0
+    receiver_connections = 0
+
+    class Transport:
+        def __init__(self, sock, fault=None):
+            self.sock = sock
+            self.fault = fault
+            self.writes = 0
+
+        def read(self, size):
+            result = self.sock.recv(size)
+            if self.fault == "lost_ack" and result:
+                self.sock.close()
+                self.fault = None
+                raise ConnectionResetError("lost acknowledgement")
+            return result
+
+        def write(self, data):
+            self.writes += 1
+            if self.fault == "partial" and self.writes > 1:
+                if self.writes == 2:
+                    return self.sock.send(data[:20])
+                self.sock.close()
+                self.fault = None
+                raise ConnectionResetError("partial block")
+            return self.sock.send(data)
+
+        def flush(self):
+            pass
+
+    def connect_sender():
+        nonlocal sender_connections
+        sender_connections += 1
+        if fault == "connect" and sender_connections == 1:
+            raise ConnectionRefusedError("temporary")
+        left, right = socket.socketpair()
+        for sock in (left, right):
+            sock.settimeout(3)
+            sockets.append(sock)
+        pairs.put(right)
+        return Transport(left, fault if sender_connections == 1 else None)
+
+    def connect_receiver():
+        nonlocal receiver_connections
+        receiver_connections += 1
+        return Transport(pairs.get(timeout=3))
+
+    payload = bytes(range(251)) * 4300
+    output = io.BytesIO()
+    try:
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            receiver = executor.submit(
+                pyzarlib.receive_recoverable_stream,
+                output, connect_receiver, max_reconnects=3, reconnect_delay_ms=0,
+            )
+            pyzarlib.send_recoverable_stream(
+                io.BytesIO(payload), connect_sender, max_reconnects=3, reconnect_delay_ms=0
+            )
+            receiver.result(timeout=5)
+        assert output.getvalue() == payload
+        assert sender_connections == 2
+        assert receiver_connections == (1 if fault == "connect" else 2)
+        assert not output.closed
+    finally:
+        for sock in sockets:
+            sock.close()
+
+
+def test_recoverable_stream_errors_and_retry_limits():
+    attempts = 0
+
+    def offline():
+        nonlocal attempts
+        attempts += 1
+        raise ConnectionRefusedError("offline")
+
+    with pytest.raises(ConnectionRefusedError, match="offline"):
+        pyzarlib.send_recoverable_stream(
+            io.BytesIO(b"data"), offline, max_reconnects=2, reconnect_delay_ms=0
+        )
+    assert attempts == 3
+
+    attempts = 0
+
+    def disconnected():
+        nonlocal attempts
+        attempts += 1
+        raise OSError(errno.ENOTCONN, "not connected")
+
+    with pytest.raises(OSError, match="not connected"):
+        pyzarlib.send_recoverable_stream(
+            io.BytesIO(), disconnected, max_reconnects=1, reconnect_delay_ms=0
+        )
+    assert attempts == 2
+
+    def bad_connector():
+        raise MarkerError("connector failed")
+
+    with pytest.raises(MarkerError, match="connector failed"):
+        pyzarlib.receive_recoverable_stream(io.BytesIO(), bad_connector)
+
+    class BadSource:
+        def read(self, size):
+            raise MarkerError("source failed")
+
+    with pytest.raises(MarkerError, match="source failed"):
+        pyzarlib.send_recoverable_stream(BadSource(), bad_connector)
+
+    class BrokenTransport:
+        def write(self, data):
+            raise ConnectionResetError("write failed")
+
+        def flush(self):
+            pass
+
+    with pytest.raises(ConnectionResetError, match="write failed"):
+        pyzarlib.send_recoverable_stream(
+            io.BytesIO(), BrokenTransport, max_reconnects=1, reconnect_delay_ms=0
+        )
+
+    class BadFlush:
+        def write(self, data):
+            return len(data)
+
+        def flush(self):
+            return 1
+
+    with pytest.raises(TypeError, match="flush.*None"):
+        pyzarlib.send_recoverable_stream(io.BytesIO(), BadFlush, max_reconnects=0)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        BrokenPipeError("broken pipe"),
+        ConnectionAbortedError("aborted"),
+        TimeoutError("timed out"),
+        BlockingIOError("would block"),
+        EOFError("unexpected eof"),
+        OSError("without an errno"),
+    ],
+)
+def test_recoverable_stream_preserves_connector_error_kinds(error):
+    def connect():
+        raise error
+
+    with pytest.raises(type(error), match=str(error)):
+        pyzarlib.send_recoverable_stream(
+            io.BytesIO(), connect, max_reconnects=0, reconnect_delay_ms=0
+        )
+
+
+def test_recoverable_stream_propagates_destination_errors():
+    left, right = socket.socketpair()
+    left.settimeout(3)
+    right.settimeout(3)
+
+    class Transport:
+        def __init__(self, sock):
+            self.sock = sock
+
+        def read(self, size):
+            return self.sock.recv(size)
+
+        def write(self, data):
+            return self.sock.send(data)
+
+        def flush(self):
+            pass
+
+    class BadDestination:
+        def write(self, data):
+            right.close()
+            raise MarkerError("destination failed")
+
+    try:
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            sender = executor.submit(
+                pyzarlib.send_recoverable_stream,
+                io.BytesIO(b"payload"), lambda: Transport(left), max_reconnects=0,
+            )
+            with pytest.raises(MarkerError, match="destination failed"):
+                pyzarlib.receive_recoverable_stream(
+                    BadDestination(), lambda: Transport(right), max_reconnects=0
+                )
+            with pytest.raises((ConnectionError, RuntimeError)):
+                sender.result(timeout=5)
+    finally:
+        left.close()
+        right.close()
 
 
 def test_compressed_stream_roundtrip_and_resume():
@@ -144,6 +386,57 @@ def test_compressed_stream_errors_legacy_and_flush():
     damaged = pyzarlib.CompressedStream(io.BytesIO(b"invalid block"))
     with pytest.raises(RuntimeError):
         damaged.read(10)
+
+
+def test_compressed_stream_all_operations_fail_after_finish():
+    stream = pyzarlib.CompressedStream(io.BytesIO())
+    stream.finish()
+
+    for operation in (
+        lambda: stream.read(1),
+        lambda: stream.write(b"data"),
+        stream.flush,
+        stream.finish,
+        stream.last_written_block,
+        stream.last_read_block,
+        stream.next_write_block,
+    ):
+        with pytest.raises(ValueError, match="finished"):
+            operation()
+
+
+def test_stream_entry_and_metadata_validation():
+    def create(**kwargs):
+        pyzarlib.create_archive_from_streams(io.BytesIO(), [], **kwargs)
+
+    with pytest.raises(ValueError, match="path.*required"):
+        create(entries=[{"type": "directory"}])
+    with pytest.raises(ValueError, match="type.*required"):
+        create(entries=[{"path": "entry"}])
+    with pytest.raises(ValueError, match="unknown stream entry type"):
+        create(entries=[{"path": "entry", "type": "unsupported"}])
+    with pytest.raises(ValueError):
+        create(entries=[{"path": "../invalid", "type": "directory"}])
+    with pytest.raises(ValueError, match="major.*required"):
+        create(entries=[{"path": "device", "type": "character_device"}])
+    with pytest.raises(ValueError, match="minor.*required"):
+        create(entries=[{"path": "device", "type": "block_device", "major": 1}])
+
+    archive = io.BytesIO()
+
+    def create_archive(**kwargs):
+        pyzarlib.create_archive_from_streams(archive, [], **kwargs)
+
+    create_archive(
+        entries=[{"path": "directory", "type": "directory"}],
+        entry_metadata=[{"path": "directory", "platform": "unix"}],
+    )
+    assert archive.getvalue()
+
+
+def test_inspect_archive_stream_rejects_unknown_operation():
+    with pytest.raises(ValueError, match="operation must be"):
+        pyzarlib.inspect_archive_stream(io.BytesIO(), "unknown", limits={})
 
 
 class BrokenStream(io.BytesIO):

@@ -8,6 +8,24 @@ extract operations.
 [`grep_archive`](#searching-archive-files) searches the contents of selected
 regular files without extracting them.
 
+`extract_archive` accepts `skip_unselected_frame_validation=False` and
+`validate_on_read=True`; see the [C API documentation](../czarlib/README.md)
+for their integrity implications.
+
+`create_archive`, `add_archive`/`add_overlay`, `remove_archive`,
+`remove_overlay_entries`, `combine_archives`, `join_archive`, `check_archive`,
+`grep_archive`, and `extract_archive` accept optional `on_progress` and
+`is_cancelled` callables. `on_progress(kind, message, value)` receives message,
+advance, total, start_phase, reset_phase, warning, input_summary, and
+extraction_summary events. Amounts and totals are operation-dependent, usually
+bytes (removal counts paths); summary messages are JSON objects, and unused
+message/value fields are empty/zero. `is_cancelled()`
+returns a boolean. `extract_archive` also accepts `confirm_overwrite(prompt)`,
+which returns `"yes"`, `"no"`, `"always"`, or `"never"` for `ask` policies.
+Callbacks may run on worker threads and must be thread-safe. Their exceptions
+are propagated; a callback failure or cancellation can leave partial extraction
+output, and a late failure may occur after an operation has changed its output.
+
 `diff_archive(archive, start, end, *, password=None, passwords=None)` compares
 complete snapshots and returns `added`, `removed`, and `changed` dictionaries
 keyed by archive path. Each value has `old_size` and `new_size` in bytes;
@@ -20,10 +38,110 @@ referencing and source commit IDs and paths. `info_archive` returns a
 `cross_commit_reference_count` per commit and accepts the same password
 arguments; a locked header has a count of `None`.
 
+`list_archive(..., details=True)` and `list_archive_with_overlay(...,
+details=True)` include per-entry metadata and estimated compression details,
+plus file block offsets and source commit IDs. `info_archive(...,
+include_blocks=True)` enables verbose inspection with per-block information.
+Commit results include creation time, user, header-change statistics and
+cross-commit references; verbose details also include entry-metadata counts.
+Missing or locked values are `None`. See the [C inspection schema](../czarlib/README.md)
+for field names, units and limitations.
+
+`join_archive_bytes(archive_bytes, from_id, to_id, *, limits, password=None,
+passwords=None, new_password=None, aead="aes-256-gcm",
+encryption_scope="header-and-data")` returns a new bounded archive as `bytes`
+without changing the input. All limit fields are required; see the
+[bounded join schema](../czarlib/README.md#c-abi-and-error-handling).
+Password arguments are bytes. Encrypted history requires output encryption.
+
+`extract_archive_bytes(archive_bytes, *, limits, max_total_size, ...)` returns
+a dictionary of path-to-bytes values. It accepts the existing extraction
+selection, password and filter options; `max_total_size` is mandatory and
+bounds selected output and expanded block work. The same required `limits`
+also bound archive size, validation and password work.
+The limits do not bound memory already owned by the caller or the Python
+conversion of the supplied byte array.
+
+`list_archive_bytes` and `read_custom_metadata_bytes` accept the same required
+`limits` and selection/password options. `remove_archive_bytes`,
+`rename_archive_bytes`, and `update_custom_metadata_bytes` return new archive
+bytes and accept `password`/`passwords` for history and `new_password` for the
+new commit. Encrypted history requires output encryption. All five enforce the
+same bounds as the JSON operations and leave the input unchanged.
+`remove_archive_commits_bytes` and `update_commit_details_bytes` also return
+bounded new snapshots, preserving encrypted history. They can traverse an
+archive more than once; password-work limits apply per traversal.
+`change_archive_encryption_bytes(archive_bytes, from_id, to_id, mode, *,
+limits, ...)` supports `encrypt`, `reencrypt`, and `decrypt` modes with the
+same bounds and history constraints as the C JSON operation.
+`append_archive_bytes(base_bytes, overlay_bytes, *, limits, ...)` appends one
+unencrypted overlay commit, optionally encrypting the appended commit with
+`new_password`. See the C JSON operation for history and size constraints.
+`inspect_archive_stream(stream, operation, *, limits, ...)` performs bounded
+`list`, `metadata`, `extract`, `commit_ids`, `resolve_name`, or `materialize`
+directly on a seekable binary reader without
+materializing the archive. Extraction requires `max_total_size`. The caller
+must keep the source unchanged for the call; its position is not preserved.
+Optional `on_progress` and `is_cancelled` callbacks report actual bytes read
+(including repeated reads) and support cooperative cancellation at I/O
+boundaries.
+`list_commit_ids_bytes`, `resolve_commit_name_bytes`, and
+`apply_selected_view_bytes` provide the same operations on byte arrays.
+These three operations, `list_archive_bytes`, `read_custom_metadata_bytes`,
+`extract_archive_bytes`, `join_archive_bytes`, `remove_archive_bytes`,
+`rename_archive_bytes`, `update_custom_metadata_bytes`,
+`remove_archive_commits_bytes`, `update_commit_details_bytes`,
+`change_archive_encryption_bytes`, and `append_archive_bytes` also accept
+`on_progress` and `is_cancelled`, with the same I/O-volume and cancellation
+semantics.
+Commit ID listing does not decrypt headers or apply password-work limits.
+Name resolution requires `name` and an exact unique match. Materialization
+requires `target_bytes`, an unencrypted single-commit archive containing
+exactly the selected regular files and their intended contents. Only paths,
+not file contents, are compared. `include_metadata` and
+`include_special_entries` default to true; source, target, and output are
+each subject to `max_archive_bytes`.
+
 `remove_archive_commits(archive, commits, *, output=None, password=None,
 passwords=None)` removes selected commit IDs and returns whether all retained
 headers were replay-validated. It replaces the input unless `output` is given.
 Referenced commits cannot be removed.
+
+`rename_archive_entries(archive, renames, *, base=None, password=None,
+passwords=None, aead="aes-256-gcm", encryption_scope="header-and-data")`
+moves the nonempty sequence of `(from, to)` canonical archive-relative string
+pairs in one commit. Set `base` when `archive` is an overlay. Byte-valued
+`password` unlocks history and encrypts the new commit; `passwords` maps
+commit IDs to byte-valued history passwords.
+
+`create_overlay_archive(base, overlay)` creates an empty overlay and fails if
+the overlay already exists. `save_overlay_archive(base, overlay, destination,
+*, block_size=8388608, compression_level=3, password=None, passwords=None,
+aead="aes-256-gcm", encryption_scope="header-and-data")` compacts the overlay
+into one commit, atomically replaces `destination` if it exists, and returns
+the saved commit ID. Byte-valued `password` unlocks history and encrypts the
+new commit; `passwords` supplies per-commit history passwords. Encrypted
+overlay commits require output encryption with at least the same scope.
+Preserved references also require matching data-encryption modes and, for
+encrypted sources, the same password as the saved commit.
+The output encryption password must not be empty.
+
+`add_overlay(base, overlay, paths, **options)` supports the `add_archive`
+options and optional `folder` (a canonical archive-relative path).
+`remove_overlay_entries(base, overlay, paths, *, password=None, passwords=None,
+aead="aes-256-gcm", encryption_scope="header-and-data")` removes canonical
+archive-relative paths. For both, `password` unlocks history and encrypts the
+new commit; `passwords` supplies per-commit history passwords as bytes.
+`list_archive_with_overlay(base, overlay, *, to=None, password=None,
+passwords=None, details=False)` lists the combined state, optionally through a commit.
+`read_custom_metadata_with_overlay(base, overlay)` reads combined metadata;
+`update_overlay_custom_metadata(base, overlay, *, set=None, remove=None)`
+updates it on the overlay and requires unencrypted archives.
+`combine_archives(base, overlay, destination)` copies both histories without
+compacting; the destination must not exist and commit IDs must be unique.
+The same base-aware add and metadata functions are available via the optional
+`base` keyword on `add_archive`, `read_custom_metadata`, and
+`update_custom_metadata`.
 
 ## Compressed transports
 
@@ -44,12 +162,38 @@ automatically. `legacy=True` selects the older format without IDs or resume.
 Checksums detect corruption but do not encrypt or authenticate the transport.
 See the [streaming guide](../../doc/streaming.md) for recovery limitations.
 
+### Automatic recovery
+
+`send_recoverable_stream(source, connector, *, max_reconnects=3,
+reconnect_delay_ms=100)` and `receive_recoverable_stream(destination,
+connector, *, max_reconnects=3, reconnect_delay_ms=100)` use a separate
+protocol, incompatible with `CompressedStream`. Each connector call must
+return a fresh synchronous bidirectional object with `read(size)` returning
+bytes, `write(bytes)` returning a positive byte count, and `flush()` returning
+`None`. Reads and writes may be short. The source must provide `read`; the
+destination must provide `write`. The functions do not close or flush the
+source or destination and do not explicitly close connector-provided objects.
+The caller must manage their lifetimes and release previous transports before
+reconnecting when necessary.
+
+Connection resets, broken pipes, refused or aborted connections, timeouts,
+blocking-I/O errors and EOF are retryable, up to the total reconnect limit;
+other callback exceptions are propagated without retry. A final callback
+exception is raised unchanged. The connector must authenticate the same peer
+on each connection and configure timeouts. Source data must stay unchanged.
+Acknowledgements confirm writes, not durability; a lost final acknowledgement
+can leave completion uncertain, and errors can leave partial output. State is
+in memory only, and the protocol provides no encryption or authentication. See
+the [streaming guide](../../doc/streaming.md#library-apis) for details.
+
 `create_archive` and `add_archive` accept optional `commit_name` and
 `commit_description` keywords. Use `update_commit_details(archive, commit,
 name=..., description=..., remove_name=False, remove_description=False,
 password=None, passwords=None)` to change existing fields. `info_archive`
-returns `name` and `description`, or `None` when absent or the header is
-locked. Names contain 1-64 ASCII letters, digits, underscores or periods;
+returns `name` and `description`. New and rewritten names are public, while
+descriptions and legacy encrypted names require unlocking the header. Public
+names cannot be authenticated while the header is locked.
+Names contain 1-64 ASCII letters, digits, underscores or periods;
 descriptions contain at most 8 lines of up to 128 Unicode characters each. Updating preserves the
 commit ID and requires the selected commit's password when encrypted.
 ZIP, 7z, RAR, ISO, TAR, TAR.GZ, TGZ, and GZ paths in `create_archive` and `add_archive` are
@@ -158,11 +302,14 @@ Rust-only framing, crypto, and data-model tests are included.
 
 `create_archive_from_streams(archive, inputs, *, block_size=8388608,
 compression_level=3, password=None, aead="aes-256-gcm",
-encryption_scope="header-and-data")` writes a new single-commit archive to an
+encryption_scope="header-and-data", directories=None, entries=None,
+entry_metadata=None)` writes a new single-commit archive to an
 **empty**, seekable binary writer. `inputs` is a sequence of `(archive_path,
 binary_reader)` pairs. Each reader is consumed from its current position to EOF.
-Regular files only are supported; there is no deduplication or filesystem
-metadata. `block_size` is 64 KiB–32 MiB (automatic size `0` is not supported)
+Optional `directories`, `entries`, and `entry_metadata` accept the
+[C streaming schema](../czarlib/README.md#streaming) as Python lists and
+dictionaries. Filesystem metadata is not captured automatically, and there is
+no deduplication. `block_size` is 64 KiB–32 MiB (automatic size `0` is not supported)
 and `compression_level` is -7–22. A bytes password enables encryption;
 `aead` is `"aes-256-gcm"` or `"chacha20-poly1305"`, and `encryption_scope`
 is `"header"`, `"data"`, or `"header-and-data"`.
@@ -397,8 +544,15 @@ implementation creates fresh key/nonce material and uses Argon2id for
 password-based key wrapping. Don't attempt to reuse nonces or store the
 password in the archive. `add_archive` can append a new encrypted commit;
 provide credentials for encrypted earlier commits when those commits need
-validation. `remove_archive` and `join_archive` still reject encrypted archives
-because encrypted stateful rewriting is not implemented.
+validation. `remove_archive` accepts `password` to unlock history and encrypt
+the new removal commit, `passwords` for per-commit credentials, and `aead` /
+`encryption_scope` for its encryption. `join_archive` accepts `password` and
+`passwords` for history and an optional `new_password`, `aead`, and
+`encryption_scope` for the joined output. Join retains locked commits whose
+passwords are unavailable; inspect the returned warnings. Without an output
+password, removal appends an unencrypted header and joining produces an
+unencrypted commit even when the history was encrypted. An encrypted join
+requires every selected commit to be readable.
 
 Existing commits can be transformed over an inclusive commit-ID range. The
 encryption function uses `new_password` for the resulting commits and accepts
@@ -406,7 +560,8 @@ encryption function uses `new_password` for the resulting commits and accepts
 commits. Decryption uses the current-password fields. Both support an optional
 `output` path (otherwise the input is replaced atomically), AEAD/scope options
 for encryption, and `strict`; when false, commits that lack a current password
-are left unchanged.
+are left unchanged. `change_encryption_for_commits` has the same arguments as
+`encrypt_archive_commits` but leaves unencrypted commits untouched.
 
 ```python
 pyzarlib.encrypt_archive_commits(
@@ -572,47 +727,66 @@ physical commit order.
 Timestamp options are opt-in. Creation- or access-time recording fails if the
 filesystem does not provide it for a stored entry. Access times depend on
 filesystem policies and may change during reads. Imported archives use
-staging-time filesystem timestamps, and extraction does not restore them.
+staging-time filesystem timestamps. ZAR extraction with `restore_metadata=True`
+restores recorded modification and access times; creation-time restoration is
+platform-dependent.
+`save_user=True` records the current user in the commit; it is disabled by
+default for both creation and addition, including overlay additions.
 
 - `create_archive(archive, paths, *, strict=False, overwrite=False,`
-  `save_metadata=False, save_modification_time=False, save_creation_time=False, save_access_time=False,`
+  `save_metadata=False, save_modification_time=False, save_creation_time=False, save_access_time=False, save_user=False,`
   `include_special_files=False,`
   `verbose=False, block_size=8388608, compression_level=3, password=None,`
   `include_files=None, exclude_files=None, include_folders=None,`
   `exclude_folders=None)`
   creates an archive and returns its resolved block size and warnings.
 - `add_archive(archive, paths, *, strict=False, save_metadata=False,`
-  `save_modification_time=False, save_creation_time=False, save_access_time=False,`
+  `save_modification_time=False, save_creation_time=False, save_access_time=False, save_user=False,`
   `include_special_files=False, verbose=False,`
   `block_size=8388608, compression_level=3, include_files=None,`
   `exclude_files=None, include_folders=None, exclude_folders=None)`
   appends a commit and returns warnings.
-- `remove_archive(archive, paths)` appends tombstones.
+- `remove_archive(archive, paths, *, password=None, passwords=None,
+  aead="aes-256-gcm", encryption_scope="header-and-data")` appends tombstones.
+- `rename_archive_entries(archive, renames, *, base=None, password=None,
+  passwords=None, aead="aes-256-gcm", encryption_scope="header-and-data")`
+  renames or moves entries in one commit.
+- `create_overlay_archive(base, overlay)` creates an empty overlay.
+- `save_overlay_archive(base, overlay, destination, ...)` saves and compacts an overlay.
 - `join_archive(archive, from_id, to_id, *, block_size=8388608,
-  compression_level=3)` compacts a contiguous commit range and returns
+  compression_level=3, password=None, passwords=None, new_password=None,
+  aead="aes-256-gcm", encryption_scope="header-and-data")` compacts a contiguous commit range and returns
   warnings.
 - `encrypt_archive_commits(archive, from_id, to_id, new_password, *,
   output=None, aead="aes-256-gcm", encryption_scope="header-and-data",
   password=None, passwords=None, strict=False)` encrypts or re-encrypts an
   inclusive range. `password` and `passwords` unlock selected commits before
   re-encryption.
+- `change_encryption_for_commits(...)` re-encrypts only already-encrypted
+  commits, using the same parameters as `encrypt_archive_commits`.
 - `decrypt_archive_commits(archive, from_id, to_id, *, output=None,
   password=None, passwords=None, strict=False)` decrypts an inclusive range.
 - `check_archive(archive, *, recover=False, password=None)` validates the
   archive and returns commit/block/recovery counts.
-- `info_archive(archive, *, verbose=False)` returns commit size, compression,
-  and optional detailed statistics.
-- `list_archive(archive, *, from_commit=None, to=None, commit_names=None, password=None)` returns the
+- `info_archive(archive, *, verbose=False, password=None, passwords=None,
+  include_blocks=False)` returns commit size, compression,
+  and optional detailed statistics. With `verbose=True` or `include_blocks=True`,
+  `details["entry_metadata"]` contains counts for `owner`, `group`,
+  `permissions`, `modification_times`, `creation_times`, and `access_times`.
+  Details are `None` when not requested or when the header is locked.
+- `list_archive(archive, *, from_commit=None, to=None, commit_names=None,
+  password=None, passwords=None, details=False)` returns the
   effective TOC as dictionaries.
 - `grep_archive(archive, file_filter, pattern, *, before=0, after=0,
   to=None, password=None, passwords=None)` searches selected files and returns
   grouped matching and context lines; see [Searching archive files](#searching-archive-files).
 - `extract_archive(archive, destination, *, dry_run=False, from_commit=None, to=None, commit_names=None,
   password=None, collision="rename", existing="error", restore_metadata=False,
-  restore_symlinks=False, restore_devices=False, include_files=None,
+  restore_symlinks=False, restore_devices=False, strip_top_level=False, include_files=None,
   exclude_files=None, include_folders=None, exclude_folders=None)` extracts
   selected entries and returns the resulting plan as dictionaries. Set
-  `dry_run=True` to plan without writing files.
+  `dry_run=True` to plan without writing files. `strip_top_level=True` removes
+  the first path component from nested entries; top-level files retain their names.
 - `read_custom_metadata(archive)` returns the effective archive-level custom
   metadata as a dictionary.
 - `update_custom_metadata(archive, *, set=None, remove=None)` sets and/or
@@ -629,8 +803,9 @@ staging-time filesystem timestamps, and extraction does not restore them.
 For list and extraction, `from_commit` and `to` specify inclusive commit IDs,
 or `commit_names` supplies fnmatch patterns instead of a range. Only changes
 from selected commits are applied; unnamed commits do not match names. Earlier
-commits may supply referenced data. Matching names requires passwords for
-encrypted headers. Extraction does not validate unselected, unreferenced data.
+commits may supply referenced data. Matching legacy encrypted names requires
+passwords until those commits are rewritten. Extraction still requires
+passwords for encrypted content and does not validate unselected, unreferenced data.
 
 Password arguments accept `bytes` (or `None`). Input paths and destinations
 accept strings and `pathlib.Path` values. Include/exclude arguments are
@@ -644,5 +819,5 @@ AES-256-GCM. This option selects the password wrapping and content AEAD
 algorithm. Read operations use the algorithm recorded in the archive and need
 only the matching password.
 
-Long-running Rust operations release the Python GIL. The initial binding does
-not expose per-operation progress callbacks.
+Long-running Rust operations release the Python GIL. Supported progress
+callbacks are described above.

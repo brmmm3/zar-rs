@@ -3,13 +3,13 @@ members = [
     "zarlib",
     "zarlib-cli",
     "zarlib-gui",
+    "zarmcp",
+    "zarmount",
     "bindings/pyzarlib",
     "bindings/czarlib",
     "bindings/cxxzarlib",
-    "apps/zcopy",
     "bindings/wasizarlib",
-    "zarmcp",
-    "zarmount",
+    "apps/zcopy",
     "apps/zarserver",
     "apps/zarclient",
 ]
@@ -21,15 +21,17 @@ eframe = { path = "vendor/eframe" }
 
 [workspace.package]
 edition = "2024"
-version = "0.19.0"
+version = "0.21.0"
 license = "MIT OR Apache-2.0"
 authors = ["Martin Bammer <mrbm74@gmail.com>"]
 
 [workspace.dependencies]
+projfs-rs = "0.5.0"
 clap = { version = "4", features = ["derive"] }
 indicatif = "0.18"
 rayon = "1"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
+xxh3 = "0.2"
 aes-gcm = { version = "0.11", features = ["zeroize"] }
 argon2 = "0.6"
 chacha20poly1305 = { version = "0.11", features = ["zeroize"] }

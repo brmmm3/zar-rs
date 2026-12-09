@@ -8,6 +8,7 @@
 #   BIN_DIR        directory holding zarc and zarg (default: target/release)
 #   SKIP_BUILD=1   do not run cargo
 #   DIST_DIR       package output and work directory (default: dist/)
+#   SOURCE_DATE_EPOCH  package timestamp (default: checked-out commit time)
 #   CODESIGN_IDENTITY   optional "Developer ID Application" identity for signing
 #   INSTALLER_IDENTITY  optional "Developer ID Installer" identity for the pkg
 #
@@ -19,6 +20,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DIST="${DIST_DIR:-$ROOT/dist}"
 BIN_DIR="${BIN_DIR:-$ROOT/target/release}"
+if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
+    SOURCE_DATE_EPOCH="$(git -C "$ROOT" log -1 --format=%ct HEAD)"
+fi
+[[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]] || {
+    echo "error: SOURCE_DATE_EPOCH must be a non-negative integer" >&2
+    exit 1
+}
+export SOURCE_DATE_EPOCH
 VERSION="$(awk '
     /^\[workspace\.package\]$/ { in_workspace=1; next }
     /^\[/ { in_workspace=0 }
@@ -81,6 +90,12 @@ make_app() {
     mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
     cp "$BIN_DIR/zarg" "$APP/Contents/MacOS/zarg"
     cp "$BIN_DIR/zarc" "$APP/Contents/Resources/zarc"
+    install -m755 "$ROOT/packaging/context-action.sh" "$APP/Contents/Resources/zarg-context"
+    cp "$ROOT/LICENSE-MIT" "$ROOT/LICENSE-APACHE" "$APP/Contents/Resources/"
+    local font_licenses="$ROOT/packaging/third-party-licenses/egui-default-fonts-0.38.0"
+    local font_license_dir="$APP/Contents/Resources/ThirdPartyLicenses/egui-default-fonts-0.38.0"
+    mkdir -p "$font_license_dir"
+    cp "$font_licenses/"* "$font_license_dir/"
     sed "s/@VERSION@/$VERSION/g" "$ROOT/packaging/macos/Info.plist" > "$APP/Contents/Info.plist"
     plutil -lint "$APP/Contents/Info.plist" >/dev/null
     make_icns
@@ -95,13 +110,17 @@ make_app() {
 
 make_services() {
     local services="$WORK/Services"
-    local action title bundle script
+    local action title send_file_type send_file_type_xml bundle script
     rm -rf "$services"
     mkdir -p "$services"
-    while IFS='|' read -r action title; do
+    while IFS='|' read -r action title send_file_type; do
         bundle="$services/ZAR - $title.workflow"
         mkdir -p "$bundle/Contents"
-        script="exec \"/Applications/Zarg.app/Contents/MacOS/zarg\" --context $action -- \"\$@\""
+        script="exec \"/Applications/Zarg.app/Contents/Resources/zarg-context\" \"/Applications/Zarg.app/Contents/MacOS/zarg\" - $action \"\$@\""
+        send_file_type_xml=""
+        if [ -n "$send_file_type" ]; then
+            send_file_type_xml="$(printf '            <key>NSSendFileTypes</key>\n            <array>\n                <string>%s</string>\n            </array>' "$send_file_type")"
+        fi
         cat > "$bundle/Contents/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -127,6 +146,7 @@ make_services() {
             <array>
                 <string>public.file-url</string>
             </array>
+$send_file_type_xml
         </dict>
     </array>
 </dict>
@@ -178,8 +198,10 @@ EOF
 open|Open Archive
 extract-here|Extract here
 extract-to|Extract to...
+extract-to-folder|Extract to archive folder
+test|Test Archive
 create|Create Archive...
-convert-to-zar|Convert to ZAR
+convert-to-zar|Convert to ZAR|public.archive
 EOF
 }
 

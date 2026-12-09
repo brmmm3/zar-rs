@@ -79,7 +79,7 @@ jobs:
           toolchain: stable
           components: clippy
       - name: Run clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo +stable clippy --workspace --all-targets -- -D warnings
 
   cargo-test:
     name: Rust workspace tests
@@ -92,6 +92,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          lfs: true
           persist-credentials: false
       - name: Install XCB and X11 test dependencies
         run: sudo apt-get update && sudo apt-get install --yes libxcb1-dev xvfb xauth
@@ -138,6 +139,10 @@ jobs:
             bindings/czarlib/tests/test_c_api.c -L target/debug -lczarlib \
             -Wl,-rpath,"$PWD/target/debug" -pthread -o /tmp/czarlib-test
           /tmp/czarlib-test
+          cc -std=c11 -Wall -Wextra -Werror -I bindings/czarlib/include \
+            bindings/czarlib/tests/test_recovery.c -L target/debug -lczarlib \
+            -Wl,-rpath,"$PWD/target/debug" -pthread -o /tmp/czarlib-recovery-test
+          /tmp/czarlib-recovery-test
       - name: Exercise C and C++ streaming
         run: |
           cc -std=c11 -Wall -Wextra -Werror -I bindings/czarlib/include \
@@ -150,6 +155,10 @@ jobs:
             bindings/cxxzarlib/tests/test_stream.cpp target/debug/libcxxzarlib.a \
             -ldl -lpthread -lm -o /tmp/cxxzarlib-stream-test
           /tmp/cxxzarlib-stream-test
+          c++ -std=c++14 -Wall -Wextra -Werror -I bindings/cxxzarlib/include \
+            bindings/cxxzarlib/tests/test_recovery.cpp target/debug/libcxxzarlib.a \
+            -ldl -lpthread -lm -o /tmp/cxxzarlib-recovery-test
+          /tmp/cxxzarlib-recovery-test
       - name: Build and exercise C zarc example
         run: |
           cc -std=c11 -Wall -Wextra -Werror -I bindings/czarlib/include \
@@ -217,7 +226,7 @@ jobs:
           name: czarlib-debug-linux-x86_64
           path: target/debug
       - name: Build and test Lua binding
-        run: make -C luazarlib test
+        run: make -C bindings/luazarlib test
 
   wasizarlib:
     name: Build wasizarlib (WASI Preview 2)
@@ -239,9 +248,14 @@ jobs:
         env:
           CFLAGS_wasm32_wasip2: -isystem /usr/include/wasm32-wasi
         run: |
-          cargo build --release --locked -p wasizarlib --target wasm32-wasip2
+          cargo +stable build --release --locked -p wasizarlib --no-default-features --target wasm32-wasip2
           cp target/wasm32-wasip2/release/wasizarlib.wasm target/wasm32-wasip2/release/wasizarlib-legacy.wasm
-          cargo build --release --locked -p wasizarlib --features streaming --target wasm32-wasip2
+          cargo +stable build --release --locked -p wasizarlib --no-default-features --features streaming --target wasm32-wasip2
+          cp target/wasm32-wasip2/release/wasizarlib.wasm target/wasm32-wasip2/release/wasizarlib-streaming.wasm
+          cargo +stable build --release --locked -p wasizarlib --target wasm32-wasip2
+          cp target/wasm32-wasip2/release/wasizarlib.wasm target/wasm32-wasip2/release/wasizarlib-default.wasm
+          cp target/wasm32-wasip2/release/wasizarlib.wasm target/wasm32-wasip2/release/wasizarlib-recovery.wasm
+          cargo +stable build --release --locked -p wasizarlib --features controls --target wasm32-wasip2
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # zizmor: ignore[cache-poisoning]
         with:
@@ -255,6 +269,12 @@ jobs:
           ./node_modules/.bin/jco transpile ../../../target/wasm32-wasip2/release/wasizarlib-legacy.wasm --instantiation async --out-dir dist/legacy
           node legacy-smoke.mjs
           rm -rf dist/legacy
+          ./node_modules/.bin/jco transpile ../../../target/wasm32-wasip2/release/wasizarlib-default.wasm --instantiation async --out-dir dist/default
+          node default-smoke.mjs
+          rm -rf dist/default
+          ./node_modules/.bin/jco transpile ../../../target/wasm32-wasip2/release/wasizarlib-streaming.wasm --instantiation async --out-dir dist/streaming
+          node default-smoke.mjs --streaming-only
+          rm -rf dist/streaming
           npm run build:js
           npm test
       - name: Package Node.js module
@@ -266,8 +286,11 @@ jobs:
         run: |
           mkdir -p dist/wasizarlib
           mkdir -p dist/wasizarlib/wit
-          cp target/wasm32-wasip2/release/wasizarlib-legacy.wasm dist/wasizarlib/wasizarlib.wasm
-          cp target/wasm32-wasip2/release/wasizarlib.wasm dist/wasizarlib/wasizarlib-streaming.wasm
+          cp target/wasm32-wasip2/release/wasizarlib-default.wasm dist/wasizarlib/wasizarlib.wasm
+          cp target/wasm32-wasip2/release/wasizarlib-legacy.wasm dist/wasizarlib/wasizarlib-legacy.wasm
+          cp target/wasm32-wasip2/release/wasizarlib-streaming.wasm dist/wasizarlib/wasizarlib-streaming.wasm
+          cp target/wasm32-wasip2/release/wasizarlib-recovery.wasm dist/wasizarlib/wasizarlib-recovery.wasm
+          cp target/wasm32-wasip2/release/wasizarlib.wasm dist/wasizarlib/wasizarlib-recovery-controls.wasm
           cp bindings/wasizarlib/README.md dist/wasizarlib/
           cp bindings/wasizarlib/wit/world.wit dist/wasizarlib/wit/
           mkdir -p dist/wasizarlib/wit/legacy
@@ -421,7 +444,7 @@ jobs:
     name: Build Java native library (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     env:
-      RUSTFLAGS: ${{ matrix.os != 'macos-latest' && '-C target-cpu=x86-64' || '' }}
+      RUSTFLAGS: -C target-cpu=x86-64
       CFLAGS: ${{ matrix.os == 'ubuntu-latest' && '-march=x86-64' || '' }}
       CXXFLAGS: ${{ matrix.os == 'ubuntu-latest' && '-march=x86-64' || '' }}
     strategy:
@@ -429,7 +452,6 @@ jobs:
       matrix:
         os:
           - ubuntu-latest
-          - macos-latest
           - windows-latest
     steps:
       - name: Checkout
@@ -450,7 +472,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: czarlib-release-java-${{ matrix.os }}
-          path: ${{ runner.os == 'Linux' && 'target/release/libczarlib.so' || runner.os == 'macOS' && 'target/release/libczarlib.dylib' || 'target/x86_64-pc-windows-msvc/release/czarlib.dll*' }}
+          path: ${{ runner.os == 'Linux' && 'target/release/libczarlib.so' || 'target/x86_64-pc-windows-msvc/release/czarlib.dll*' }}
           if-no-files-found: error
 
   java-bindings:
@@ -465,7 +487,6 @@ jobs:
           - jzarlib-jni
         os:
           - ubuntu-latest
-          - macos-latest
           - windows-latest
     steps:
       - name: Checkout
@@ -490,7 +511,6 @@ jobs:
         run: |
           $files = switch ($env:RUNNER_OS) {
             'Linux' { @('libczarlib.so') }
-            'macOS' { @('libczarlib.dylib') }
             'Windows' { @('czarlib.dll', 'czarlib.dll.lib') }
             default { throw "Unsupported runner OS: $env:RUNNER_OS" }
           }
@@ -500,9 +520,6 @@ jobs:
           }
       - name: Build JNI library (Linux)
         if: matrix.module == 'jzarlib-jni' && runner.os == 'Linux'
-        run: sh bindings/jzarlib-jni/build-native.sh --skip-czarlib-build
-      - name: Build JNI library (macOS)
-        if: matrix.module == 'jzarlib-jni' && runner.os == 'macOS'
         run: sh bindings/jzarlib-jni/build-native.sh --skip-czarlib-build
       - name: Build JNI library (Windows)
         if: matrix.module == 'jzarlib-jni' && runner.os == 'Windows'
@@ -529,41 +546,12 @@ jobs:
           MODULE: ${{ matrix.module }}
         run: |
           mkdir -p "dist/$MODULE"
-          cp "$MODULE/target/$MODULE-"*.jar "dist/$MODULE/"
+          cp "bindings/$MODULE/target/$MODULE-"*.jar "dist/$MODULE/"
           if [ "$MODULE" = jzarlib-ffm ]; then
             cp target/release/libczarlib.so "dist/$MODULE/"
           else
             cp bindings/jzarlib-jni/target/native/libzarlib_jni.so target/release/libczarlib.so "dist/$MODULE/"
           fi
-      - name: Stage macOS distribution
-        if: runner.os == 'macOS'
-        shell: bash
-        env:
-          MODULE: ${{ matrix.module }}
-        run: |
-          mkdir -p "dist/$MODULE"
-          cp "$MODULE/target/$MODULE-"*.jar "dist/$MODULE/"
-          if [ "$MODULE" = jzarlib-ffm ]; then
-            cp target/release/libczarlib.dylib "dist/$MODULE/"
-          else
-            cp bindings/jzarlib-jni/target/native/libzarlib_jni.dylib target/release/libczarlib.dylib "dist/$MODULE/"
-          fi
-      - name: Smoke test macOS JNI distribution
-        if: runner.os == 'macOS' && matrix.module == 'jzarlib-jni'
-        shell: bash
-        run: |
-          temp_dir="$(mktemp -d)"
-          trap 'rm -rf "$temp_dir"' EXIT
-          printf 'JNI distribution test\n' > "$temp_dir/input.txt"
-          jars=(dist/jzarlib-jni/jzarlib-jni-*.jar)
-          if [[ ${#jars[@]} -ne 1 || ! -f "${jars[0]}" ]]; then
-            echo "Expected exactly one JNI JAR" >&2
-            exit 1
-          fi
-          java --enable-native-access=ALL-UNNAMED \
-            "-Dzar.jni.library=$PWD/dist/jzarlib-jni/libzarlib_jni.dylib" \
-            -cp "${jars[0]}" org.zar.jarlib.jni.examples.BasicExample \
-            "$temp_dir/test.zar" "$temp_dir/input.txt"
       - name: Stage Windows distribution
         if: runner.os == 'Windows'
         shell: pwsh
@@ -572,7 +560,7 @@ jobs:
         run: |
           $dist = Join-Path $PWD "dist/$env:MODULE"
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
-          Copy-Item "$env:MODULE/target/$env:MODULE-*.jar" $dist
+          Copy-Item "bindings/$env:MODULE/target/$env:MODULE-*.jar" $dist
           if ($env:MODULE -eq 'jzarlib-ffm') {
             Copy-Item 'target/release/czarlib.dll' $dist
           } else {
@@ -634,12 +622,6 @@ jobs:
             linker: musl-gcc
             linker-env: CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER
             static: true
-          - name: macos-aarch64
-            runner: macos-latest
-            target: aarch64-apple-darwin
-          - name: macos-x86_64
-            runner: macos-15-intel
-            target: x86_64-apple-darwin
           - name: windows-x86_64
             runner: windows-latest
             target: x86_64-pc-windows-msvc
@@ -703,7 +685,7 @@ jobs:
           CXXFLAGS: ${{ startsWith(matrix.platform.target, 'x86_64-') && runner.os != 'Windows' && '-march=x86-64' || '' }}
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: ${{ matrix.platform.linker-env == 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER' && matrix.platform.linker || '' }}
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: ${{ matrix.platform.linker-env == 'CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER' && matrix.platform.linker || '' }}
-        run: cargo build --release --bins --locked --target ${{ matrix.platform.target }}
+        run: cargo +stable build --release --bins --locked --target ${{ matrix.platform.target }}
       - name: Package binaries (Unix)
         if: runner.os != 'Windows' && steps.reuse.outcome != 'success'
         shell: bash
@@ -716,6 +698,10 @@ jobs:
           if [[ "$TARGET" == *-linux-* ]]; then
             cp target/$TARGET/release/zarmount dist/zar-rs-$PLATFORM/
           fi
+          cp LICENSE-MIT LICENSE-APACHE dist/zar-rs-$PLATFORM/
+          mkdir -p dist/zar-rs-$PLATFORM/licenses/third-party
+          cp -R packaging/third-party-licenses/egui-default-fonts-0.38.0 \
+            dist/zar-rs-$PLATFORM/licenses/third-party/
           tar -C dist -czf dist/zar-rs-$PLATFORM.tar.gz zar-rs-$PLATFORM
       - name: Package binaries (Windows)
         if: runner.os == 'Windows' && steps.reuse.outcome != 'success'
@@ -727,6 +713,10 @@ jobs:
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path "dist/zar-rs-$env:PLATFORM" | Out-Null
           Copy-Item "target/$env:TARGET/release/zarc.exe", "target/$env:TARGET/release/zarg.exe", "target/$env:TARGET/release/zcopy.exe", "target/$env:TARGET/release/zarmcp.exe", "target/$env:TARGET/release/zarmount.exe" "dist/zar-rs-$env:PLATFORM/"
+          Copy-Item "LICENSE-MIT", "LICENSE-APACHE" "dist/zar-rs-$env:PLATFORM/"
+          $fontLicensePath = "dist/zar-rs-$env:PLATFORM/licenses/third-party/egui-default-fonts-0.38.0"
+          New-Item -ItemType Directory -Force -Path $fontLicensePath | Out-Null
+          Copy-Item -Path "packaging/third-party-licenses/egui-default-fonts-0.38.0/*" -Destination $fontLicensePath -Recurse
           Compress-Archive -Path "dist/zar-rs-$env:PLATFORM" -DestinationPath "dist/zar-rs-$env:PLATFORM.zip"
       - name: Upload binary archive
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # 7.0.1
@@ -752,12 +742,6 @@ jobs:
             runner: ubuntu-latest
             target: aarch64
             manylinux: auto
-          - name: macos-x86_64
-            runner: macos-15-intel
-            target: x86_64
-          - name: macos-aarch64
-            runner: macos-latest
-            target: aarch64
           - name: windows-x64
             runner: windows-latest
             target: x64
@@ -854,7 +838,7 @@ jobs:
         run: |
           shopt -s nullglob
           distributions=(java-artifacts/jzarlib-*)
-          test "${#distributions[@]}" -eq 6
+          test "${#distributions[@]}" -eq 4
           for distribution in "${distributions[@]}"; do
             name=${distribution##*/}
             jars=("$distribution"/*.jar)

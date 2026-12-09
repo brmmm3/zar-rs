@@ -2,7 +2,7 @@
 
 These reports compare `zarlib` with ZIP, 7z, tar, and tar.gz across five
 datasets: a small Linux source tree, icons, duplicate icons, the Linux 4.0.1
-source tree (about 525 MiB), and a precompiled Linux 6.1.1 kernel tree.
+source tree (about 525 MiB), and a compiled Linux 6.18.67 kernel tree.
 Depending on platform and available tools, they cover archive size,
 compression, full extraction, extracting three selected files, hot and cold
 file-cache runs, and encrypted runs. Each report includes its own methodology,
@@ -104,7 +104,7 @@ python scripts/benchmark_archivers.py --help
 By default, the script builds the release `zarc` binary, then validates and
 extracts all five packaged ZAR datasets under `testresults/datasets/`. Use
 `--dataset` (or `--testdata`) to select one or more datasets: `linux-4.0.1`,
-`linux-6.1.1`, `duplicates`, `icons`, or `small_archive`. Only selected
+`linux-6.18.67-built`, `duplicates`, `icons`, or `small_archive`. Only selected
 datasets are prepared and benchmarked. Missing archives or Git LFS pointer files are downloaded into
 `testdata/`; existing extracted trees are reused when their source archive
 hash matches.
@@ -114,7 +114,7 @@ supported; unavailable optional cases are skipped. `--archiver` (or
 `tar.gz`. Both selectors accept multiple names or can be repeated. Explicitly
 selecting `7z-zstd` requires a 7-Zip build with Zstandard support. It runs both unencrypted
 and encrypted configurations where supported. The script does not accept a
-custom input path. The precompiled Linux 6.1.1 dataset includes build outputs
+custom input path. The linux-6.18.67-built dataset includes build outputs
 and does not require a local kernel build. The runner produces a separate
 report and chart for each selected dataset. 7-Zip receives a temporary random
 password on its command line.

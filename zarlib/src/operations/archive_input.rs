@@ -386,51 +386,120 @@ pub(super) fn extract_zip(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut archive = ZipArchive::new(File::open(source)?)?;
     for index in 0..archive.len() {
-        progress.check_cancelled()?;
-        let mut entry = archive.by_index(index)?;
-        let entry_name = entry.name()?.into_owned();
-        let path = if entry.is_dir() {
-            entry_name.strip_suffix('/').unwrap_or(&entry_name)
-        } else {
-            &entry_name
-        };
-        let archive_path = ArchivePath::new(path.to_owned())
-            .map_err(|error| format!("invalid ZIP entry path {entry_name:?}: {error}"))?;
-        let destination_path = destination.join(archive_path.as_str());
+        extract_zip_entry(&mut archive, index, destination, progress)?;
+    }
+    Ok(())
+}
 
-        if entry
-            .unix_mode()
-            .is_some_and(|mode| mode & 0o170000 == 0o120000)
-        {
-            return Err(format!("ZIP symbolic links are not supported: {entry_name:?}").into());
-        }
+#[cfg(not(target_os = "wasi"))]
+pub(super) fn extract_zip_parallel(
+    source: &Path,
+    destination: &Path,
+    progress: &ProgressReporter<'_>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    extract_zip_with_workers(
+        source,
+        destination,
+        progress,
+        super::compression_worker_count(super::CREATE_BLOCK_SIZE),
+    )
+}
 
-        if entry.is_dir() {
-            std::fs::create_dir_all(&destination_path)?;
-            continue;
-        }
+#[cfg(not(target_os = "wasi"))]
+fn extract_zip_with_workers(
+    source: &Path,
+    destination: &Path,
+    progress: &ProgressReporter<'_>,
+    workers: usize,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use rayon::prelude::*;
 
-        let parent = destination_path
-            .parent()
-            .ok_or("ZIP entry has no parent directory")?;
-        std::fs::create_dir_all(parent)?;
-        let mut output = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&destination_path)
-            .map_err(|error| {
-                format!(
-                    "cannot create ZIP entry {entry_name:?} without overwriting another entry: {error}"
-                )
-            })?;
-        let copied = copy_interruptibly(&mut entry, &mut output, progress)?;
-        if copied != entry.size() {
-            return Err(format!(
-                "ZIP entry {entry_name:?} contained {copied} bytes, expected {}",
-                entry.size()
+    progress.check_cancelled()?;
+    let count = ZipArchive::new(File::open(source)?)?.len();
+    let workers = workers.min(count);
+    if workers <= 1 {
+        return extract_zip(source, destination, progress);
+    }
+    let pool = super::worker_priority::worker_pool(
+        workers,
+        "zarlib-zip",
+        super::worker_priority::worker_priority(),
+    )?;
+    pool.install(|| {
+        (0..workers).into_par_iter().try_for_each(|worker| {
+            let result = || -> Result<(), Box<dyn std::error::Error>> {
+                progress.check_cancelled()?;
+                let mut archive = ZipArchive::new(File::open(source)?)?;
+                for index in (worker..count).step_by(workers) {
+                    extract_zip_entry(&mut archive, index, destination, progress)?;
+                }
+                Ok(())
+            };
+            result().map_err(|error| error.to_string())
+        })
+    })
+    .map_err(Into::into)
+}
+
+#[cfg(target_os = "wasi")]
+pub(super) fn extract_zip_parallel(
+    source: &Path,
+    destination: &Path,
+    progress: &ProgressReporter<'_>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    extract_zip(source, destination, progress)
+}
+
+fn extract_zip_entry(
+    archive: &mut ZipArchive<File>,
+    index: usize,
+    destination: &Path,
+    progress: &ProgressReporter<'_>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    progress.check_cancelled()?;
+    let mut entry = archive.by_index(index)?;
+    let entry_name = entry.name()?.into_owned();
+    let path = if entry.is_dir() {
+        entry_name.strip_suffix('/').unwrap_or(&entry_name)
+    } else {
+        &entry_name
+    };
+    let archive_path = ArchivePath::new(path.to_owned())
+        .map_err(|error| format!("invalid ZIP entry path {entry_name:?}: {error}"))?;
+    let destination_path = destination.join(archive_path.as_str());
+
+    if entry
+        .unix_mode()
+        .is_some_and(|mode| mode & 0o170000 == 0o120000)
+    {
+        return Err(format!("ZIP symbolic links are not supported: {entry_name:?}").into());
+    }
+
+    if entry.is_dir() {
+        std::fs::create_dir_all(&destination_path)?;
+        return Ok(());
+    }
+
+    let parent = destination_path
+        .parent()
+        .ok_or("ZIP entry has no parent directory")?;
+    std::fs::create_dir_all(parent)?;
+    let mut output = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&destination_path)
+        .map_err(|error| {
+            format!(
+                "cannot create ZIP entry {entry_name:?} without overwriting another entry: {error}"
             )
-            .into());
-        }
+        })?;
+    let copied = copy_interruptibly(&mut entry, &mut output, progress)?;
+    if copied != entry.size() {
+        return Err(format!(
+            "ZIP entry {entry_name:?} contained {copied} bytes, expected {}",
+            entry.size()
+        )
+        .into());
     }
     Ok(())
 }
@@ -879,6 +948,98 @@ mod import_tests {
             std::fs::read(output.join("file")).unwrap(),
             b"existing contents"
         );
+    }
+
+    #[cfg(not(target_os = "wasi"))]
+    #[test]
+    fn parallel_zip_extraction_checks_contents_paths_and_cancellation() {
+        use std::io::Write;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct CancelDuringExtraction(AtomicUsize);
+        impl Progress for CancelDuringExtraction {
+            fn message(&self, _: &str) {}
+            fn advance(&self, _: u64) {}
+            fn is_cancelled(&self) -> bool {
+                self.0.fetch_add(1, Ordering::Relaxed) >= 3
+            }
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("input.zip");
+        let output = directory.path().join("output");
+        std::fs::create_dir(&output).unwrap();
+        let mut writer = zip::ZipWriter::new(File::create(&source).unwrap());
+        for index in 0..12 {
+            writer
+                .start_file(
+                    format!("nested/{index}.txt"),
+                    zip::write::SimpleFileOptions::default()
+                        .compression_method(zip::CompressionMethod::Deflated),
+                )
+                .unwrap();
+            writer
+                .write_all(format!("content {index}").as_bytes())
+                .unwrap();
+        }
+        writer.finish().unwrap();
+        extract_zip_with_workers(&source, &output, &ProgressReporter(None), 3).unwrap();
+        for index in 0..12 {
+            assert_eq!(
+                std::fs::read(output.join(format!("nested/{index}.txt"))).unwrap(),
+                format!("content {index}").as_bytes()
+            );
+        }
+        assert!(
+            extract_zip_with_workers(&source, &output, &ProgressReporter(None), 3)
+                .unwrap_err()
+                .to_string()
+                .contains("without overwriting")
+        );
+
+        let cancelled_output = directory.path().join("cancelled");
+        std::fs::create_dir(&cancelled_output).unwrap();
+        let cancelled = CancelDuringExtraction(AtomicUsize::new(0));
+        assert!(
+            extract_zip_with_workers(
+                &source,
+                &cancelled_output,
+                &ProgressReporter(Some(&cancelled)),
+                3,
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("cancelled")
+        );
+
+        let mut writer = zip::ZipWriter::new(File::create(&source).unwrap());
+        writer
+            .start_file("../escape", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(b"unsafe").unwrap();
+        writer
+            .add_symlink("link", "target", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer.finish().unwrap();
+        assert!(extract_zip_with_workers(&source, &output, &ProgressReporter(None), 3).is_err());
+        assert!(!directory.path().join("escape").exists());
+        assert!(!output.join("link").exists());
+
+        let mut writer = zip::ZipWriter::new(File::create(&source).unwrap());
+        writer
+            .start_file("other", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer
+            .add_symlink("link", "target", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer.finish().unwrap();
+        assert!(
+            extract_zip_with_workers(&source, &output, &ProgressReporter(None), 3)
+                .unwrap_err()
+                .to_string()
+                .contains("symbolic links are not supported")
+        );
+        assert!(!output.join("link").exists());
     }
 
     #[test]

@@ -1,4 +1,5 @@
 #include "cxxzarlib/stream.hpp"
+#include "cxxzarlib/controls.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -72,6 +73,59 @@ void expect_error(F &&function, const std::string &expected = "") {
 } // namespace
 
 int main() {
+    {
+        std::istringstream input("hello");
+        std::stringstream source(std::ios::in | std::ios::out | std::ios::binary);
+        cxxzarlib::create_archive_from_readers(source, {{"file", input}},
+            R"({"directories":["empty"],"entries":[{"type":"symlink","path":"link","target":"file"}],"entry_metadata":[{"path":"empty","platform":"unix","permissions":448}]})");
+        const std::string options = R"({"limits":{"max_archive_bytes":1000000,"max_commits":20,"max_total_header_size":1000000,"max_frame_payload_size":1000000,"max_uncompressed_block_size":1000000,"max_blocks":100,"max_logical_header_size":1000000,"max_memory_kib":0,"max_iterations":0,"max_parallelism":0,"max_total_kib_iterations":0}})";
+        assert(cxxzarlib::inspect_archive_stream(source, "commit_ids", options) == R"(["00000001"])");
+        const auto entries = cxxzarlib::inspect_archive_stream(source, "list", options);
+        assert(entries.find("\"empty\"") != std::string::npos);
+        assert(entries.find("\"link\"") != std::string::npos);
+        std::uint64_t advanced = 0;
+        cxxzarlib::ArchiveCallbacks callbacks;
+        callbacks.on_progress = [&](cxxzarlib::ProgressEvent kind, const std::string &, std::uint64_t value) {
+            if (kind == cxxzarlib::ProgressEvent::Advance) advanced += value;
+        };
+        cxxzarlib::inspect_archive_stream(source, "list", options, callbacks);
+        assert(advanced > 0);
+        std::string input_bytes = "[";
+        const auto archive_data = source.str();
+        for (std::size_t i = 0; i < archive_data.size(); ++i) {
+            if (i != 0) input_bytes += ",";
+            input_bytes += std::to_string(static_cast<unsigned char>(archive_data[i]));
+        }
+        input_bytes += "]";
+        const std::string byte_options = options.substr(0, options.size() - 1) + ",\"archive_bytes\":" + input_bytes + "}";
+        advanced = 0;
+        cxxzarlib::execute_json_with_callbacks("list_archive_bytes", byte_options, callbacks);
+        assert(advanced > 0);
+        advanced = 0;
+        callbacks.is_cancelled = [&] { return advanced > 0; };
+        expect_error([&] { cxxzarlib::execute_json_with_callbacks("list_archive_bytes", byte_options, callbacks); }, "cancel");
+        assert(advanced > 0);
+        advanced = 0;
+        callbacks.is_cancelled = [&] { return advanced > 0; };
+        expect_error([&] { cxxzarlib::inspect_archive_stream(source, "list", options, callbacks); }, "cancel");
+        assert(advanced > 0);
+        callbacks.is_cancelled = {};
+        callbacks.on_progress = [](cxxzarlib::ProgressEvent, const std::string &, std::uint64_t) {
+            throw std::logic_error("reader progress failure");
+        };
+        expect_error([&] { cxxzarlib::inspect_archive_stream(source, "list", options, callbacks); }, "reader progress failure");
+        callbacks.on_progress = {};
+        callbacks.confirm_overwrite = [](const std::string &) { return cxxzarlib::OverwriteDecision::Yes; };
+        expect_error([&] { cxxzarlib::inspect_archive_stream(source, "list", options, callbacks); }, "overwrite");
+        assert(cxxzarlib::inspect_archive_stream(source, "list", options).find("\"file\"") != std::string::npos);
+        const std::string extract = options.substr(0, options.size() - 1) + R"(,"max_total_size":5})";
+        assert(cxxzarlib::inspect_archive_stream(source, "extract", extract).find("\"file\":[104,101,108,108,111]") != std::string::npos);
+        const std::string too_small = options.substr(0, options.size() - 1) + R"(,"max_total_size":4})";
+        expect_error([&] { cxxzarlib::inspect_archive_stream(source, "extract", too_small); }, "limit");
+        FailBuffer broken;
+        std::istream non_seekable(&broken);
+        expect_error([&] { cxxzarlib::inspect_archive_stream(non_seekable, "list", options); }, "seek failed");
+    }
     std::string data;
     for (int i = 0; i < 300000; ++i)
         data.push_back(static_cast<char>((i * 13 + i / 256) % 256));

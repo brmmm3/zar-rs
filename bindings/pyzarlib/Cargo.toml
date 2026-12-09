@@ -15,6 +15,7 @@ crate-type = ["cdylib"]
 [dependencies]
 pyo3 = { version = "0.30.1", features = ["extension-module"] }
 zarlib = { path = "../../zarlib" }
+zeroize.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 mimalloc = { version = "0.1", default-features = false, features = [

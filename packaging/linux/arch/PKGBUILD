@@ -1,6 +1,6 @@
 pkgname=zar-rs
-pkgver=0.19.0
-pkgrel=2
+pkgver=0.21.0
+pkgrel=3
 pkgdesc="ZAR archive tools, graphical manager, MCP server and FUSE filesystem"
 arch=('x86_64' 'aarch64')
 options=('!debug')
@@ -13,13 +13,14 @@ makedepends=('cargo' 'pkgconf')
 optdepends=(
   'xdg-desktop-portal: native file dialogs'
   'xdg-utils: open mounted archives in a file manager'
+  'nautilus-python: filtered Convert to ZAR action in Nautilus'
   'python: install Thunar actions'
 )
 install=zar-rs.install
-_commit=80e7bef37cc59ee6394aee2c4b7ad4182b792db6
+_commit=10442f05216d770788e37bd730aa05f40107c454
 source=("$pkgname-$_commit.tar.gz::$url/archive/$_commit.tar.gz")
 noextract=("$pkgname-$_commit.tar.gz")
-sha256sums=('ab73cc0f6d824e0749828b30ca6f7212d4a1ca2435f64e6880ae6c6b89fc2812')
+sha256sums=('e1cae5816674023e53e7240c00fa3da195acdbf85063d23bb8fa6ba9e506fc19')
 
 prepare() {
   bsdtar -xf "$srcdir/$pkgname-$_commit.tar.gz" -C "$srcdir" \
@@ -76,12 +77,21 @@ package() {
     "$pkgdir/usr/share/kio/servicemenus/zarg-files.desktop"
   install -Dm644 packaging/linux/dolphin-archives.desktop \
     "$pkgdir/usr/share/kio/servicemenus/zarg-archives.desktop"
+  install -Dm644 packaging/linux/dolphin-zar.desktop \
+    "$pkgdir/usr/share/kio/servicemenus/zarg-zar.desktop"
+  install -Dm644 packaging/linux/dolphin-convert.desktop \
+    "$pkgdir/usr/share/kio/servicemenus/zarg-convert.desktop"
+  install -Dm755 packaging/context-action.sh "$pkgdir/usr/bin/zarg-context"
   install -Dm755 packaging/linux/nautilus-script.sh "$pkgdir/usr/lib/$pkgname/nautilus-script"
   install -Dm644 packaging/linux/thunar-uca.xml "$pkgdir/usr/share/zar-rs/thunar-uca.xml"
   install -Dm755 packaging/linux/install-thunar-actions.py \
     "$pkgdir/usr/bin/zarg-install-thunar-actions"
   install -Dm644 LICENSE-MIT "$pkgdir/usr/share/licenses/$pkgname/LICENSE-MIT"
   install -Dm644 LICENSE-APACHE "$pkgdir/usr/share/licenses/$pkgname/LICENSE-APACHE"
+  local font_licenses=packaging/third-party-licenses/egui-default-fonts-0.38.0
+  local font_license_dir="$pkgdir/usr/share/licenses/$pkgname/third-party/egui-default-fonts-0.38.0"
+  install -d "$font_license_dir"
+  install -m644 "$font_licenses/"* "$font_license_dir/"
   install -Dm644 zarlib-gui/assets/crystal/README.md \
     "$pkgdir/usr/share/licenses/$pkgname/crystal-icons.md"
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
@@ -93,9 +103,12 @@ package() {
     "ZAR - Open Archive" \
     "ZAR - Extract here" \
     "ZAR - Extract to..." \
+    "ZAR - Extract to archive folder" \
+    "ZAR - Test Archive" \
     "ZAR - Create Archive..." \
-    "ZAR - Convert to ZAR" \
     "ZAR - Mount Archive"; do
     ln -s "/usr/lib/$pkgname/nautilus-script" "$pkgdir/usr/share/nautilus/scripts/$script_name"
   done
+  install -Dm644 packaging/linux/nautilus-convert-extension.py \
+    "$pkgdir/usr/share/nautilus-python/extensions/zar_rs_convert.py"
 }

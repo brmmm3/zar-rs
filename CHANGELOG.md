@@ -5,25 +5,91 @@ until a version is released.
 
 ## Unreleased
 
-## 0.19.1 - 2026-12-??
+### Fixed
+
+- Restore recorded modification and access times when metadata restoration is
+  requested during ZAR extraction. Restore creation times for files and
+  directories on supported Windows and Apple filesystems, and warn when
+  creation times cannot be restored.
+
+## 0.20.0 - 2026-12-06
 
 ### Added
 
 - Added remote control support in zarg and zarmount via AT-SPI (accesskit).
-- Added the `CoreZAR` Swift package (`Package.swift`, sources in `bindings/swift/`) with
-  typed Swift bindings over the `czarlib` C ABI, built from source for macOS,
-  Linux (glibc and musl/Static Linux SDK), Windows, Android, WASI, iOS, tvOS,
-  watchOS, visionOS, and Mac Catalyst.
-- Added the manual `CoreZAR` workflow that builds and tests the Swift package
-  on every supported platform and architecture.
-- Added a DocC catalog for `CoreZAR` (`bindings/swift/Sources/CoreZAR/CoreZAR.docc`)
-  with a landing page that groups the API by task. Every public Swift type and
-  method now has reference documentation with examples and failure behavior.
-  Build it in Xcode with **Product > Build Documentation**.
+- Added `zarserver` and `zarclient` for authenticated remote archive access,
+  including bounded reads, downloads, uploads, and archive mutations. See their
+  documentation for supported operations, permissions, and limits.
+- Added TLS and username/password authentication helpers and opt-in
+  recoverable streaming transfers to zarlib. Streaming examples support TLS
+  and optional authentication.
+- Added TLS and optional named-user authentication to zcopy.
+- Added binding support for selected-commit removal, archive entry renaming,
+  base-aware overlay operations, metadata, and archive combining.
+- Added encrypted entry removal, joining, and selective re-encryption to the
+  language bindings.
+- Added detailed entry, commit, and block inspection to the language bindings,
+  including metadata counts and compression statistics.
+- Added progress, cooperative cancellation, overwrite confirmation, extraction
+  validation options, and bounded reader/byte-array operations to supported
+  binding APIs.
+- Added streaming creation with explicit directories, special entries, and
+  entry metadata to the language bindings.
+- Added arbitrary byte-password options across the bindings, including Go and
+  C# commit removal and WASI/Node streaming.
+- Added Python `save_user` and `strip_top_level` options for archive creation,
+  addition, and extraction.
+- Added the `zarg --context compress-to-zar` action for staging selected
+  inputs in a new archive.
+- Added CoreZAR, a Swift package wrapping the czarlib API, with streaming
+  adapters, tests, and native-library build scripts for supported platforms.
+- Added third-party license notices for egui's bundled fonts to desktop
+  installers and binary archives.
 
 ### Changed
 
 - Updated dependencies.
+- Packaging workflows now use `SOURCE_DATE_EPOCH` for reproducible build
+  timestamps, defaulting to the latest commit timestamp when it is unset.
+- New and rewritten encrypted commits expose their names for selection without
+  unlocking. Legacy encrypted names still require passwords until rewritten;
+  names read while locked are not authenticated.
+- The default WASI component now includes streaming and recoverable transfers
+  and requires their host imports. JSON-only hosts can use the separate
+  `wasizarlib-legacy.wasm` component; callback controls remain optional.
+- Moved language bindings into `bindings/` and zcopy into `apps/zcopy/`.
+- Expanded the illustrated zarg user guide and refreshed dialog screenshots.
+- Updated the version and checksum scripts to maintain the WASI npm example,
+  winget installation example, and winget release hashes.
+- Switched Windows zarmount ProjFS support to `projfs-rs`, removing the
+  GPL-2.0-licensed `windows-projfs` dependency.
+- Replace testdata linux-6.1.1 by linux-6.18.67-built.
+- zarg remembers the last extraction destination across launches.
+- Aligned packaged Linux file-manager actions and macOS Finder Quick Actions
+  with Windows context-menu actions; mounting remains unavailable on macOS.
+
+### Optimized
+
+- Added runtime CPU-feature dispatch for XXH3 checksum calculations, retaining
+  a portable fallback.
+- Reduced per-block decompression overhead with size-aware bulk decompression
+  and a bounded streaming fallback for frames without a known output size.
+- Optimized zarg drag-out preparation to avoid waiting for pending full-archive
+  validation and to extract selected indexed frames.
+- zarg's Extract here and Extract to actions extract foreign archives without
+  creating a temporary ZAR. Independent ZIP entries decompress in parallel;
+  extracted files are staged temporarily before being copied to the destination.
+
+### Fixed
+
+- Corrected zarg password, unlock, benchmark, and extract dialog sizing and
+  scrollbar alignment; encrypted-archive prompts show commit names.
+- Fixed archive positioning when combining or saving WASI overlays.
+- Updated the winget rename test to check the actual source version directory.
+- Windows Create Archive now opens one zarg window for the complete selection.
+- Windows drag-out skips unsupported symbolic links and special entries.
+- Improved foreground focus and centering of zarg's encrypted-archive password
+  dialog where the window manager permits it.
 
 ### Fixed
 

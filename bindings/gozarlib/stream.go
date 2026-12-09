@@ -26,13 +26,16 @@ type StreamInput struct {
 }
 
 type streamState struct {
-	mu      sync.Mutex
-	reader  io.Reader
-	writer  io.Writer
-	seeker  io.Seeker
-	pending error
-	err     error
-	written uint64
+	mu          sync.Mutex
+	reader      io.Reader
+	writer      io.Writer
+	seeker      io.Seeker
+	pending     error
+	err         error
+	written     uint64
+	strictWrite bool
+	recovery    *recoveryState
+	closer      io.Closer
 }
 
 func (s *streamState) fail(err error) {
@@ -138,7 +141,22 @@ func goStreamWrite(handle C.uintptr_t, ptr *C.uchar, size C.size_t, count *C.siz
 	}
 	if err != nil {
 		s.fail(err)
-		if n == 0 {
+		if n == 0 || s.strictWrite {
+			return 1
+		}
+	}
+	return 0
+}
+
+//export goStreamFlush
+func goStreamFlush(handle C.uintptr_t) (status C.int) {
+	s := cgo.Handle(handle).Value().(*streamState)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	defer s.recoverCallback(&status)
+	if flusher, ok := s.writer.(interface{ Flush() error }); ok {
+		if err := flusher.Flush(); err != nil {
+			s.fail(err)
 			return 1
 		}
 	}
@@ -238,6 +256,58 @@ func streamResult(status C.int, message *C.char, streams ...*nativeStream) error
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// InspectArchiveStream executes bounded archive operations on a
+// seekable reader. The source must not change during the call; its position
+// is not preserved. Options must include limits and extraction needs max_total_size.
+func InspectArchiveStream(archive io.ReadSeeker, operation string, options any) (json.RawMessage, error) {
+	return inspectArchiveStream(archive, operation, options, nil)
+}
+
+// InspectArchiveStreamWithCallbacks reports bytes read and supports cooperative
+// cancellation. Repeated reads count repeatedly; overwrite callbacks are unsupported.
+func InspectArchiveStreamWithCallbacks(archive io.ReadSeeker, operation string, options any, callbacks ArchiveCallbacks) (json.RawMessage, error) {
+	return inspectArchiveStream(archive, operation, options, &callbacks)
+}
+
+func inspectArchiveStream(archive io.ReadSeeker, operation string, options any, callbacks *ArchiveCallbacks) (json.RawMessage, error) {
+	if archive == nil {
+		return nil, errors.New("archive reader is nil")
+	}
+	if err := streamPath(operation); err != nil {
+		return nil, fmt.Errorf("operation: %w", err)
+	}
+	cOptions, err := streamOptions(options)
+	if err != nil {
+		return nil, err
+	}
+	defer C.free(unsafe.Pointer(cOptions))
+	source, err := newNativeStream(&streamState{reader: archive, seeker: archive})
+	if err != nil {
+		return nil, err
+	}
+	defer source.close()
+	cOperation := C.CString(operation)
+	defer C.free(unsafe.Pointer(cOperation))
+	var response, message *C.char
+	var status C.int
+	var callbackError error
+	if callbacks == nil {
+		status = C.czarlib_execute_reader_json(&source.value, cOperation, cOptions, &response, &message)
+	} else {
+		status, callbackError = readerWithCallbacks(source.value, cOperation, cOptions, callbacks, &response, &message)
+	}
+	if response != nil {
+		defer C.czarlib_string_free(response)
+	}
+	if err := errors.Join(callbackError, streamResult(status, message, source)); err != nil {
+		return nil, err
+	}
+	if response == nil {
+		return nil, errors.New("czarlib returned no response")
+	}
+	return json.RawMessage(C.GoString(response)), nil
 }
 
 // CreateArchiveFromReaders writes a new archive to an empty, seekable destination.

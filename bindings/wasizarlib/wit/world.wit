@@ -13,6 +13,64 @@ interface streams {
     seek: func(handle: u32, position: seek-position) -> result<u64, string>;
 }
 
+/// Connections are host-owned capabilities scoped to one recoverable transfer.
+interface recovery-streams {
+    enum error-kind {
+        fatal,
+        unexpected-eof,
+        broken-pipe,
+        connection-aborted,
+        connection-reset,
+        connection-refused,
+        not-connected,
+        timed-out,
+        would-block,
+    }
+    record failure {
+        kind: error-kind,
+        message: string,
+    }
+    connect: func(connector: u32) -> result<u32, failure>;
+    read: func(handle: u32, max-bytes: u32) -> result<list<u8>, failure>;
+    write: func(handle: u32, bytes: list<u8>) -> result<u32, failure>;
+    flush: func(handle: u32) -> result<_, failure>;
+    close: func(handle: u32) -> result<_, string>;
+}
+
+interface recoverable {
+    record options {
+        max-reconnects: u32,
+        reconnect-delay-ms: u64,
+    }
+    record failure {
+        transfer-error: option<string>,
+        cleanup-errors: list<string>,
+    }
+    send: func(source: u32, connector: u32, options: options) -> result<_, failure>;
+    receive: func(destination: u32, connector: u32, options: options) -> result<_, failure>;
+}
+
+/// Synchronous callbacks scoped to one controlled operation.
+interface archive-controls {
+    enum overwrite-decision { yes, no, always, never }
+    event: func(handle: u32, kind: u32, message: string, value: u64) -> result<_, string>;
+    is-cancelled: func(handle: u32) -> result<bool, string>;
+    confirm-overwrite: func(handle: u32, prompt: string) -> result<overwrite-decision, string>;
+}
+
+interface controlled-operations {
+    /// Callbacks are imported through archive-controls for this handle.
+    execute: func(operation: string, request-json: string, handle: u32, interactive: bool) -> result<string, string>;
+}
+
+interface bounded-operations {
+    /// Performs a bounded archive operation using a seekable host stream.
+    /// The source must remain unchanged, and its position is not preserved.
+    inspect-reader: func(archive: u32, operation: string, options-json: string) -> result<string, string>;
+    /// Progress and cancellation callbacks use a separate archive-controls handle.
+    inspect-reader-with-controls: func(archive: u32, operation: string, options-json: string, controls: u32) -> result<string, string>;
+}
+
 interface operations {
     record stream-input {
         path: string,
@@ -30,6 +88,16 @@ interface operations {
         compression-level: s32,
         encryption: option<encryption>,
     }
+    record encryption-bytes {
+        password: list<u8>,
+        algorithm: aead,
+        scope: encryption-scope,
+    }
+    record create-options-bytes {
+        block-size: u32,
+        compression-level: s32,
+        encryption: option<encryption-bytes>,
+    }
     record commit-password {
         commit: string,
         password: string,
@@ -37,6 +105,27 @@ interface operations {
     record commit-password-bytes {
         commit: string,
         password: list<u8>,
+    }
+    record archive-rename {
+        source: string,
+        destination: string,
+    }
+    record stream-block-id {
+        stream-id: list<u8>,
+        block-index: u32,
+    }
+    /// Stateful transport; handle is resolved by the host for each method call.
+    resource compressed-stream {
+        /// Returns at most 1 MiB; an empty list indicates EOF or a zero-size request.
+        read: func(max-bytes: u32) -> result<list<u8>, string>;
+        /// Accepts at most 1 MiB and may return a short count.
+        write: func(bytes: list<u8>) -> result<u32, string>;
+        /// Emits buffered blocks; the host must separately flush its transport.
+        /// If host flush fails, discard this resource and resume at a coordinated checkpoint.
+        flush: func() -> result<_, string>;
+        last-written-block: func() -> option<stream-block-id>;
+        last-read-block: func() -> option<stream-block-id>;
+        next-write-block: func() -> option<stream-block-id>;
     }
     /// Execute any operation supported by the czarlib JSON API.
     ///
@@ -49,13 +138,47 @@ interface operations {
     /// Without output, the source is replaced. Passwords may contain arbitrary bytes.
     remove-archive-commits: func(archive: string, commits: list<string>, output: option<string>, password: option<list<u8>>, passwords: list<commit-password-bytes>) -> result<bool, string>;
 
+    /// Moves entries in one commit; base selects overlay mode. The optional
+    /// password unlocks history and encrypts the new commit.
+    rename-archive-entries: func(archive: string, renames: list<archive-rename>, base: option<string>, password: option<list<u8>>, passwords: list<commit-password-bytes>, algorithm: option<aead>, scope: option<encryption-scope>) -> result<_, string>;
+
+    /// Resume IDs contain exactly 16 stream-id bytes and cannot be used with legacy.
+    open-compressed-stream: func(handle: u32, readable: bool, writable: bool, legacy: bool, next-write: option<stream-block-id>, next-read: option<stream-block-id>) -> result<compressed-stream, string>;
+
     /// Archive handle must be seekable, writable, and initially empty.
     create-from-streams: func(archive: u32, inputs: list<stream-input>, options: create-options) -> result<_, string>;
+    /// Adds non-file entries and metadata described by the streaming options JSON.
+    create-from-streams-with-entries: func(archive: u32, inputs: list<stream-input>, options: create-options, entries-json: string) -> result<_, string>;
+    /// Like create-from-streams-with-entries, with arbitrary password bytes.
+    create-from-streams-bytes: func(archive: u32, inputs: list<stream-input>, options: create-options-bytes, entries-json: string) -> result<_, string>;
     /// Archive handle must be seekable and readable; output is writable.
     extract-to-stream: func(archive: u32, path: string, output: u32, password: option<string>, passwords: list<commit-password>, to: option<string>) -> result<u64, string>;
+    /// Like extract-to-stream, with arbitrary password bytes.
+    extract-to-stream-bytes: func(archive: u32, path: string, output: u32, password: option<list<u8>>, passwords: list<commit-password-bytes>, to: option<string>) -> result<u64, string>;
 }
 
 world wasizarlib {
     import streams;
     export operations;
+}
+
+world wasizarlib-recovery {
+    import streams;
+    import recovery-streams;
+    export operations;
+    export recoverable;
+}
+
+world wasizarlib-controls {
+    include wasizarlib;
+    import archive-controls;
+    export controlled-operations;
+    export bounded-operations;
+}
+
+world wasizarlib-recovery-controls {
+    include wasizarlib-recovery;
+    import archive-controls;
+    export controlled-operations;
+    export bounded-operations;
 }

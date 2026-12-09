@@ -12,6 +12,7 @@ URL:            https://github.com/brmmm3/zar-rs
 Recommends:     xdg-desktop-portal
 Recommends:     libxkbcommon
 Recommends:     python3
+Recommends:     nautilus-python
 Recommends:     shared-mime-info
 
 %description
@@ -26,11 +27,13 @@ cp -a %{stage_dir}/. %{buildroot}/
 %files
 %license /usr/share/doc/zar-rs/LICENSE-MIT
 %license /usr/share/doc/zar-rs/LICENSE-APACHE
+%license /usr/share/doc/zar-rs/third-party/egui-default-fonts-0.38.0/*
 %doc /usr/share/doc/zar-rs/README.md
 /usr/bin/zarc
 /usr/bin/zarg
 /usr/bin/zarmount
 /usr/bin/zarg-install-thunar-actions
+/usr/bin/zarg-context
 /usr/share/applications/zarg.desktop
 /usr/share/applications/zarg-error.desktop
 /usr/share/icons/hicolor/256x256/apps/zarg.png
@@ -38,8 +41,11 @@ cp -a %{stage_dir}/. %{buildroot}/
 /usr/share/icons/hicolor/64x64/mimetypes/application-x-zar.png
 /usr/share/kio/servicemenus/zarg-files.desktop
 /usr/share/kio/servicemenus/zarg-archives.desktop
+/usr/share/kio/servicemenus/zarg-zar.desktop
+/usr/share/kio/servicemenus/zarg-convert.desktop
 /usr/share/mime/packages/zar-rs.xml
 /usr/libexec/zar-rs/nautilus-script
+/usr/share/nautilus-python/extensions/zar_rs_convert.py
 /usr/share/nautilus/scripts/*
 /usr/share/zar-rs/thunar-uca.xml
 

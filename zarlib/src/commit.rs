@@ -117,6 +117,7 @@ impl ValidatedHeader {
                 Some(uncompressed_size),
             )
         };
+        crate::commit_name::name(&extensions, logical_header.as_ref())?;
         Ok(Self {
             commit_header,
             encryption,
@@ -217,6 +218,8 @@ impl ValidatedCommit {
             let logical_header_bytes = header.uncompressed(limits.max_logical_header_size)?;
             Some(decode_logical_header(&logical_header_bytes, limits)?)
         };
+
+        crate::commit_name::name(&extensions, logical_header.as_ref())?;
 
         // Now validate data blocks.
         let mut seen_blocks = HashSet::new();
@@ -401,9 +404,9 @@ mod tests {
     use super::*;
     use std::io::Cursor;
 
+    use crate::checksum::xxh3_64;
     use crate::frames::HEADER_FRAME_FIXED_SIZE;
     use crate::{CommitHeader, ContentAead, EncryptionScope, UNENCRYPTED_DESCRIPTOR};
-    use xxhash_rust::xxh3::xxh3_64;
 
     fn empty_logical_header() -> Vec<u8> {
         LogicalHeader::default().encode().unwrap()

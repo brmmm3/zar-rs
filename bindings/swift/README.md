@@ -4,10 +4,9 @@
 the C ABI of [`czarlib`](../czarlib/README.md) in Swift types: archive
 operations are methods on `ZARArchive`, options and results are structs and
 enums, commit IDs are `CommitID` values, errors are thrown as `ZARError`, and
-streaming uses Swift reader/writer protocols. See [Documentation](#documentation)
-for the DocC reference.
+streaming uses Swift reader/writer protocols.
 
-The manifest is [`Package.swift`](../../Package.swift) in the repository root; all
+The manifest is [`Package.swift`](../Package.swift) in the repository root; all
 Swift sources, tests, and build scripts are in this directory.
 
 No binaries are distributed. The native library is always compiled from the
@@ -21,17 +20,17 @@ Rust sources in this repository on the machine that builds the Swift package.
 
 | Platform | Architectures | Native build | Notes |
 | --- | --- | --- | --- |
-| macOS 11+ | arm64, x86_64 | `BuildCZarLib.sh` (`--universal` for both) or `BuildXCFramework.sh` | |
-| Linux (glibc) | x86_64, arm64 | `BuildCZarLib.sh` | Verified with Swift 6.2 on Ubuntu |
-| Linux (musl, static executables) | x86_64, arm64 | `BuildCZarLib.sh --target …-unknown-linux-musl` | Needs the Swift Static Linux SDK and `musl-tools`; select the library with `COREZAR_LIB_DIR` |
-| Windows 10+ | x86_64, arm64 | `BuildCZarLib.ps1` | MSVC targets only |
-| Android | arm64, x86_64 | `BuildCZarLib.sh --target …-linux-android` | Needs Swift 6.3+, the Swift SDK for Android and NDK r27+; armv7 is not available yet |
-| WASI | wasm32 | `BuildCZarLib.sh --target wasm32-wasip1` | Needs a WASI C compiler and a Swift SDK for WebAssembly |
-| iOS / iPadOS 14+ | arm64 (device), arm64 + x86_64 (simulator) | `BuildXCFramework.sh` | |
-| Mac Catalyst 14+ | arm64, x86_64 | `BuildXCFramework.sh --platforms …,maccatalyst` | |
-| tvOS 14+ | arm64 (device and simulator), x86_64 simulator | `BuildXCFramework.sh --platforms …,tvos,tvos-simulator` | x86_64 simulator needs `--tier3` |
-| watchOS 7+ | arm64 (device and simulator), x86_64 simulator | `BuildXCFramework.sh --platforms …,watchos,watchos-simulator` | x86_64 simulator needs `--tier3`; arm64_32 is not available yet (see below) |
-| visionOS 1+ | arm64 (device and simulator) | `BuildXCFramework.sh --platforms …,visionos,visionos-simulator` | Rust has no x86_64 visionOS simulator target |
+| macOS 11+ | arm64, x86_64 | `build-czarlib.sh` (`--universal` for both) or `build-xcframework.sh` | |
+| Linux (glibc) | x86_64, arm64 | `build-czarlib.sh` | Verified with Swift 6.2 on Ubuntu |
+| Linux (musl, static executables) | x86_64, arm64 | `build-czarlib.sh --target …-unknown-linux-musl` | Needs the Swift Static Linux SDK and `musl-tools`; select the library with `COREZAR_LIB_DIR` |
+| Windows 10+ | x86_64, arm64 | `build-czarlib.ps1` | MSVC targets only |
+| Android | arm64, x86_64 | `build-czarlib.sh --target …-linux-android` | Needs Swift 6.3+, the Swift SDK for Android and NDK r27+; armv7 is not available yet |
+| WASI | wasm32 | `build-czarlib.sh --target wasm32-wasip1` | Needs a WASI C compiler and a Swift SDK for WebAssembly |
+| iOS / iPadOS 14+ | arm64 (device), arm64 + x86_64 (simulator) | `build-xcframework.sh` | |
+| Mac Catalyst 14+ | arm64, x86_64 | `build-xcframework.sh --platforms …,maccatalyst` | |
+| tvOS 14+ | arm64 (device and simulator), x86_64 simulator | `build-xcframework.sh --platforms …,tvos,tvos-simulator` | x86_64 simulator needs `--tier3` |
+| watchOS 7+ | arm64 (device and simulator), x86_64 simulator | `build-xcframework.sh --platforms …,watchos,watchos-simulator` | x86_64 simulator needs `--tier3`; arm64_32 is not available yet (see below) |
+| visionOS 1+ | arm64 (device and simulator) | `build-xcframework.sh --platforms …,visionos,visionos-simulator` | Rust has no x86_64 visionOS simulator target |
 
 ## Build
 
@@ -39,12 +38,12 @@ From the repository root, build the native library for the host and then the
 package:
 
 ```sh
-bindings/swift/Scripts/BuildCZarLib.sh
+swift/Scripts/build-czarlib.sh
 swift build
 swift test
 ```
 
-`BuildCZarLib.sh` runs `cargo rustc -p czarlib --crate-type staticlib` and
+`build-czarlib.sh` runs `cargo rustc -p czarlib --crate-type staticlib` and
 copies the static library to `target/swift/<platform>/` together with
 `native-static-libs.txt`, the system libraries reported by `rustc`.
 `Package.swift` links from that directory, so applications are self-contained:
@@ -53,16 +52,16 @@ there is no `czarlib` shared library to deploy.
 Useful options:
 
 ```sh
-bindings/swift/Scripts/BuildCZarLib.sh --universal                    # macOS arm64 + x86_64
-bindings/swift/Scripts/BuildCZarLib.sh --debug                        # faster Rust build
-bindings/swift/Scripts/BuildCZarLib.sh --target aarch64-unknown-linux-gnu --output target/swift/linux-arm64
-bindings/swift/Scripts/BuildCZarLib.sh -- --no-default-features       # without mimalloc
+swift/Scripts/build-czarlib.sh --universal                    # macOS arm64 + x86_64
+swift/Scripts/build-czarlib.sh --debug                        # faster Rust build
+swift/Scripts/build-czarlib.sh --target aarch64-unknown-linux-gnu --output target/swift/linux-arm64
+swift/Scripts/build-czarlib.sh -- --no-default-features       # without mimalloc
 ```
 
 On Windows, use PowerShell (or run the shell script from Git Bash):
 
 ```powershell
-pwsh bindings\swift\Scripts\BuildCZarLib.ps1
+pwsh swift\Scripts\build-czarlib.ps1
 swift build
 ```
 
@@ -72,11 +71,11 @@ For iOS, tvOS, watchOS, visionOS, and Mac Catalyst, build an XCFramework. It
 contains a static library per platform with both architectures merged:
 
 ```sh
-bindings/swift/Scripts/BuildXCFramework.sh                     # macOS, iOS, iOS Simulator
-bindings/swift/Scripts/BuildXCFramework.sh --platforms all     # every Apple platform
+swift/Scripts/build-xcframework.sh                     # macOS, iOS, iOS Simulator
+swift/Scripts/build-xcframework.sh --platforms all     # every Apple platform
 ```
 
-The result is `bindings/swift/XCFrameworks/CZarLib.xcframework` (the folder's `.gitignore`
+The result is `swift/XCFrameworks/CZarLib.xcframework` (the folder's `.gitignore`
 keeps it out of Git). When it exists,
 `Package.swift` links it on every Apple platform (including macOS), so the
 package can be added to an Xcode project or built with `xcodebuild`:
@@ -96,7 +95,7 @@ builds fail to link. Add them with `--tier3`, which uses nightly Rust and
 
 ```sh
 rustup toolchain install nightly --component rust-src
-bindings/swift/Scripts/BuildXCFramework.sh --platforms all --tier3
+swift/Scripts/build-xcframework.sh --platforms all --tier3
 ```
 
 Rust has no x86_64 visionOS simulator target, so visionOS simulator builds
@@ -125,7 +124,7 @@ prints the build command:
 sudo apt-get install musl-tools                     # musl-gcc for zstd's C code
 rustup target add x86_64-unknown-linux-musl
 swift sdk install <Static Linux SDK URL> --checksum <checksum>
-bindings/swift/Scripts/BuildCZarLib.sh --target x86_64-unknown-linux-musl
+swift/Scripts/build-czarlib.sh --target x86_64-unknown-linux-musl
 COREZAR_LIB_DIR=$PWD/target/swift/x86_64-unknown-linux-musl \
     swift build --swift-sdk x86_64-swift-linux-musl
 ```
@@ -148,7 +147,7 @@ The manifest reads three environment variables:
 | --- | --- |
 | `COREZAR_LIB_DIR` | Link the static library in this directory instead of `target/swift/<platform>/`. Use it when cross-compiling with `swift build --swift-sdk …`, including Linux musl. |
 | `COREZAR_USE_SYSTEM_LIB=1` | Add no search paths: `czarlib` must be on the linker's default search path (for example `/usr/local/lib`). The manifest then uses no unsafe flags, so the package can be consumed as a versioned dependency. |
-| `COREZAR_NO_XCFRAMEWORK=1` | Ignore `bindings/swift/XCFrameworks/CZarLib.xcframework`. |
+| `COREZAR_NO_XCFRAMEWORK=1` | Ignore `swift/XCFrameworks/CZarLib.xcframework`. |
 
 Without `COREZAR_USE_SYSTEM_LIB`, the manifest passes `-L` linker flags, which
 SwiftPM only accepts for root packages and for dependencies referenced by path,
@@ -171,7 +170,7 @@ bash ~/.swiftpm/swift-sdks/<android bundle>/swift-android/scripts/setup-android-
 ndk_bin=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin   # darwin-x86_64 on macOS
 export CC_aarch64_linux_android=$ndk_bin/aarch64-linux-android28-clang
 export AR_aarch64_linux_android=$ndk_bin/llvm-ar
-bindings/swift/Scripts/BuildCZarLib.sh --target aarch64-linux-android --output "$PWD/target/swift/aarch64-linux-android"
+swift/Scripts/build-czarlib.sh --target aarch64-linux-android --output "$PWD/target/swift/aarch64-linux-android"
 COREZAR_LIB_DIR=$PWD/target/swift/aarch64-linux-android \
     swift build --swift-sdk aarch64-unknown-linux-android28
 ```
@@ -188,7 +187,7 @@ disables the `mimalloc` feature for `wasm32` targets automatically:
 ```sh
 export CC_wasm32_wasip1=clang AR_wasm32_wasip1=llvm-ar
 export CFLAGS_wasm32_wasip1="--target=wasm32-wasip1 --sysroot=/path/to/wasm32-unknown-wasip1/WASI.sdk"
-bindings/swift/Scripts/BuildCZarLib.sh --target wasm32-wasip1
+swift/Scripts/build-czarlib.sh --target wasm32-wasip1
 swift build --swift-sdk swift-6.2.4-RELEASE_wasm
 ```
 
@@ -215,11 +214,11 @@ Swift package does not need. Whoever clones the app later runs
 `git clone --recurse-submodules` (or `git submodule update --init`).
 
 Build the native library inside the submodule. The results stay in the
-submodule (`target/swift/` and `bindings/swift/XCFrameworks/`), which Git ignores:
+submodule (`target/swift/` and `swift/XCFrameworks/`), which Git ignores:
 
 ```sh
-Vendored/zar-rs/bindings/swift/Scripts/BuildCZarLib.sh        # this machine: macOS, Linux, …
-Vendored/zar-rs/bindings/swift/Scripts/BuildXCFramework.sh    # iOS and the other Apple platforms
+Vendored/zar-rs/swift/Scripts/build-czarlib.sh        # this machine: macOS, Linux, …
+Vendored/zar-rs/swift/Scripts/build-xcframework.sh    # iOS and the other Apple platforms
 ```
 
 Then depend on it by path in the app's `Package.swift`. The package identity is
@@ -253,64 +252,159 @@ library:
 
 ```sh
 git submodule update --remote Vendored/zar-rs
-Vendored/zar-rs/bindings/swift/Scripts/BuildCZarLib.sh
+Vendored/zar-rs/swift/Scripts/build-czarlib.sh
 ```
 
-## Documentation
-
-The API is documented with [DocC](https://www.swift.org/documentation/docc/).
-The catalog in [`Sources/CoreZAR/CoreZAR.docc`](./Sources/CoreZAR/CoreZAR.docc)
-has two parts:
-
-- **A landing page** that groups the API by task: history, options, results,
-  encryption, streaming, and errors.
-- **Reference documentation** for every public type and method, with the
-  details that matter in practice: commit name rules, what an operation does
-  when it fails, which options need which passwords, and what the streaming
-  API requires of your streams.
-
-To read it in Xcode, open the package (`xed .` in the repository root) and
-choose **Product > Build Documentation** (⌃⇧⌘D). The package needs its native
-library first, so build it as described above.
-
-To build it on the command line, which also reports broken links as warnings:
-
-```sh
-xcodebuild docbuild -scheme CoreZAR -destination 'generic/platform=macOS' \
-    -derivedDataPath .build/docbuild
-open .build/docbuild/Build/Products/Debug/CoreZAR.doccarchive
-```
-
-To publish the documentation as a static website, transform the archive:
-
-```sh
-xcrun docc process-archive transform-for-static-hosting \
-    .build/docbuild/Build/Products/Debug/CoreZAR.doccarchive \
-    --output-path docs-site --hosting-base-path zar-rs
-```
-
-### A first look
+### Creating, reading and extracting
 
 ```swift
 import CoreZAR
 
 let archive = ZARArchive(path: "backup.zar")
-try archive.create(from: ["Documents"], options: CreateOptions(commitName: "baseline"))
-try archive.add(["Documents"], options: AddOptions(commitName: "docs_update"))
+try archive.create(
+    from: ["Sources", "README.md"],
+    options: CreateOptions(commitName: "initial", savedMetadata: [.attributes, .modificationTime]))
+try archive.add(["Package.swift"], options: AddOptions(commitDescription: "Add manifest"))
 
-for commit in try archive.info() {
+for entry in try archive.list() {
+    switch entry.kind {
+    case .file(let size, _, _): print(entry.path, size)
+    case .directory: print(entry.path + "/")
+    case .symlink(let target): print(entry.path, "->", target)
+    default: break
+    }
+}
+
+for commit in try archive.info(verbose: true) {
     print(commit.id, commit.name ?? "-", commit.size)
 }
 
-let diff = try archive.diff(from: 1, to: 2)          // what the second commit changed
-let old = try archive.data(of: "Documents/hello.txt", at: 1)
-try archive.extract(to: "restored", options: ExtractOptions(selection: .upTo(1)))
+let report = try archive.check()
+try archive.extract(to: "restored", options: ExtractOptions(existing: .overwrite))
+let readme: [UInt8] = try archive.contents(of: "README.md")
 ```
 
+`ZARArchive` also accepts `URL`s (`ZARArchive(url:)`, `create(from: [URL])`,
+`extract(to: URL)`) and returns `Data` from `data(of:)`.
+
 Source paths may also be `.zip`, `.7z`, `.rar`, `.iso`, `.tar`, `.tar.gz`,
-`.tgz`, or `.gz` files; the [C guide](../czarlib/README.md) documents the limits
-of these imports. For the raw JSON dispatcher behind the typed API, see
-`ZARLibrary.executeJSON(_:request:)`.
+`.tgz`, or `.gz` files; their contents are imported with their internal paths.
+The [C guide](../czarlib/README.md) documents the limits of these imports.
+
+### Commits
+
+```swift
+let diff = try archive.diff(from: 1, to: 2)          // CommitID literals
+print(diff.added.keys, diff.removed.keys, diff.changed.keys)
+
+let old = try archive.list(.upTo(1))                 // state at commit 00000001
+let releases = try archive.list(.names(["release.*"]))
+try archive.updateCommitDetails(2, name: "release.2", description: .remove)
+try archive.join(from: 1, to: 2)
+try archive.undo(commits: 1)
+let references = try archive.crossCommitReferences()
+```
+
+`CommitID("0000000a")` parses the hexadecimal form and returns `nil` for
+invalid text; `description` formats it as eight digits.
+
+### Encryption
+
+```swift
+let secret = ZARArchive(path: "secret.zar")
+try secret.create(
+    from: ["secrets"],
+    options: CreateOptions(encryption: Encryption(password: password, algorithm: .chaCha20Poly1305)))
+
+// A string literal is a default password; per-commit passwords take precedence.
+let passwords = PasswordSet(default: newPassword, commits: [1: oldPassword])
+try secret.extract(to: "restored", options: ExtractOptions(passwords: passwords))
+
+try secret.encryptCommits(from: 2, to: 3, newPassword: newPassword, scope: .data, passwords: passwords)
+try secret.decryptCommits(from: 1, to: 3, passwords: passwords, output: "plain.zar")
+```
+
+`EncryptionScope.data` leaves the file list readable without a password.
+Listing skips commits whose headers cannot be unlocked; wrong passwords fail
+authentication. With `AddOptions.encryption`, the new commit's password is also
+the default password for existing commits, so supply other passwords in
+`PasswordSet.commitPasswords`.
+
+Passwords are passed to zarlib as UTF-8 JSON. CoreZAR clears its serialized
+request buffers after every call, but Swift `String` values cannot be wiped:
+read passwords from a secure prompt and never log them.
+
+### Searching and in-memory extraction
+
+```swift
+for file in try archive.grep("(?i)TODO|FIXME", files: "*.swift", before: 1, after: 1) {
+    for line in file.lines where line.isMatch {
+        print("\(file.path):\(line.lineNumber): \(line.text)")
+    }
+}
+
+let small = try archive.extractToMemory(
+    options: MemoryExtractOptions(filters: PathFilters(includeFiles: ["*.json"]), sizeLimit: 4096))
+```
+
+`grep` uses `fancy_regex` byte regexes (lookaround and backreferences are
+supported) and returns the raw line bytes; `text` decodes them as UTF-8.
+`extractToMemory` transfers content as JSON and is meant for small files; use
+`extractFile` to stream large ones.
+
+### Custom metadata
+
+```swift
+try archive.updateCustomMetadata(set: ["project": "example", "revision": 3, "ratio": 0.5])
+let metadata: [String: MetadataValue] = try archive.customMetadata()
+try archive.updateCustomMetadata(remove: ["ratio"])
+```
+
+Values are strings, signed 64-bit integers, or finite doubles. Updates append a
+commit without file changes and require an unencrypted archive.
+
+### Streaming
+
+`ZARReadable`, `ZARWritable` and `ZARSeekable` are class protocols with
+synchronous `read(into:)`, `write(_:)` and `seek(offset:from:)` methods.
+`ZARMemoryStream` (an in-memory buffer) and `ZARFileStream` (a `FileHandle`)
+implement all three.
+
+```swift
+let buffer = ZARMemoryStream()
+try ZARArchive.create(
+    writingTo: buffer,
+    inputs: [ZARStreamInput(path: "hello.txt", reader: ZARMemoryStream(Array("hello".utf8)))],
+    encoding: EncodingOptions(blockSize: 1 << 20),
+    encryption: Encryption(password: password))
+
+buffer.position = 0
+let output = try ZARFileStream(creatingAt: "hello.txt")
+let written = try ZARArchive.extractFile("hello.txt", from: buffer, to: output, passwords: PasswordSet(default: password))
+try output.close()
+```
+
+The archive stream must start empty (creation) or at offset zero (extraction)
+and be seekable. Streaming creation does not deduplicate content or record
+filesystem metadata, and automatic block sizing (`blockSize: 0`) is not
+supported. If a stream throws, the operation throws a `ZARStreamError` holding
+the stream's error and zarlib's message. A failed operation can leave partial
+output; callers own and close their streams.
+
+### Errors and the JSON dispatcher
+
+Operations throw `ZARError` with a `code` (`operationFailed`,
+`invalidArgument`, `internalPanic`, `invalidRequest`, `invalidResponse`) and the
+message produced by zarlib. `ZARLibrary.executeJSON(_:request:)` exposes the raw
+JSON dispatcher for any request documented in the [C guide](../czarlib/README.md):
+
+```swift
+let json = try ZARLibrary.executeJSON("info_archive", request: #"{"archive":"backup.zar"}"#)
+```
+
+All calls are synchronous and may be made concurrently from multiple threads;
+run them off the main thread (for example in a `Task.detached`) in UI apps. Do
+not modify an archive while another operation reads it.
 
 ## Tests
 
@@ -326,9 +420,9 @@ macOS, glibc Linux (x86_64 and arm64), and the iOS Simulator.
 
 | Path | Contents |
 | --- | --- |
-| `Sources/CZarLib` | Clang module map over `bindings/czarlib/include/czarlib.h` |
+| `Sources/CZarLib` | Clang module map over `czarlib/include/czarlib.h` |
 | `Sources/CZarLibWASISupport` | WASI-only pthread fallbacks needed by the Rust standard library |
 | `Sources/CoreZAR` | Swift API |
 | `Tests/CoreZARTests` | XCTest suite |
 | `Scripts/` | Native build scripts |
-| `XCFrameworks/` | Output of `BuildXCFramework.sh` (ignored by Git) |
+| `XCFrameworks/` | Output of `build-xcframework.sh` (ignored by Git) |

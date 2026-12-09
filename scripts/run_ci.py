@@ -20,6 +20,21 @@ DIST = ROOT / "dist"
 AUTO_INSTALL_ENABLED = True
 PYTHON_VERSIONS = ("3.11", "3.12", "3.13", "3.14", "3.15", "3.14t", "3.15t")
 WHEEL_VERSIONS = ("3.11", "3.12", "3.13", "3.14", "3.15")
+PROJECT_LICENSE_FILES = ("LICENSE-MIT", "LICENSE-APACHE")
+FONT_LICENSE_FILES = (
+    "README.md",
+    "OFL.txt",
+    "UFL.txt",
+    "Hack-Regular.txt",
+    "emoji-icon-font-mit-license.txt",
+    "egui-icons.txt",
+)
+FONT_LICENSE_SOURCE = Path(
+    "packaging/third-party-licenses/egui-default-fonts-0.38.0"
+)
+FONT_LICENSE_ARCHIVE_PATH = Path(
+    "licenses/third-party/egui-default-fonts-0.38.0"
+)
 PLATFORMS = (
     ("linux-x86_64", "Linux", "x86_64", "x86_64-unknown-linux-gnu", False),
     ("linux-aarch64", "Linux", "aarch64", "aarch64-unknown-linux-gnu", False),
@@ -326,10 +341,31 @@ def install_missing_tool(name: str) -> None:
         install_linux_packages(packages)
 
 
-def ensure_rustup_item(kind: str, item: str) -> None:
+def ensure_rustup_item(kind: str, item: str, toolchain: str | None = None) -> None:
     rustup = require("rustup")
+    if toolchain:
+        installed_toolchains = subprocess.run(
+            [rustup, "toolchain", "list"],
+            text=True,
+            capture_output=True,
+            check=True,
+        ).stdout.splitlines()
+        installed_names = {
+            line.split()[0] for line in installed_toolchains if line.split()
+        }
+        if not any(
+            name == toolchain or name.startswith(f"{toolchain}-")
+            for name in installed_names
+        ):
+            if not AUTO_INSTALL_ENABLED:
+                raise JobFailure(
+                    f"Rust toolchain missing: {toolchain}; rerun without --no-install"
+                )
+            command([rustup, "toolchain", "install", toolchain])
+
+    toolchain_args = ["--toolchain", toolchain] if toolchain else []
     result = subprocess.run(
-        [rustup, kind, "list", "--installed"],
+        [rustup, kind, "list", "--installed", *toolchain_args],
         text=True,
         capture_output=True,
         check=True,
@@ -344,12 +380,13 @@ def ensure_rustup_item(kind: str, item: str) -> None:
         return
     if not AUTO_INSTALL_ENABLED:
         raise JobFailure(f"Rust {kind} missing: {item}; rerun without --no-install")
-    command([rustup, kind, "add", item])
+    command([rustup, kind, "add", item, *toolchain_args])
 
 
-def ensure_cargo_component(component: str) -> None:
+def ensure_cargo_component(component: str, toolchain: str | None = None) -> None:
+    cargo_args = ["cargo", *([f"+{toolchain}"] if toolchain else [])]
     result = subprocess.run(
-        ["cargo", component, "--version"],
+        [*cargo_args, component, "--version"],
         text=True,
         capture_output=True,
         check=False,
@@ -357,12 +394,12 @@ def ensure_cargo_component(component: str) -> None:
     if result.returncode == 0:
         return
     rustup_component = {"fmt": "rustfmt"}.get(component, component)
-    ensure_rustup_item("component", rustup_component)
+    ensure_rustup_item("component", rustup_component, toolchain)
 
 
-def ensure_windows_cross_toolchain(target: str) -> None:
-    ensure_rustup_item("target", target)
-    ensure_rustup_item("component", "llvm-tools")
+def ensure_windows_cross_toolchain(target: str, toolchain: str = "stable") -> None:
+    ensure_rustup_item("target", target, toolchain)
+    ensure_rustup_item("component", "llvm-tools", toolchain)
 
     if any(not shutil.which(name) for name in ("clang", "clang-cl", "lld-link")):
         install_linux_packages(["clang", "lld", "llvm"])
@@ -372,7 +409,7 @@ def ensure_windows_cross_toolchain(target: str) -> None:
     if shutil.which("cargo-xwin") is None:
         if not AUTO_INSTALL_ENABLED:
             raise JobFailure("cargo-xwin missing; rerun without --no-install")
-        command(["cargo", "install", "--locked", "cargo-xwin"])
+        command(["cargo", f"+{toolchain}", "install", "--locked", "cargo-xwin"])
 
 
 def cargo_fmt() -> None:
@@ -387,15 +424,28 @@ def cargo_fmt() -> None:
 
 
 def cargo_clippy() -> None:
-    ensure_cargo_component("clippy")
-    check = ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]
+    ensure_cargo_component("clippy", "stable")
+    check = [
+        "cargo",
+        "+stable",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings",
+    ]
     try:
         command(check)
     except subprocess.CalledProcessError:
-        print("Clippy check failed; applying suggested fixes and checking again.", flush=True)
+        print(
+            "Clippy check failed; applying suggested fixes and checking again.",
+            flush=True,
+        )
         command(
             [
                 "cargo",
+                "+stable",
                 "clippy",
                 "--workspace",
                 "--all-targets",
@@ -415,6 +465,13 @@ def copy_required(source: Path, destination: Path) -> None:
         raise JobFailure(f"expected artifact not found: {source}")
     destination.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source, destination / source.name)
+
+
+def copy_font_license_notices(destination: Path) -> None:
+    source_dir = ROOT / FONT_LICENSE_SOURCE
+    target_dir = destination / FONT_LICENSE_ARCHIVE_PATH
+    for filename in FONT_LICENSE_FILES:
+        copy_required(source_dir / filename, target_dir)
 
 
 def one_file(directory: Path, pattern: str) -> Path:
@@ -810,49 +867,82 @@ def wasi() -> None:
         )
     env = os.environ.copy()
     env["CFLAGS_wasm32_wasip2"] = "-isystem /usr/include/wasm32-wasi"
-    ensure_rustup_item("target", "wasm32-wasip2")
-    command(
-        [
-            "cargo",
-            "build",
-            "--release",
-            "--locked",
-            "-p",
-            "wasizarlib",
-            "--target",
-            "wasm32-wasip2",
-        ],
-        env=env,
+    target = "wasm32-wasip2"
+    ensure_rustup_item("target", target, "stable")
+    release = ROOT / "target" / target / "release"
+    component = release / "wasizarlib.wasm"
+    variants = (
+        ("legacy", ["--no-default-features"]),
+        ("streaming", ["--no-default-features", "--features", "streaming"]),
+        ("default", []),
+        ("controls", ["--features", "controls"]),
     )
-    node = ROOT / "bindings/wasizarlib/nodejs"
-    component = ROOT / "target/wasm32-wasip2/release/wasizarlib.wasm"
-    with tempfile.TemporaryDirectory(prefix="zar-ci-wasi-", dir=node) as temp:
-        tmp = Path(temp)
-        legacy = tmp / "wasizarlib-legacy.wasm"
-        shutil.copy2(component, legacy)
+    for variant, features in variants:
         command(
-            ["cargo", "build", "--release", "--locked", "-p", "wasizarlib",
-             "--features", "streaming", "--target", "wasm32-wasip2"],
+            [
+                "cargo",
+                "+stable",
+                "build",
+                "--release",
+                "--locked",
+                "-p",
+                "wasizarlib",
+                *features,
+                "--target",
+                target,
+            ],
             env=env,
         )
-        (tmp / "node_modules").symlink_to(node / "node_modules", target_is_directory=True)
-        shutil.copy2(node / "legacy-smoke.mjs", tmp)
-        command(
-            [str(node / "node_modules/.bin/jco"), "transpile", str(legacy),
-             "--instantiation", "async", "--out-dir", str(tmp / "dist/legacy")],
-            cwd=node,
+        if variant != "controls":
+            shutil.copy2(component, release / f"wasizarlib-{variant}.wasm")
+        if variant == "default":
+            shutil.copy2(component, release / "wasizarlib-recovery.wasm")
+
+    node = ROOT / "bindings/wasizarlib/nodejs"
+    with tempfile.TemporaryDirectory(prefix="zar-ci-wasi-", dir=node) as temp:
+        tmp = Path(temp)
+        (tmp / "node_modules").symlink_to(
+            node / "node_modules", target_is_directory=True
         )
-        command(["node", str(tmp / "legacy-smoke.mjs")], cwd=node)
+        shutil.copy2(node / "legacy-smoke.mjs", tmp)
+        shutil.copy2(node / "default-smoke.mjs", tmp)
+        for variant, smoke_script, extra_args in (
+            ("legacy", "legacy-smoke.mjs", []),
+            ("default", "default-smoke.mjs", []),
+            ("streaming", "default-smoke.mjs", ["--streaming-only"]),
+        ):
+            out_dir = tmp / "dist" / variant
+            command(
+                [
+                    str(node / "node_modules/.bin/jco"),
+                    "transpile",
+                    str(release / f"wasizarlib-{variant}.wasm"),
+                    "--instantiation",
+                    "async",
+                    "--out-dir",
+                    str(out_dir),
+                ],
+                cwd=node,
+            )
+            command(["node", str(tmp / smoke_script), *extra_args], cwd=node)
+            shutil.rmtree(out_dir)
         command(["npm", "run", "build:js"], cwd=node)
         command(["npm", "test"], cwd=node)
         command(["npm", "pack", "--pack-destination", str(tmp)], cwd=node)
         stage = tmp / "wasizarlib"
         stage.mkdir()
-        shutil.copy2(legacy, stage / "wasizarlib.wasm")
-        shutil.copy2(component, stage / "wasizarlib-streaming.wasm")
+        shutil.copy2(release / "wasizarlib-default.wasm", stage / "wasizarlib.wasm")
+        for variant in ("legacy", "streaming", "recovery"):
+            shutil.copy2(
+                release / f"wasizarlib-{variant}.wasm",
+                stage / f"wasizarlib-{variant}.wasm",
+            )
+        shutil.copy2(component, stage / "wasizarlib-recovery-controls.wasm")
         copy_required(ROOT / "bindings/wasizarlib/README.md", stage)
         copy_required(ROOT / "bindings/wasizarlib/wit/world.wit", stage / "wit")
-        copy_required(ROOT / "bindings/wasizarlib/wit/legacy/world.wit", stage / "wit/legacy")
+        copy_required(
+            ROOT / "bindings/wasizarlib/wit/legacy/world.wit", stage / "wit/legacy"
+        )
         copy_required(one_file(tmp, "*.tgz"), stage)
         archive_directory(stage, DIST / "wasizarlib-wasip2.tar.gz")
 
@@ -974,14 +1064,12 @@ def binaries(
     if cross_windows:
         ensure_windows_cross_toolchain(target)
         env["XWIN_CROSS_COMPILER"] = "clang-cl"
-        build = ["cargo", "xwin", "build"]
+        build = ["cargo", "+stable", "xwin", "build"]
     else:
-        if windows:
-            ensure_rustup_item("target", target)
-        build = ["cargo", "build"]
+        ensure_rustup_item("target", target, "stable")
+        build = ["cargo", "+stable", "build"]
     command(
-        build
-        + ["--workspace", "--release", "--bins", "--locked", "--target", target],
+        build + ["--workspace", "--release", "--bins", "--locked", "--target", target],
         env=env,
     )
     windows = windows or cross_windows
@@ -999,6 +1087,9 @@ def binaries(
                 / (binary + (".exe" if windows else "")),
                 stage,
             )
+        for filename in PROJECT_LICENSE_FILES:
+            copy_required(ROOT / filename, stage)
+        copy_font_license_notices(stage)
         archive_directory(
             stage, DIST / f"{stage.name}.{'zip' if windows else 'tar.gz'}", windows
         )

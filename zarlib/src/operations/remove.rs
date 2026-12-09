@@ -292,13 +292,36 @@ pub fn remove_archive_with_progress(
     paths: &[PathBuf],
     progress: Option<&dyn Progress>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    remove_archive_with_progress_and_encryption(
+        archive,
+        paths,
+        progress,
+        None,
+        &PasswordSet::default(),
+    )
+}
+
+/// Removes filesystem-style input paths with passwords and optional output encryption.
+pub fn remove_archive_with_progress_and_encryption(
+    archive: &str,
+    paths: &[PathBuf],
+    progress: Option<&dyn Progress>,
+    encryption: Option<(&[u8], ContentAead, EncryptionScope)>,
+    passwords: &PasswordSet,
+) -> Result<(), Box<dyn std::error::Error>> {
     let cwd = std::env::current_dir()?;
     let mut archive_paths = Vec::with_capacity(paths.len());
     for input in paths {
         let archive_name = archive_prefix(input, &cwd)?;
         archive_paths.push(ArchivePath::new(archive_name)?);
     }
-    remove_archive_entries_with_progress(archive, &archive_paths, progress)
+    remove_archive_entries_with_progress_and_encryption(
+        archive,
+        &archive_paths,
+        progress,
+        encryption,
+        passwords,
+    )
 }
 
 pub fn remove_archive_entries_with_progress(
@@ -352,17 +375,43 @@ pub fn remove_archive_entries_from_bytes_with_passwords_and_limits(
     max_archive_bytes: u64,
     password_work: super::PasswordWorkLimits,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    remove_archive_entries_from_bytes_with_passwords_limits_and_progress(
+        bytes,
+        paths,
+        passwords,
+        encryption,
+        limits,
+        max_archive_bytes,
+        password_work,
+        None,
+    )
+}
+
+/// Builds a bounded removal commit with read progress and cooperative cancellation.
+#[allow(clippy::too_many_arguments)]
+pub fn remove_archive_entries_from_bytes_with_passwords_limits_and_progress(
+    bytes: &[u8],
+    paths: &[ArchivePath],
+    passwords: &PasswordSet,
+    encryption: Option<(&[u8], ContentAead, EncryptionScope)>,
+    limits: super::ArchiveListingLimits,
+    max_archive_bytes: u64,
+    password_work: super::PasswordWorkLimits,
+    progress: Option<&dyn Progress>,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     if bytes.len() as u64 > max_archive_bytes || paths.is_empty() {
         return Err("invalid archive size or empty removal".into());
     }
-    let mut reader = std::io::Cursor::new(bytes);
+    let mut cursor = std::io::Cursor::new(bytes);
+    let mut reader = super::ProgressReader::new(&mut cursor, progress);
+    reader.check_cancelled()?;
     super::validate_archive_password_work(
         &mut reader,
         limits.validation,
         limits.max_commits,
         password_work,
     )?;
-    reader.set_position(0);
+    reader.seek(SeekFrom::Start(0))?;
     let mut toc = super::list_archive_reader_with_selection_and_limits(
         &mut reader,
         super::CommitSelection::default(),
@@ -372,6 +421,7 @@ pub fn remove_archive_entries_from_bytes_with_passwords_and_limits(
     let mut changes = Vec::with_capacity(paths.len());
     let mut seen = std::collections::BTreeSet::new();
     for path in paths {
+        reader.check_cancelled()?;
         push_unique_path(path.clone(), &mut seen)?;
         let change = match toc.get(path) {
             Some(TocEntry::Directory) => TocChange::RemoveDirectory { path: path.clone() },
@@ -382,13 +432,14 @@ pub fn remove_archive_entries_from_bytes_with_passwords_and_limits(
         changes.push(change);
     }
     let logical = LogicalHeader::new(changes).with_metadata(commit_metadata(None)?);
-    append_header_to_bytes_with_passwords_and_limits(
+    append_header_to_bytes_with_progress(
         bytes,
         logical,
         passwords,
         encryption,
         limits,
         max_archive_bytes,
+        progress,
     )
 }
 
@@ -429,17 +480,43 @@ pub fn rename_archive_entries_from_bytes_with_passwords_and_limits(
     max_archive_bytes: u64,
     password_work: super::PasswordWorkLimits,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    rename_archive_entries_from_bytes_with_passwords_limits_and_progress(
+        bytes,
+        paths,
+        passwords,
+        encryption,
+        limits,
+        max_archive_bytes,
+        password_work,
+        None,
+    )
+}
+
+/// Builds a bounded rename commit with read progress and cooperative cancellation.
+#[allow(clippy::too_many_arguments)]
+pub fn rename_archive_entries_from_bytes_with_passwords_limits_and_progress(
+    bytes: &[u8],
+    paths: &[(ArchivePath, ArchivePath)],
+    passwords: &PasswordSet,
+    encryption: Option<(&[u8], ContentAead, EncryptionScope)>,
+    limits: super::ArchiveListingLimits,
+    max_archive_bytes: u64,
+    password_work: super::PasswordWorkLimits,
+    progress: Option<&dyn Progress>,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     if bytes.len() as u64 > max_archive_bytes || paths.is_empty() {
         return Err("invalid archive size or empty rename".into());
     }
-    let mut reader = std::io::Cursor::new(bytes);
+    let mut cursor = std::io::Cursor::new(bytes);
+    let mut reader = super::ProgressReader::new(&mut cursor, progress);
+    reader.check_cancelled()?;
     super::validate_archive_password_work(
         &mut reader,
         limits.validation,
         limits.max_commits,
         password_work,
     )?;
-    reader.set_position(0);
+    reader.seek(SeekFrom::Start(0))?;
     super::list_archive_reader_with_selection_and_limits(
         &mut reader,
         super::CommitSelection::default(),
@@ -459,13 +536,14 @@ pub fn rename_archive_entries_from_bytes_with_passwords_and_limits(
     let logical = LogicalHeader::new(changes)
         .with_entry_metadata(moved_metadata)
         .with_metadata(commit_metadata(None)?);
-    append_header_to_bytes_with_passwords_and_limits(
+    append_header_to_bytes_with_progress(
         bytes,
         logical,
         passwords,
         encryption,
         limits,
         max_archive_bytes,
+        progress,
     )
 }
 
@@ -493,8 +571,29 @@ pub(super) fn append_header_to_bytes_with_passwords_and_limits(
     limits: super::ArchiveListingLimits,
     max_archive_bytes: u64,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    let mut reader = std::io::Cursor::new(bytes);
-    reader.set_position(0);
+    append_header_to_bytes_with_progress(
+        bytes,
+        logical,
+        passwords,
+        encryption,
+        limits,
+        max_archive_bytes,
+        None,
+    )
+}
+
+pub(super) fn append_header_to_bytes_with_progress(
+    bytes: &[u8],
+    logical: LogicalHeader,
+    passwords: &PasswordSet,
+    encryption: Option<(&[u8], ContentAead, EncryptionScope)>,
+    limits: super::ArchiveListingLimits,
+    max_archive_bytes: u64,
+    progress: Option<&dyn Progress>,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let mut cursor = std::io::Cursor::new(bytes);
+    let mut reader = super::ProgressReader::new(&mut cursor, progress);
+    reader.check_cancelled()?;
     let mut offset = read_first_header_offset_from_reader(&mut reader)?;
     let mut highest = 0u32;
     let mut count = 0usize;
@@ -502,7 +601,7 @@ pub(super) fn append_header_to_bytes_with_passwords_and_limits(
     while offset != 0 {
         let (header, data_start, next) =
             read_commit_at_offset_from_reader(&mut reader, offset, limits.validation)?;
-        reader.set_position(offset);
+        reader.seek(SeekFrom::Start(offset))?;
         let (validated, key) =
             read_header_with_passwords_from_reader(&mut reader, limits.validation, passwords)?;
         if validated.encryption.is_header_encrypted() || validated.encryption.is_data_encrypted() {
@@ -532,7 +631,6 @@ pub(super) fn append_header_to_bytes_with_passwords_and_limits(
         .checked_add(1)
         .ok_or("commit ID counter exhausted")?
         .to_le_bytes();
-    let logical = Zeroizing::new(logical.encode()?);
     let (descriptor, key) = if let Some((password, algorithm, scope)) = encryption {
         let key = Zeroizing::new(generate_dek()?);
         let descriptor = EncryptionDescriptor::Password {
@@ -546,6 +644,8 @@ pub(super) fn append_header_to_bytes_with_passwords_and_limits(
     } else {
         (crate::UNENCRYPTED_DESCRIPTOR.to_vec(), None)
     };
+    let descriptor = crate::commit_name::descriptor_with_name(&descriptor, &logical.metadata)?;
+    let logical = Zeroizing::new(logical.encode()?);
     let build_header = |commit_header| -> Result<HeaderFrame, Box<dyn std::error::Error>> {
         if encryption.is_some_and(|(_, _, scope)| {
             matches!(
@@ -593,12 +693,14 @@ pub(super) fn append_header_to_bytes_with_passwords_and_limits(
     if let Some((password, _, _)) = encryption {
         output_passwords.insert_for_commit(commit_id, password.to_vec());
     }
+    let mut result = super::ProgressReader::new(&mut output, progress);
     super::list_archive_reader_with_selection_and_limits(
-        &mut output,
+        &mut result,
         super::CommitSelection::default(),
         &output_passwords,
         limits,
     )?;
+    result.check_cancelled()?;
     Ok(output.into_inner())
 }
 
@@ -624,6 +726,7 @@ pub fn remove_overlay_entries_with_progress_and_encryption(
     encryption: Option<(&[u8], ContentAead, EncryptionScope)>,
     passwords: &PasswordSet,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    ProgressReporter::new(progress).check_cancelled()?;
     let (base_toc, _) = load_toc_for_removal(Path::new(base), passwords, Toc::default())?;
     remove_archive_entries_with_initial_toc(
         overlay,
@@ -644,6 +747,7 @@ fn remove_archive_entries_with_initial_toc(
     initial_toc: Option<Toc>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let progress = ProgressReporter::new(progress);
+    progress.check_cancelled()?;
     if let Some(callback) = progress.0 {
         callback.set_total(paths.len() as u64);
     }
@@ -662,6 +766,7 @@ fn remove_archive_entries_with_initial_toc(
     let mut changes = Vec::new();
     let mut seen_paths = std::collections::BTreeSet::new();
     for path in paths {
+        progress.check_cancelled()?;
         let path = path.clone();
         push_unique_path(path.clone(), &mut seen_paths)?;
         progress.set_message(format!("Removing {}", path.as_str()));
@@ -686,6 +791,7 @@ fn remove_archive_entries_with_initial_toc(
     let header_bytes = LogicalHeader::new(changes)
         .with_metadata(commit_metadata(None)?)
         .encode()?;
+    progress.check_cancelled()?;
     append_header_only_commit_with_id_and_encryption(
         archive_path,
         &header_bytes,
@@ -743,6 +849,9 @@ fn append_header_only_commit_with_id_and_encryption(
     } else {
         (None, crate::UNENCRYPTED_DESCRIPTOR.to_vec())
     };
+    let logical = LogicalHeader::decode(header_bytes)?;
+    let descriptor_bytes =
+        crate::commit_name::descriptor_with_name(&descriptor_bytes, &logical.metadata)?;
     let temp_ch = CommitHeader::new(0, new_commit_id, data_section_size, 0)?;
     let staged_header = if encryption.is_some_and(|(_, _, scope)| {
         matches!(

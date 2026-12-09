@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import update_checksums
+import update_version
 
 
 class ChecksumUpdateTests(unittest.TestCase):
@@ -27,6 +28,10 @@ class ChecksumUpdateTests(unittest.TestCase):
         arch = self.root / "packaging/linux/arch/PKGBUILD"
         arch.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(update_checksums.ROOT / arch.relative_to(self.root), arch)
+        for source in update_version.winget_manifest_paths(update_checksums.ROOT):
+            target = self.root / source.relative_to(update_checksums.ROOT)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
         self.version = json.loads((self.root / "packaging/windows/scoop/zar-rs.json").read_bytes())["version"]
         self.checksums = {name: digit * 64 for name, digit in zip(update_checksums.ASSETS, "123", strict=True)}
         self.commit = "a" * 40
@@ -61,6 +66,10 @@ class ChecksumUpdateTests(unittest.TestCase):
             script = (self.root / f"packaging/windows/chocolatey/{package}/tools/chocolateyInstall.ps1").read_text()
             for asset in assets:
                 self.assertIn(self.checksums[asset], script)
+        winget = update_version.winget_manifest_paths(self.root)[1].read_text()
+        x64, arm64 = winget.split("- Architecture: arm64")
+        self.assertIn(f"InstallerSha256: {self.checksums['x86_64']}", x64)
+        self.assertIn(f"InstallerSha256: {self.checksums['aarch64']}", arm64)
         arch = (self.root / "packaging/linux/arch/PKGBUILD").read_text()
         self.assertIn(f"_commit={self.commit}", arch)
         self.assertIn(f"sha256sums=('{self.pkgbuild_checksum}')", arch)
@@ -104,6 +113,26 @@ class ChecksumUpdateTests(unittest.TestCase):
             self.assertEqual(update_checksums.main([], root=self.root), 1)
         self.assertIn("network error", stderr.getvalue())
         self.assertEqual(before, self.snapshot())
+
+    def test_invalid_winget_manifest_aborts_before_writing(self):
+        path = update_version.winget_manifest_paths(self.root)[1]
+        original = path.read_text()
+        invalid_manifests = (
+            original.replace("Architecture: arm64", "Architecture: x64"),
+            original.replace("Architecture: arm64", "Architecture: other"),
+            original.replace("zar-rs-windows-aarch64.zip", "zar-rs-windows-x86_64.zip"),
+            original.replace("InstallerSha256:", "InstallerHash:", 1),
+            original.replace(f"PackageVersion: {self.version}", "PackageVersion: 1.2.3"),
+        )
+        for invalid in invalid_manifests:
+            with self.subTest(manifest=invalid):
+                path.write_text(invalid)
+                before = self.snapshot()
+                result, error = self.run_update()
+                self.assertEqual(result, 1)
+                self.assertIn("checksum update failed", error)
+                self.assertEqual(before, self.snapshot())
+        path.write_text(original)
 
     def test_preserves_line_endings(self):
         for path in self.snapshot():

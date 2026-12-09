@@ -6,7 +6,14 @@ package gozarlib
 #cgo linux LDFLAGS: -Wl,-rpath,${SRCDIR}/../../target/debug
 #cgo darwin LDFLAGS: -Wl,-rpath,${SRCDIR}/../../target/debug
 #include <stdlib.h>
+#include <string.h>
 #include "czarlib.h"
+
+static void czarlib_go_free_secret(void *buffer, size_t length) {
+	volatile unsigned char *p = buffer;
+	for (size_t i = 0; i < length; i++) p[i] = 0;
+	free(buffer);
+}
 */
 import "C"
 
@@ -24,6 +31,10 @@ import (
 // JSON response. requestJSON must be UTF-8 encoded JSON. The operation must not
 // contain a NUL byte.
 func ExecuteJSON(operation string, requestJSON []byte) (json.RawMessage, error) {
+	return executeJSON(operation, requestJSON, nil)
+}
+
+func executeJSON(operation string, requestJSON []byte, callbacks *ArchiveCallbacks) (json.RawMessage, error) {
 	if operation == "" {
 		return nil, errors.New("operation must not be empty")
 	}
@@ -48,17 +59,21 @@ func ExecuteJSON(operation string, requestJSON []byte) (json.RawMessage, error) 
 
 	var response *C.char
 	var message *C.char
-	status := C.czarlib_execute_json(
-		cOperation,
-		cRequest,
-		&response,
-		&message,
-	)
+	var status C.int
+	var callbackError error
+	if callbacks == nil {
+		status = C.czarlib_execute_json(cOperation, cRequest, &response, &message)
+	} else {
+		status, callbackError = executeWithCallbacks(cOperation, cRequest, callbacks, &response, &message)
+	}
 	if response != nil {
 		defer C.czarlib_string_free(response)
 	}
 	if message != nil {
 		defer C.czarlib_string_free(message)
+	}
+	if callbackError != nil {
+		return nil, callbackError
 	}
 
 	switch status {
@@ -108,9 +123,175 @@ func AddArchive(request any) (json.RawMessage, error) {
 	return execute("add_archive", request)
 }
 
+// AddOverlay adds files to an overlay, validating against its base.
+func AddOverlay(request any) (json.RawMessage, error) {
+	return execute("add_overlay", request)
+}
+
+func CreateOverlayArchive(request any) (json.RawMessage, error) {
+	return execute("create_overlay_archive", request)
+}
+
+func SaveOverlayArchive(request any) (json.RawMessage, error) {
+	return execute("save_overlay_archive", request)
+}
+
+func CombineArchives(request any) (json.RawMessage, error) {
+	return execute("combine_archives", request)
+}
+
+func RemoveOverlayEntries(request any) (json.RawMessage, error) {
+	return execute("remove_overlay_entries", request)
+}
+
+func ListArchiveWithOverlay(request any) (json.RawMessage, error) {
+	return execute("list_archive_with_overlay", request)
+}
+
+func ReadCustomMetadataWithOverlay(request any) (json.RawMessage, error) {
+	return execute("read_custom_metadata_with_overlay", request)
+}
+
+func UpdateOverlayCustomMetadata(request any) (json.RawMessage, error) {
+	return execute("update_overlay_custom_metadata", request)
+}
+
 // RemoveArchive appends tombstones for archive-relative paths.
 func RemoveArchive(request any) (json.RawMessage, error) {
 	return execute("remove_archive", request)
+}
+
+// ArchiveRename specifies canonical archive-relative source and destination paths.
+type ArchiveRename struct {
+	From string
+	To   string
+}
+
+// RenameOptions configures overlay and encryption support for RenameArchiveEntries.
+// Password is nil for no new encryption; a non-nil empty slice is an empty password.
+type RenameOptions struct {
+	Base            *string
+	Password        []byte
+	Passwords       map[string][]byte
+	AEAD            string
+	EncryptionScope string
+}
+
+// RenameArchiveEntries moves one or more entries in one archive commit.
+// Password unlocks history and encrypts the new commit. Passwords supplies
+// per-commit history passwords, overriding Password for those commits.
+func RenameArchiveEntries(archive string, renames []ArchiveRename, options RenameOptions) error {
+	validString := func(value, name string) error {
+		if !utf8.ValidString(value) || strings.IndexByte(value, 0) >= 0 {
+			return fmt.Errorf("%s must be valid UTF-8 without NUL", name)
+		}
+		return nil
+	}
+	if err := validString(archive, "archive"); err != nil {
+		return err
+	}
+	if len(renames) == 0 {
+		return errors.New("renames must not be empty")
+	}
+	cArchive := C.CString(archive)
+	defer C.free(unsafe.Pointer(cArchive))
+	cRenames := make([]C.czarlib_archive_rename, len(renames))
+	for i, rename := range renames {
+		if err := validString(rename.From, "from"); err != nil {
+			return err
+		}
+		if err := validString(rename.To, "to"); err != nil {
+			return err
+		}
+		cRenames[i].from = C.CString(rename.From)
+		cRenames[i].to = C.CString(rename.To)
+		defer C.free(unsafe.Pointer(cRenames[i].from))
+		defer C.free(unsafe.Pointer(cRenames[i].to))
+	}
+	var cBase *C.char
+	if options.Base != nil {
+		if err := validString(*options.Base, "base"); err != nil {
+			return err
+		}
+		cBase = C.CString(*options.Base)
+		defer C.free(unsafe.Pointer(cBase))
+	}
+	secret := func(value []byte) (C.czarlib_bytes, func()) {
+		size := len(value)
+		allocationSize := size
+		if allocationSize == 0 {
+			allocationSize = 1
+		}
+		buffer := C.malloc(C.size_t(allocationSize))
+		if size > 0 {
+			C.memcpy(buffer, unsafe.Pointer(&value[0]), C.size_t(size))
+		}
+		return C.czarlib_bytes{data: (*C.uchar)(buffer), length: C.size_t(size)}, func() {
+			C.czarlib_go_free_secret(buffer, C.size_t(allocationSize))
+		}
+	}
+	var cPassword C.czarlib_bytes
+	var password *C.czarlib_bytes
+	if options.Password != nil {
+		var release func()
+		cPassword, release = secret(options.Password)
+		defer release()
+		password = &cPassword
+	}
+	cPasswords := make([]C.czarlib_commit_password, 0, len(options.Passwords))
+	for commit, value := range options.Passwords {
+		if err := validString(commit, "password commit ID"); err != nil {
+			return err
+		}
+		id := C.CString(commit)
+		defer C.free(unsafe.Pointer(id))
+		bytes, release := secret(value)
+		defer release()
+		cPasswords = append(cPasswords, C.czarlib_commit_password{commit: id, password: bytes})
+	}
+	var passwordEntries *C.czarlib_commit_password
+	if len(cPasswords) > 0 {
+		passwordEntries = &cPasswords[0]
+	}
+	var cAEAD, cScope *C.char
+	if options.AEAD != "" {
+		if err := validString(options.AEAD, "aead"); err != nil {
+			return err
+		}
+		cAEAD = C.CString(options.AEAD)
+		defer C.free(unsafe.Pointer(cAEAD))
+	}
+	if options.EncryptionScope != "" {
+		if err := validString(options.EncryptionScope, "encryption scope"); err != nil {
+			return err
+		}
+		cScope = C.CString(options.EncryptionScope)
+		defer C.free(unsafe.Pointer(cScope))
+	}
+	var message *C.char
+	status := C.czarlib_rename_archive_entries(cArchive, &cRenames[0], C.size_t(len(cRenames)),
+		cBase, password, passwordEntries, C.size_t(len(cPasswords)), cAEAD, cScope, &message)
+	if message != nil {
+		defer C.czarlib_string_free(message)
+	}
+	switch status {
+	case 0:
+		return nil
+	case 1:
+		if message == nil {
+			return errors.New("czarlib operation failed without an error message")
+		}
+		return errors.New(C.GoString(message))
+	case 2:
+		return errors.New("czarlib rejected its arguments or could not allocate output")
+	case 3:
+		if message != nil {
+			return fmt.Errorf("czarlib caught a Rust panic: %s", C.GoString(message))
+		}
+		return errors.New("czarlib caught a Rust panic")
+	default:
+		return fmt.Errorf("czarlib returned unknown status %d", int(status))
+	}
 }
 
 // ReadCustomMetadata returns the effective archive-level metadata map.
@@ -135,19 +316,50 @@ func UndoArchive(request any) (json.RawMessage, error) {
 
 // RemoveCommitsOptions supplies optional output and passwords for retained commits.
 type RemoveCommitsOptions struct {
-	Output    *string           `json:"output,omitempty"`
-	Password  *string           `json:"password,omitempty"`
-	Passwords map[string]string `json:"passwords,omitempty"`
+	Output         *string                  `json:"output,omitempty"`
+	Password       *string                  `json:"password,omitempty"`
+	Passwords      map[string]string        `json:"passwords,omitempty"`
+	PasswordBytes  PasswordBytes            `json:"-"`
+	PasswordsBytes map[string]PasswordBytes `json:"-"`
+}
+
+// PasswordBytes marshals arbitrary password bytes as a JSON number array.
+// Use it in password, new_password, and passwords fields of generic requests.
+type PasswordBytes []byte
+
+func (password PasswordBytes) MarshalJSON() ([]byte, error) {
+	values := make([]int, len(password))
+	for i, value := range password {
+		values[i] = int(value)
+	}
+	return json.Marshal(values)
 }
 
 // RemoveArchiveCommits removes selected commits and reports whether all retained
 // headers were replay-validated. A nil output replaces the source archive.
 func RemoveArchiveCommits(archive string, commits []string, options RemoveCommitsOptions) (bool, error) {
-	request := struct {
-		Archive string   `json:"archive"`
-		Commits []string `json:"commits"`
-		RemoveCommitsOptions
-	}{archive, commits, options}
+	if options.Password != nil && options.PasswordBytes != nil {
+		return false, errors.New("specify password or password bytes, not both")
+	}
+	request := map[string]any{"archive": archive, "commits": commits, "output": options.Output}
+	if options.Password != nil {
+		request["password"] = options.Password
+	} else if options.PasswordBytes != nil {
+		request["password"] = options.PasswordBytes
+	}
+	passwords := make(map[string]any, len(options.Passwords)+len(options.PasswordsBytes))
+	for id, value := range options.Passwords {
+		passwords[id] = value
+	}
+	for id, value := range options.PasswordsBytes {
+		if _, exists := passwords[id]; exists {
+			return false, fmt.Errorf("password for commit %s specified twice", id)
+		}
+		passwords[id] = value
+	}
+	if len(passwords) > 0 {
+		request["passwords"] = passwords
+	}
 	response, err := execute("remove_archive_commits", request)
 	if err != nil {
 		return false, err
@@ -167,6 +379,11 @@ func RemoveArchiveCommits(archive string, commits []string, options RemoveCommit
 // EncryptArchiveCommits encrypts or re-encrypts an inclusive commit range.
 func EncryptArchiveCommits(request any) (json.RawMessage, error) {
 	return execute("encrypt_archive_commits", request)
+}
+
+// ChangeEncryptionForCommits re-encrypts only encrypted commits in the selected range.
+func ChangeEncryptionForCommits(request any) (json.RawMessage, error) {
+	return execute("change_encryption_for_commits", request)
 }
 
 // DecryptArchiveCommits decrypts an inclusive commit range.

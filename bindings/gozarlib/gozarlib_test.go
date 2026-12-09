@@ -2,13 +2,74 @@ package gozarlib
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
+
+func TestProgressCallbacks(t *testing.T) {
+	dir := t.TempDir()
+	source, archive := filepath.Join(dir, "input"), filepath.Join(dir, "archive.zar")
+	destination := filepath.Join(dir, "out")
+	writeFixture(t, source, []byte("new"))
+	call(t, "create_archive", map[string]any{"archive": archive, "paths": []string{source}})
+	writeFixture(t, filepath.Join(destination, "input"), []byte("old"))
+	request := map[string]any{"archive": archive, "destination": destination, "existing": "ask"}
+	var events, prompts atomic.Int32
+	callbacks := ArchiveCallbacks{
+		OnProgress: func(_ ProgressEvent, _ string, _ uint64) error {
+			events.Add(1)
+			return nil
+		},
+		ConfirmOverwrite: func(_ string) (OverwriteDecision, error) {
+			prompts.Add(1)
+			return OverwriteNo, nil
+		},
+	}
+	if _, err := ExecuteWithCallbacks("extract_archive", request, callbacks); err != nil {
+		t.Fatal(err)
+	}
+	if events.Load() == 0 || prompts.Load() != 1 {
+		t.Fatalf("events=%d prompts=%d", events.Load(), prompts.Load())
+	}
+	data, err := os.ReadFile(filepath.Join(destination, "input"))
+	if err != nil || string(data) != "old" {
+		t.Fatalf("skipped output %q: %v", data, err)
+	}
+	callbacks.ConfirmOverwrite = func(string) (OverwriteDecision, error) { return OverwriteYes, nil }
+	if _, err := ExecuteWithCallbacks("extract_archive", request, callbacks); err != nil {
+		t.Fatal(err)
+	}
+	data, err = os.ReadFile(filepath.Join(destination, "input"))
+	if err != nil || string(data) != "new" {
+		t.Fatalf("replaced output %q: %v", data, err)
+	}
+	check := map[string]any{"archive": archive}
+	_, err = ExecuteWithCallbacks("check_archive", check, ArchiveCallbacks{
+		IsCancelled: func() (bool, error) { return true, nil },
+	})
+	if err == nil || !strings.Contains(err.Error(), "cancel") {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
+	marker := errors.New("callback error")
+	_, err = ExecuteWithCallbacks("check_archive", check, ArchiveCallbacks{
+		OnProgress: func(ProgressEvent, string, uint64) error { return marker },
+	})
+	if !errors.Is(err, marker) {
+		t.Fatalf("expected callback error, got %v", err)
+	}
+	_, err = ExecuteWithCallbacks("check_archive", check, ArchiveCallbacks{
+		OnProgress: func(ProgressEvent, string, uint64) error { panic("callback panic") },
+	})
+	if err == nil || !strings.Contains(err.Error(), "callback panic") {
+		t.Fatalf("expected callback panic error, got %v", err)
+	}
+}
 
 func call(t *testing.T, operation string, request any) string {
 	t.Helper()
@@ -78,6 +139,72 @@ func assertMemoryFile(t *testing.T, response, path string, contents []byte) {
 	}
 }
 
+func TestOverlayWorkflow(t *testing.T) {
+	dir := t.TempDir()
+	first, second := filepath.Join(dir, "first"), filepath.Join(dir, "second")
+	base, overlay, combined := filepath.Join(dir, "base.zar"), filepath.Join(dir, "overlay.zar"), filepath.Join(dir, "combined.zar")
+	writeFixture(t, first, []byte("first"))
+	writeFixture(t, second, []byte("second"))
+	call(t, "create_archive", map[string]any{"archive": base, "paths": []string{first}})
+	must := func(_ json.RawMessage, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(CreateOverlayArchive(map[string]any{"base": base, "overlay": overlay}))
+	must(AddOverlay(map[string]any{"base": base, "overlay": overlay, "paths": []string{second}}))
+	must(RemoveOverlayEntries(map[string]any{"base": base, "overlay": overlay, "paths": []string{"first"}}))
+	must(UpdateOverlayCustomMetadata(map[string]any{"base": base, "overlay": overlay, "set": map[string]string{"project": "test"}}))
+	metadata, err := ReadCustomMetadataWithOverlay(map[string]any{"base": base, "overlay": overlay})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, string(metadata), `"project":"test"`)
+	list, err := ListArchiveWithOverlay(map[string]any{"base": base, "overlay": overlay})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, string(list), `"path":"second"`)
+	requireNotContains(t, string(list), `"path":"first"`)
+	must(CombineArchives(map[string]any{"base": base, "overlay": overlay, "destination": combined}))
+	requireContains(t, call(t, "list_archive", map[string]any{"archive": combined}), `"path":"second"`)
+}
+
+func TestDetailedInspection(t *testing.T) {
+	dir := t.TempDir()
+	input, archive := filepath.Join(dir, "first"), filepath.Join(dir, "source.zar")
+	writeFixture(t, input, []byte("first"))
+	call(t, "create_archive", map[string]any{"archive": archive, "paths": []string{input}, "save_modification_time": true})
+	listing, err := ListArchive(map[string]any{"archive": archive, "details": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, string(listing), `"modified_unix_millis":`)
+	requireContains(t, string(listing), `"compression_ratio":`)
+	info, err := InfoArchive(map[string]any{"archive": archive, "include_blocks": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, string(info), `"blocks":[{`)
+	requireContains(t, string(info), `"files_added_or_updated":1`)
+}
+
+func TestChangeEncryptionForCommits(t *testing.T) {
+	dir := t.TempDir()
+	input, archive := filepath.Join(dir, "first"), filepath.Join(dir, "source.zar")
+	writeFixture(t, input, []byte("first"))
+	call(t, "create_archive", map[string]any{"archive": archive, "paths": []string{input}, "password": "old"})
+	_, err := ChangeEncryptionForCommits(map[string]any{
+		"archive": archive, "from_id": "00000001", "to_id": "00000001",
+		"password": "old", "new_password": "new", "strict": true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertMemoryFile(t, call(t, "extract_archive_to_memory", map[string]any{"archive": archive, "password": "new"}), "first", []byte("first"))
+}
+
 func TestDiffArchive(t *testing.T) {
 	dir := t.TempDir()
 	input := filepath.Join(dir, "input.txt")
@@ -119,6 +246,109 @@ func TestRemoveArchiveCommits(t *testing.T) {
 	requireContains(t, call(t, "check_archive", map[string]any{"archive": output}), `"commits":1`)
 	if _, err := RemoveArchiveCommits(archive, []string{"bad"}, RemoveCommitsOptions{}); err == nil {
 		t.Fatal("expected invalid commit to fail")
+	}
+}
+
+func TestRemoveArchiveCommitsBinaryPasswords(t *testing.T) {
+	dir := t.TempDir()
+	first, second := filepath.Join(dir, "first"), filepath.Join(dir, "second")
+	archive, output := filepath.Join(dir, "source.zar"), filepath.Join(dir, "result.zar")
+	writeFixture(t, first, []byte("first"))
+	writeFixture(t, second, []byte("second"))
+	password := PasswordBytes{255, 0, 128}
+	call(t, "create_archive", map[string]any{"archive": archive, "paths": []string{first}, "password": password})
+	call(t, "add_archive", map[string]any{"archive": archive, "paths": []string{second}, "password": password})
+	validated, err := RemoveArchiveCommits(archive, []string{"00000002"}, RemoveCommitsOptions{
+		Output: &output, PasswordsBytes: map[string]PasswordBytes{"00000001": password},
+	})
+	if err != nil || !validated {
+		t.Fatalf("remove commits: validated=%v, error=%v", validated, err)
+	}
+	requireContains(t, call(t, "extract_archive_to_memory", map[string]any{"archive": output, "password": password}), `"first"`)
+	text := "text"
+	if _, err := RemoveArchiveCommits(archive, []string{"00000002"}, RemoveCommitsOptions{Password: &text, PasswordBytes: password}); err == nil {
+		t.Fatal("expected conflicting passwords to fail")
+	}
+}
+
+func TestRenameArchiveEntries(t *testing.T) {
+	dir := t.TempDir()
+	first := filepath.Join(dir, "first")
+	second := filepath.Join(dir, "second")
+	archive := filepath.Join(dir, "source.zar")
+	writeFixture(t, first, []byte("first"))
+	writeFixture(t, second, []byte("second"))
+	call(t, "create_archive", map[string]any{"archive": archive, "paths": []string{first, second}})
+	before, err := os.ReadFile(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, renames := range [][]ArchiveRename{
+		nil, {{From: "../first", To: "new"}}, {{From: "missing", To: "new"}},
+		{{From: "first", To: "second"}}, {{From: "first\x00", To: "new"}},
+	} {
+		if err := RenameArchiveEntries(archive, renames, RenameOptions{}); err == nil {
+			t.Fatalf("expected invalid renames %v to fail", renames)
+		}
+		after, err := os.ReadFile(archive)
+		if err != nil || string(after) != string(before) {
+			t.Fatalf("failed rename changed archive: %v", err)
+		}
+	}
+	if err := RenameArchiveEntries(archive, []ArchiveRename{
+		{From: "first", To: "new-first"}, {From: "second", To: "new-second"},
+	}, RenameOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	current := call(t, "extract_archive_to_memory", map[string]any{"archive": archive})
+	assertMemoryFile(t, current, "new-first", []byte("first"))
+	assertMemoryFile(t, current, "new-second", []byte("second"))
+	previous := call(t, "extract_archive_to_memory", map[string]any{"archive": archive, "to": "00000001"})
+	assertMemoryFile(t, previous, "first", []byte("first"))
+}
+
+func TestRenameArchiveEntriesBinaryPasswords(t *testing.T) {
+	dir := t.TempDir()
+	input := filepath.Join(dir, "input")
+	archive := filepath.Join(dir, "source.zar")
+	writeFixture(t, input, []byte("data"))
+	call(t, "create_archive", map[string]any{"archive": archive, "paths": []string{input}})
+	password := []byte{0, 255, 42}
+	if err := RenameArchiveEntries(archive, []ArchiveRename{{From: "input", To: "moved"}},
+		RenameOptions{Password: password, AEAD: "chacha20-poly1305"}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RenameArchiveEntries(archive, []ArchiveRename{{From: "moved", To: "again"}},
+		RenameOptions{Password: []byte("wrong")}); err == nil {
+		t.Fatal("expected wrong password to fail")
+	}
+	after, err := os.ReadFile(archive)
+	if err != nil || string(after) != string(before) {
+		t.Fatalf("failed rename changed archive: %v", err)
+	}
+	if err := RenameArchiveEntries(archive, []ArchiveRename{{From: "moved", To: "again"}},
+		RenameOptions{Password: []byte{}, Passwords: map[string][]byte{"00000002": password}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := RenameArchiveEntries(archive, []ArchiveRename{{From: "again", To: "final"}},
+		RenameOptions{Passwords: map[string][]byte{"00000002": password, "00000003": {}}}); err != nil {
+		t.Fatal(err)
+	}
+	var commits []struct {
+		HeaderEncrypted bool `json:"header_encrypted"`
+	}
+	if err := json.Unmarshal([]byte(call(t, "info_archive", map[string]any{"archive": archive})), &commits); err != nil {
+		t.Fatal(err)
+	}
+	if len(commits) != 4 || !commits[1].HeaderEncrypted || !commits[2].HeaderEncrypted || commits[3].HeaderEncrypted {
+		t.Fatalf("unexpected encrypted commit headers: %+v", commits)
+	}
+	if string(password) != string([]byte{0, 255, 42}) {
+		t.Fatal("caller-owned password was modified")
 	}
 }
 

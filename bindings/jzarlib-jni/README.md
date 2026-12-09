@@ -1,9 +1,37 @@
 # jzarlib-jni
 
+JSON operations accept passwords as UTF-8 strings or arrays of unsigned byte
+integers for `password`, `new_password`, and `passwords` values. Convert Java
+signed bytes with `Byte.toUnsignedInt` when constructing JSON. See the
+[C JSON password contract](../czarlib/README.md#c-abi-and-error-handling).
+
+`inspectArchiveStream` supports bounded `list`, `metadata`, `extract`,
+`commit_ids`, `resolve_name`, and `materialize` on
+a seekable channel using the C reader API's JSON options and limits. The source
+must remain unchanged, and the channel position is not preserved.
+The `ArchiveCallbacks` overload reports actual bytes read, including repeated
+reads, and supports cooperative cancellation at I/O boundaries. Overwrite
+callbacks are rejected.
+
+Overlay methods `createOverlayArchive`, `saveOverlayArchive`, `combineArchives`,
+`addOverlay`, `removeOverlayEntries`, `listArchiveWithOverlay`,
+`readCustomMetadataWithOverlay`, and `updateOverlayCustomMetadata` take JSON
+requests using the [C schemas](../czarlib/README.md).
+`changeEncryptionForCommits` uses the same JSON fields as
+`encryptArchiveCommits`, but changes only already-encrypted commits.
+List requests accept `"details":true` and info requests accept
+`"include_blocks":true`; see the [C inspection schema](../czarlib/README.md).
+
 `ZarLibrary.removeArchiveCommits(archive, commits, output, password, passwords)`
 removes selected commit IDs and returns whether retained history was replayed.
 `output` and the default password may be null; passwords are byte arrays and
 may contain arbitrary bytes. Callers must clear their own password arrays.
+
+`ZarLibrary.renameArchiveEntries(archive, renames, base, password, passwords,
+aead, encryptionScope)` moves `ArchiveRename(from, to)` paths in one commit.
+`base` selects an overlay base. A non-null byte-array `password` unlocks history
+and encrypts the new commit; `passwords` supplies per-commit history passwords.
+Null algorithm or scope selects the default. Callers must clear their arrays.
 
 `jzarlib-jni` is the Java Native Interface binding to the `czarlib` C ABI. It
 provides the archive operations and JSON contract as the C wrapper: create,
@@ -21,6 +49,15 @@ reference inventory, and `infoArchive` reports per-commit reference counts.
 [C diff schema](../czarlib/README.md).
 `ZarLibrary.updateCommitDetails(requestJson)` edits commit details using the
 [C request schema](../czarlib/README.md).
+
+The `executeJson(operation, request, callbacks)` overload accepts
+`ZarLibrary.ArchiveCallbacks` for progress, cooperative cancellation, and
+interactive overwrite decisions. Individual callbacks may be null. Callbacks
+can run concurrently on native worker threads and must be thread-safe;
+exceptions are reported as the cause of `ZarException`. Cancellation and
+callback errors do not roll back changes already made. Progress values use
+the operation's units (usually bytes, paths for removal); `long` carries the
+unsigned 64-bit native value. Summary event messages contain JSON.
 
 The JNI wrapper provides `readCustomMetadata` and `updateCustomMetadata` for
 archive-level custom key/value metadata. Reading returns the effective values
@@ -183,11 +220,53 @@ try (var archive = Files.newByteChannel(Path.of("new.zar"),
 The final argument is a JSON object. Creation supports `encoding_options`
 (including `block_size` and `compression_level`), `password`, `aead`, and
 `encryption_scope`; extraction supports `password`, per-commit `passwords`,
-and `to`. Streaming creation handles regular files, not filesystem metadata,
-and does not perform cross-file deduplication. Use a fixed block size (64 KiB
+and `to`. Creation supports `directories`, `entries`, and `entry_metadata`
+using the [C streaming schema](../czarlib/README.md#streaming). It does not
+capture filesystem metadata automatically or perform cross-file deduplication.
+Use a fixed block size (64 KiB
 to 32 MiB), not automatic sizing. Failures in the native operation throw
 `ZarException`; I/O callbacks can throw `IOException` or their original
 unchecked exception. Keep password-bearing options private.
+
+`ZarLibrary.CompressedStream` wraps an `InputStream` and/or `OutputStream`.
+It provides byte-array reads and writes, standard input/output stream views,
+explicit `flush`, and block checkpoints. Closing the wrapper or a view releases
+native resources without flushing or closing the caller's streams. Flush
+before waiting for a peer or closing. Calls are serialized; callbacks must not
+reenter the wrapper. Callback exceptions are propagated; stream views wrap
+native `ZarException` failures in `IOException`.
+
+Use `StreamBlockId` checkpoints for caller-coordinated resume, or legacy mode
+for the older format without IDs. Checkpoint UUIDs represent the 16 raw stream
+ID bytes in network order. Resume requires acknowledgements and identical
+replay; checksums do not authenticate or encrypt data. See the
+[streaming guide](../../doc/streaming.md) for recovery details.
+
+#### Recoverable transfer
+
+`sendRecoverableStream` and `receiveRecoverableStream` use the `ZARREC01`
+protocol, not `CompressedStream`. Supply an `InputStream` source or
+`OutputStream` destination and a `RecoveryConnector` that returns a fresh
+`RecoveryConnection` with input and output streams. Each returned connection
+is closed exactly once before reconnecting or returning. If the connector
+throws before returning, it must clean up resources it created. Source and
+destination remain open; the destination is not flushed.
+
+The overloads without options use three total reconnects and a 100 ms delay.
+`StreamRecoveryOptions` accepts a nonnegative reconnect limit and delay in
+milliseconds. `EOFException`, `SocketTimeoutException`, and
+`RecoveryException` with a `RecoveryErrorKind` are retryable for connector
+and transport callbacks; other exceptions are fatal. Ordinary transport EOF
+also triggers a retry. Source and destination errors are never retried.
+Callback exceptions are propagated, and connection-close failures are attached
+as suppressed exceptions. If transfer succeeds but close fails, an
+`IOException` reports the cleanup failure with the close errors suppressed.
+
+Connections must authenticate the same peer on every attempt and set
+appropriate timeouts. Checksums do not encrypt or authenticate the transport.
+An error can leave partial output, so stage it for atomic publication.
+Acknowledgements mean written, not durable; a lost final acknowledgement
+leaves completion uncertain. Recovery state exists only during the call.
 
 ## Examples
 

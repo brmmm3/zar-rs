@@ -1,6 +1,7 @@
 package org.zar.jarlib.jni;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -13,15 +14,116 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 final class ZarLibraryTest {
+    @Test
+    void callbacksAndCancellation() throws Exception {
+        Path directory = Files.createTempDirectory("jni-controls-");
+        try {
+            Path file = directory.resolve("first"), archive = directory.resolve("archive.zar");
+            Files.writeString(file, "first");
+            String create = "{\"archive\":" + quote(archive.toString()) + ",\"paths\":["
+                    + quote(file.toString()) + "]}";
+            AtomicInteger events = new AtomicInteger();
+            var callbacks = new ZarLibrary.ArchiveCallbacks((kind, message, value) -> events.incrementAndGet(),
+                    () -> false, null);
+            ZarLibrary.executeJson("create_archive", create, callbacks);
+            assertTrue(events.get() > 0);
+
+            Path destination = Files.createDirectory(directory.resolve("output"));
+            Files.writeString(destination.resolve("first"), "existing");
+            AtomicInteger confirmations = new AtomicInteger();
+            var overwrite = new ZarLibrary.ArchiveCallbacks(null, null, prompt -> {
+                confirmations.incrementAndGet();
+                return ZarLibrary.OverwriteDecision.NO;
+            });
+            ZarLibrary.executeJson("extract_archive", "{\"archive\":" + quote(archive.toString())
+                    + ",\"destination\":" + quote(destination.toString()) + ",\"existing\":\"ask\"}", overwrite);
+            assertEquals("existing", Files.readString(destination.resolve("first")));
+            assertEquals(1, confirmations.get());
+
+            var cancelled = new ZarLibrary.ArchiveCallbacks(null, () -> true, null);
+            assertThrows(ZarException.class, () -> ZarLibrary.executeJson("check_archive",
+                    "{\"archive\":" + quote(archive.toString()) + "}", cancelled));
+            RuntimeException failure = new RuntimeException("callback failure");
+            var failing = new ZarLibrary.ArchiveCallbacks((kind, message, value) -> { throw failure; }, null, null);
+            ZarException exception = assertThrows(ZarException.class, () -> ZarLibrary.executeJson("check_archive",
+                    "{\"archive\":" + quote(archive.toString()) + "}", failing));
+            assertEquals(failure, exception.getCause());
+        } finally {
+            deleteTree(directory);
+        }
+    }
+
     private static Path testDirectory() throws IOException {
         return Files.createTempDirectory(Path.of("").toAbsolutePath(), "jni-test-");
     }
 
     private static String quote(String value) {
         return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    }
+
+    @Test
+    void jsonBinaryPasswords() throws Exception {
+        Path directory = Files.createTempDirectory("jni-password-");
+        try {
+            Path file = directory.resolve("first"), archive = directory.resolve("archive.zar");
+            Files.writeString(file, "first");
+            String location = "\"archive\":" + quote(archive.toString());
+            ZarLibrary.createArchive("{" + location + ",\"paths\":[" + quote(file.toString())
+                    + "],\"password\":[255,0,128]}");
+            assertTrue(ZarLibrary.listArchive("{" + location
+                    + ",\"passwords\":{\"00000001\":[255,0,128]}}").contains("\"path\":\"first\""));
+            assertThrows(ZarException.class, () -> ZarLibrary.listArchive("{" + location + ",\"password\":[-1]}"));
+        } finally {
+            deleteTree(directory);
+        }
+    }
+
+    @Test
+    void changeEncryptionForCommits() throws Exception {
+        Path directory = Files.createTempDirectory("jni-encryption-");
+        try {
+            Path file = directory.resolve("first"), archive = directory.resolve("archive.zar");
+            Files.writeString(file, "first");
+            String location = "\"archive\":" + quote(archive.toString());
+            ZarLibrary.createArchive("{" + location + ",\"paths\":[" + quote(file.toString()) + "],\"password\":\"old\"}");
+            ZarLibrary.changeEncryptionForCommits("{" + location + ",\"from_id\":\"00000001\",\"to_id\":\"00000001\",\"password\":\"old\",\"new_password\":\"new\",\"strict\":true}");
+            assertTrue(ZarLibrary.listArchive("{" + location + ",\"password\":\"new\"}").contains("\"path\":\"first\""));
+            assertThrows(ZarException.class, () -> ZarLibrary.listArchive("{" + location + ",\"password\":\"old\"}"));
+        } finally {
+            deleteTree(directory);
+        }
+    }
+
+    @Test
+    void overlayWorkflow() throws Exception {
+        Path directory = Files.createTempDirectory("jni-overlay-");
+        try {
+            Path first = directory.resolve("first"), second = directory.resolve("second");
+            Path base = directory.resolve("base.zar"), overlay = directory.resolve("overlay.zar");
+            Path combined = directory.resolve("combined.zar");
+            Files.writeString(first, "first");
+            Files.writeString(second, "second");
+            String pair = "\"base\":" + quote(base.toString()) + ",\"overlay\":" + quote(overlay.toString());
+            ZarLibrary.createArchive("{\"archive\":" + quote(base.toString()) + ",\"paths\":[" + quote(first.toString()) + "]}");
+            assertTrue(ZarLibrary.listArchive("{\"archive\":" + quote(base.toString()) + ",\"details\":true}").contains("\"compression_ratio\":"));
+            assertTrue(ZarLibrary.infoArchive("{\"archive\":" + quote(base.toString()) + ",\"include_blocks\":true}").contains("\"blocks\":[{"));
+            ZarLibrary.createOverlayArchive("{" + pair + "}");
+            ZarLibrary.addOverlay("{" + pair + ",\"paths\":[" + quote(second.toString()) + "]}");
+            ZarLibrary.removeOverlayEntries("{" + pair + ",\"paths\":[\"first\"]}");
+            ZarLibrary.updateOverlayCustomMetadata("{" + pair + ",\"set\":{\"project\":\"test\"}}");
+            assertTrue(ZarLibrary.readCustomMetadataWithOverlay("{" + pair + "}").contains("\"project\":\"test\""));
+            String listing = ZarLibrary.listArchiveWithOverlay("{" + pair + "}");
+            assertTrue(listing.contains("\"path\":\"second\""));
+            assertFalse(listing.contains("\"path\":\"first\""));
+            ZarLibrary.combineArchives("{" + pair + ",\"destination\":" + quote(combined.toString()) + "}");
+            assertEquals(listing, ZarLibrary.listArchive("{\"archive\":" + quote(combined.toString()) + "}"));
+        } finally {
+            deleteTree(directory);
+        }
     }
 
     @Test
@@ -51,6 +153,58 @@ final class ZarLibraryTest {
                     + ",\"password\":\"secret\"}").contains("\"commits\":1"));
             assertThrows(ZarException.class, () -> ZarLibrary.removeArchiveCommits(
                     archive, List.of("00000001"), null, new byte[] {0, (byte) 255}, Map.of()));
+        } finally {
+            deleteTree(directory);
+        }
+    }
+
+    @Test
+    void renamesEntriesWithBinaryPasswords() throws Exception {
+        Path directory = Files.createTempDirectory("jni-rename-");
+        try {
+            Path first = directory.resolve("first");
+            Path second = directory.resolve("second");
+            Path archive = directory.resolve("archive.zar");
+            Files.writeString(first, "first");
+            Files.writeString(second, "second");
+            String archiveJson = quote(archive.toString());
+            ZarLibrary.createArchive("{\"archive\":" + archiveJson
+                    + ",\"paths\":[" + quote(first.toString()) + "," + quote(second.toString()) + "]}");
+            var before = Files.readAllBytes(archive);
+            assertThrows(ZarException.class, () -> ZarLibrary.renameArchiveEntries(archive,
+                    List.of(new ZarLibrary.ArchiveRename("../bad", "new")), null, null, Map.of(), null, null));
+            assertThrows(ZarException.class, () -> ZarLibrary.renameArchiveEntries(archive,
+                    List.of(), null, null, Map.of(), null, null));
+            assertThrows(ZarException.class, () -> ZarLibrary.renameArchiveEntries(archive,
+                    List.of(new ZarLibrary.ArchiveRename("first", "new")),
+                    directory.resolve("missing-base.zar"), null, Map.of(), null, null));
+            assertThrows(IllegalArgumentException.class, () -> ZarLibrary.renameArchiveEntries(archive,
+                    List.of(new ZarLibrary.ArchiveRename("first\0", "new")), null, null, Map.of(), null, null));
+            assertArrayEquals(before, Files.readAllBytes(archive));
+            ZarLibrary.renameArchiveEntries(archive, List.of(
+                    new ZarLibrary.ArchiveRename("first", "moved"),
+                    new ZarLibrary.ArchiveRename("second", "other")), null, null, Map.of(), null, null);
+            assertTrue(ZarLibrary.extractArchiveToMemory("{\"archive\":" + archiveJson + "}")
+                    .contains("\"moved\":[102,105,114,115,116]"));
+            assertTrue(ZarLibrary.extractArchiveToMemory("{\"archive\":" + archiveJson
+                    + ",\"to\":\"00000001\"}").contains("\"first\":[102,105,114,115,116]"));
+            byte[] binary = {0, (byte) 255, 42};
+            ZarLibrary.renameArchiveEntries(archive, List.of(new ZarLibrary.ArchiveRename("moved", "encrypted")),
+                    null, binary, Map.of(), "chacha20-poly1305", null);
+            before = Files.readAllBytes(archive);
+            assertThrows(ZarException.class, () -> ZarLibrary.renameArchiveEntries(archive,
+                    List.of(new ZarLibrary.ArchiveRename("encrypted", "again")),
+                    null, new byte[] {1}, Map.of(), null, null));
+            assertArrayEquals(before, Files.readAllBytes(archive));
+            ZarLibrary.renameArchiveEntries(archive, List.of(new ZarLibrary.ArchiveRename("encrypted", "again")),
+                    null, new byte[0], Map.of("00000003", binary), null, null);
+            ZarLibrary.renameArchiveEntries(archive, List.of(new ZarLibrary.ArchiveRename("again", "final")),
+                    null, null, Map.of("00000003", binary, "00000004", new byte[0]), null, null);
+            String info = ZarLibrary.infoArchive("{\"archive\":" + archiveJson + "}");
+            assertEquals(2, info.split("\"header_encrypted\":true", -1).length - 1);
+            assertEquals(3, info.split("\"header_encrypted\":false", -1).length - 1);
+            assertTrue(ZarLibrary.checkArchive("{\"archive\":" + archiveJson + "}").contains("\"commits\":5"));
+            assertArrayEquals(new byte[] {0, (byte) 255, 42}, binary);
         } finally {
             deleteTree(directory);
         }

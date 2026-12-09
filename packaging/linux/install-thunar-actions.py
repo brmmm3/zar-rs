@@ -7,8 +7,50 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
+LEGACY_COMMANDS = {
+    "2026061001": "zarg --context create -- %F",
+    "2026061004": "zarg --context open -- %F",
+    "2026061005": "zarg --context extract-here -- %F",
+    "2026061006": "zarg --context extract-to -- %F",
+    "2026061007": "zarg --context convert-to-zar -- %F",
+    "2026061009": "zarmount --ask %f",
+}
+DEPRECATED_ACTION_COMMANDS = {
+    "2026061010": {
+        "zarg --context convert-to-zar -- %F",
+        "zarg-context zarg zarmount convert-to-zar %F",
+    }
+}
+
+
+def merge_actions(existing: ET.Element, incoming: ET.Element) -> None:
+    for action in list(existing.findall("action")):
+        identity = action.findtext("unique-id")
+        if action.findtext("command") in DEPRECATED_ACTION_COMMANDS.get(identity, set()):
+            existing.remove(action)
+
+    installed = {
+        node.findtext("unique-id"): node for node in existing.findall("action")
+    }
+    for action in incoming.findall("action"):
+        identity = action.findtext("unique-id")
+        previous = installed.get(identity)
+        if previous is None:
+            existing.append(action)
+            installed[identity] = action
+        elif (
+            identity in LEGACY_COMMANDS
+            and (command := previous.find("command")) is not None
+            and command.text == LEGACY_COMMANDS[identity]
+        ):
+            command.text = action.findtext("command")
+            patterns = previous.find("patterns")
+            if patterns is not None and patterns.text in ("*.zar", "*"):
+                patterns.text = action.findtext("patterns")
+
+
 def main() -> None:
-    source = Path("/usr/share/zar-rs/thunar-uca.xml")
+    source = Path(__file__).resolve().parent.parent / "share/zar-rs/thunar-uca.xml"
     target = Path.home() / ".config/Thunar/uca.xml"
     parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
     incoming = ET.parse(source).getroot()
@@ -19,14 +61,7 @@ def main() -> None:
     else:
         existing = ET.Element("actions")
 
-    identities = {
-        node.findtext("unique-id") for node in existing.findall("action")
-    }
-    for action in incoming.findall("action"):
-        identity = action.findtext("unique-id")
-        if identity not in identities:
-            existing.append(action)
-            identities.add(identity)
+    merge_actions(existing, incoming)
 
     target.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary_name = tempfile.mkstemp(

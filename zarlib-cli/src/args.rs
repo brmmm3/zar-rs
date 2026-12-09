@@ -1022,7 +1022,7 @@ pub(crate) enum Command {
         #[arg(
             long = "metadata",
             alias = "preserve-metadata",
-            help = "Restore platform-specific owner, group, and permissions"
+            help = "Restore recorded timestamps and platform-specific owner, group, and permissions"
         )]
         metadata: bool,
         #[arg(

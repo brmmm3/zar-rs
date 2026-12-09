@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Benchmark archivers with the Linux 4.0.1 and precompiled 6.1.1 ZAR datasets.
+"""Benchmark archivers with Linux 4.0.1 and precompiled Linux 6.18.67 ZAR datasets.
 
 Every format is measured with a hot file cache (the source tree is read once
 beforehand) and, when running with root/administrator rights, with a cold cache
@@ -90,7 +90,7 @@ PARTIAL_FILES = (
     "lib/xz/xz_dec_test.c",
     "tools/perf/util/build-id.h",
 )
-KERNEL_NAME = "linux-6.1.1"
+KERNEL_NAME = "linux-6.18.67-built"
 DATASET_URL = "https://media.githubusercontent.com/media/brmmm3/zar-rs/master/testdata"
 KERNEL_PARTIAL_FILES = ("Makefile", "COPYING", "kernel/sched/core.c")
 DUPLICATES_PARTIAL_FILES = (
@@ -118,7 +118,7 @@ DATASET_DESCRIPTIONS = {
     "icons": "icon collection from a ZAR archive",
     "duplicates": "duplicate icon tree from a ZAR archive",
     SOURCE_NAME: "Linux 4.0.1 source tree from a ZAR archive",
-    KERNEL_NAME: "precompiled Linux kernel tree from a ZAR archive",
+    KERNEL_NAME: "precompiled Linux 6.18.67 kernel tree from a ZAR archive",
 }
 ENCRYPTED_PASSWORD = secrets.token_urlsafe(24)
 PROMPT_RE = re.compile(rb"(?im)^[^\r\n]*(?:password|passphrase)[^\r\n]*:\s*$")
@@ -227,9 +227,44 @@ def _cpu_model() -> str:
     return "Not reported by operating system"
 
 
+def _linux_backing_devices(block: Path) -> list[Path]:
+    pending = [block]
+    visited: set[Path] = set()
+    devices: set[Path] = set()
+    while pending:
+        block = pending.pop()
+        try:
+            block = block.resolve(strict=True)
+        except OSError:
+            devices.add(block)
+            continue
+        if (block / "partition").is_file():
+            block = block.parent
+        if block in visited:
+            continue
+        visited.add(block)
+        try:
+            slaves = list((block / "slaves").iterdir())
+        except OSError:
+            slaves = []
+        if slaves:
+            pending.extend(slaves)
+        else:
+            devices.add(block)
+    return sorted(devices or {block}, key=lambda device: str(device))
+
+
 def _linux_storage_info(location: str, path: Path) -> StorageInfo:
     try:
-        device_number = path.stat().st_dev
+        candidate = path
+        while True:
+            try:
+                device_number = candidate.stat().st_dev
+                break
+            except FileNotFoundError:
+                if candidate.parent == candidate or candidate.is_symlink():
+                    raise
+                candidate = candidate.parent
     except OSError as error:
         return StorageInfo(
             location,
@@ -265,19 +300,26 @@ def _linux_storage_info(location: str, path: Path) -> StorageInfo:
         "1": "HDD / rotational",
     }.get(rotational, "Unknown (rotation status not exposed)")
 
-    model = "Not reported"
-    for candidate in (
-        block / "device" / "model",
-        block / "device" / "name",
-        block / "model",
-    ):
-        try:
-            value = candidate.read_text(encoding="utf-8", errors="replace").strip()
-        except OSError:
-            continue
-        if value:
-            model = " ".join(value.split())
-            break
+    backing_devices = _linux_backing_devices(block)
+    models = []
+    for backing in backing_devices:
+        model = "Not reported"
+        for candidate in (
+            backing / "device" / "model",
+            backing / "device" / "name",
+            backing / "model",
+        ):
+            try:
+                value = candidate.read_text(encoding="utf-8", errors="replace").strip()
+            except OSError:
+                continue
+            if value:
+                model = " ".join(value.split())
+                break
+        models.append(f"{backing.name}: {model}" if len(backing_devices) > 1 else model)
+    model = "; ".join(models)
+    if backing_devices != [block]:
+        device += f" (backing: {', '.join(backing.name for backing in backing_devices)})"
     return StorageInfo(location, media_type, model, device)
 
 
@@ -1100,6 +1142,17 @@ def _remove_with_retry(path: Path, max_attempts: int = 5) -> None:
             time.sleep(0.5)
 
 
+def _replace_dataset_with_retry(source: Path, destination: Path, max_attempts: int = 5) -> None:
+    for attempt in range(max_attempts):
+        try:
+            source.replace(destination)
+            return
+        except OSError as error:
+            if os.name != "nt" or error.winerror not in (5, 32, 33) or attempt == max_attempts - 1:
+                raise
+            time.sleep(0.5)
+
+
 def source_manifest(source_dir: Path) -> tuple[list[tuple[str, int]], list[str], int]:
     print("Generating source manifest...")
     files: list[tuple[str, int]] = []
@@ -1436,6 +1489,7 @@ def compress_tar(
             "cms",
             "-encrypt",
             "-binary",
+            "-stream",
             "-aes-256-gcm",
             "-in",
             str(compressed),
@@ -2090,8 +2144,9 @@ The time-series charts plot CPU and RAM on separate axes for compression and
 extraction, with one line per archive format (solid = plain, dashed = encrypted).
 The CPU model and operating system are collected from the host. Storage details
 describe the volumes holding the source/archive files and extraction output.
-The operating system may not expose physical media behind virtual or layered
-storage; such cases are identified as unknown or non-rotational/possibly virtual.
+On Linux, visible backing block devices are followed through layered storage.
+The operating system may not expose physical media; such cases are identified
+as unknown or non-rotational/possibly virtual.
 
 ## Method
 
@@ -2353,21 +2408,22 @@ def ensure_dataset_source(binary: Path, dataset_name: str) -> Path:
             command.append("--symlinks")
         command.extend([str(archive), "--output", temporary])
         run_command(command, cwd=TESTRESULTS)
-        extracted_source = Path(temporary) / dataset_name
+        archive_root = "linux-6.18.67" if dataset_name == KERNEL_NAME else dataset_name
+        extracted_source = Path(temporary) / archive_root
         if not extracted_source.is_dir():
             raise RuntimeError(
-                f"Dataset archive {archive} did not extract {dataset_name}/"
+                f"Dataset archive {archive} did not extract {archive_root}/"
             )
         if (
             dataset_name == KERNEL_NAME
             and not (extracted_source / "init" / "main.o").is_file()
         ):
             raise RuntimeError(
-                f"Precompiled Linux kernel archive is missing {dataset_name}/init/main.o"
+                f"Precompiled Linux kernel archive is missing {archive_root}/init/main.o"
             )
         if source_dir.exists():
             _rmtree_with_retry(source_dir)
-        extracted_source.replace(source_dir)
+        _replace_dataset_with_retry(extracted_source, source_dir)
     marker.write_text(f"{archive_hash}\n", encoding="ascii")
     return source_dir
 

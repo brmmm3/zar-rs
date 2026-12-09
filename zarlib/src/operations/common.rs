@@ -161,7 +161,10 @@ pub trait Progress: Send + Sync {
     fn is_interactive(&self) -> bool {
         false
     }
-    fn warning(&self, _message: &str) {}
+    /// Report a warning; the default writes it to standard error.
+    fn warning(&self, message: &str) {
+        eprintln!("{message}");
+    }
     fn confirm_overwrite(
         &self,
         prompt: &str,
@@ -176,6 +179,51 @@ pub trait Progress: Send + Sync {
     }
     fn confirm(&self, _prompt: &str) -> Result<bool, Box<dyn std::error::Error>> {
         Err("interactive confirmation is unavailable".into())
+    }
+}
+
+/// Reports bytes read and checks cooperative cancellation at reader I/O boundaries.
+///
+/// Reads can revisit the same bytes, so advances are I/O volume, not unique
+/// archive bytes. CPU-bound work between reads is not interruptible.
+pub struct ProgressReader<'a, R> {
+    reader: &'a mut R,
+    progress: Option<&'a dyn Progress>,
+}
+
+impl<'a, R> ProgressReader<'a, R> {
+    pub fn new(reader: &'a mut R, progress: Option<&'a dyn Progress>) -> Self {
+        Self { reader, progress }
+    }
+
+    pub fn check_cancelled(&self) -> std::io::Result<()> {
+        if self.progress.is_some_and(Progress::is_cancelled) {
+            return Err(std::io::Error::other("operation cancelled"));
+        }
+        Ok(())
+    }
+}
+
+impl<R: std::io::Read> std::io::Read for ProgressReader<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.check_cancelled()?;
+        let count = self.reader.read(buf)?;
+        if count > 0
+            && let Some(progress) = self.progress
+        {
+            progress.advance(count as u64);
+        }
+        self.check_cancelled()?;
+        Ok(count)
+    }
+}
+
+impl<R: std::io::Seek> std::io::Seek for ProgressReader<'_, R> {
+    fn seek(&mut self, position: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.check_cancelled()?;
+        let result = self.reader.seek(position)?;
+        self.check_cancelled()?;
+        Ok(result)
     }
 }
 

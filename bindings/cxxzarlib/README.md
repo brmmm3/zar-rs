@@ -1,5 +1,15 @@
 # cxxzarlib
 
+JSON `password`, `new_password`, and `passwords` values accept UTF-8 strings
+or arrays of byte integers, including non-UTF-8 values and NUL. See the
+[C JSON password contract](../czarlib/README.md#c-abi-and-error-handling).
+
+Include `cxxzarlib/controls.hpp` to call `execute_json_with_callbacks` with
+progress, cancellation and overwrite callbacks. Callbacks may run concurrently;
+exceptions are rethrown after the operation returns. See the
+[C callback contract](../czarlib/include/czarlib.h) for supported operations,
+event meanings and partial-output caveats.
+
 `cxxzarlib` provides a C++ interface to `zarlib` using the
 [CXX bridge](https://cxx.rs/). It exposes the same JSON operation dispatcher as
 [`czarlib`](../czarlib/README.md), but uses `rust::Str`, `rust::String`, and
@@ -10,6 +20,14 @@ filters, and archive semantics are shared with `czarlib`. Create and Add
 requests may include `.zip`, `.7z`, `.tar`, `.tar.gz`, or `.tgz` source paths;
 their contents are imported into the resulting ZAR using the source archive's
 internal paths.
+
+Overlay workflows are available through `execute_json`, including `add_overlay`,
+`remove_overlay_entries`, `list_archive_with_overlay`, overlay metadata and
+`combine_archives`; their request schemas are in the C binding guide.
+The dispatcher also supports encrypted removal and join and
+`change_encryption_for_commits` using those same schemas.
+For inspection, use `details: true` in list requests and `include_blocks: true`
+in info requests; see the [C schema](../czarlib/README.md).
 
 Call `execute_json("cross_commit_references", request)` to enumerate references;
 the request and result are described in the C binding guide.
@@ -94,7 +112,7 @@ BRIDGE_INCLUDE=$(find target/debug/build/cxxzarlib-* \
 CXX_INCLUDE=$(find "$HOME/.cargo/registry/src" \
   -path '*/cxx-*/include' -type d -print -quit)
 c++ -std=c++17 -Wall -Wextra -Werror \
-  -I "$BRIDGE_INCLUDE" -I "$CXX_INCLUDE" \
+  -I bindings/cxxzarlib/include -I "$BRIDGE_INCLUDE" -I "$CXX_INCLUDE" \
   bindings/cxxzarlib/tests/test_cpp_api.cpp target/debug/libcxxzarlib.a \
   -ldl -lpthread -lm -o /tmp/cxxzarlib-test
 /tmp/cxxzarlib-test
@@ -116,6 +134,32 @@ Block IDs support caller-coordinated resume at block boundaries; legacy mode
 does not provide IDs. Checksums do not authenticate or encrypt the data.
 See the [streaming guide](../../doc/streaming.md) for recovery requirements.
 
+### Automatic recovery
+
+`send_recoverable_stream(source, connector, options)` and
+`receive_recoverable_stream(destination, connector, options)` use the separate
+`ZARREC01` protocol, not `CompressedStream`. A `RecoveryConnector` returns a
+fresh `std::unique_ptr<RecoveryConnection>` for each connection. Implement its
+`read`, `write`, `flush`, and `close` methods; reads and writes may be short,
+zero read means EOF, and a zero write fails. The connector must authenticate
+the same peer each time and set transport timeouts. Its connection is closed
+before reconnecting or returning, then destroyed. Source and destination remain
+caller-owned; the destination is not flushed.
+
+`StreamRecoveryOptions` defaults to three reconnects and a 100 ms delay;
+zero reconnects disables retries. Throw `std::system_error` with a
+corresponding `std::errc` for retryable broken pipe, connection aborted,
+reset or refused, not connected, timeout, or would-block errors. Unexpected
+EOF also triggers reconnection. Other exceptions fail the transfer and are
+re-thrown. If `close` fails, `RecoveryError` exposes the optional transfer
+exception, each recorded close exception, and whether recording a close
+exception failed. These can be inspected with `std::rethrow_exception`.
+
+Acknowledgements confirm writes, not durability; a lost final acknowledgement
+can leave completion uncertain. Errors can leave partial output. Recovery
+state is in memory only, and the protocol supplies neither encryption nor
+authentication. See the [streaming guide](../../doc/streaming.md#library-apis).
+
 The generated header declares:
 
 ```cpp
@@ -131,6 +175,14 @@ history was replay-validated. `RemoveCommitsOptions` uses `has_output` and
 `has_password` to distinguish absent values from empty ones; `password` and
 each `CommitPassword::password` are arbitrary bytes. Without an output path the
 input is replaced. Callers must protect and clear their own password buffers.
+
+`rename_archive_entries(archive, renames, options)` moves a nonempty
+`rust::Vec<ArchiveRename>` in one commit. `RenameOptions::has_base` selects an
+overlay base. `has_password` distinguishes an absent password from an empty
+one: the supplied bytes unlock history and encrypt the new commit. The
+`passwords` list supplies per-commit history passwords; `aead` and
+`encryption_scope` select encryption, with empty strings using the C defaults.
+Password buffers remain caller-owned and must be cleared by the caller.
 
 Call it with any operation and JSON request supported by the C binding. Every
 operation and its fields are documented in
@@ -197,6 +249,14 @@ The native wrapper in `include/cxxzarlib/stream.hpp` provides
 streaming ABI in `czarlib`, is built into `libcxxzarlib.a`, and does not
 change the existing CXX bridge.
 
+`inspect_archive_stream` supports bounded `list`, `metadata`, `extract`,
+`commit_ids`, `resolve_name`, and `materialize`
+on a seekable input stream, using the C reader API's JSON options and limits.
+The source must remain unchanged, and its position is not preserved.
+The overload accepting `ArchiveCallbacks` supports progress and cancellation.
+Advance events count actual bytes read, including repeated reads; cancellation
+is cooperative at I/O boundaries. Overwrite callbacks are rejected.
+
 ```cpp
 #include "cxxzarlib/stream.hpp"
 #include <sstream>
@@ -213,14 +273,15 @@ archive paths; the readers and archive/output streams must remain alive during
 the call. The archive must start at offset zero and be seekable: creation
 requires an initially empty writable archive (not append mode), and extraction
 requires a readable archive. Use binary mode with file streams. Inputs and
-extraction output need not be seekable. Creation handles regular files, not
-filesystem metadata or deduplication. Transfers are bounded to 64 KiB per C++
+extraction output need not be seekable. Creation does not capture filesystem
+metadata automatically or deduplicate. Transfers are bounded to 64 KiB per C++
 callback; the Rust implementation buffers compression blocks, not entire files.
 
 An optional JSON object uses the C streaming options: creation accepts
 `encoding_options` (including `block_size` and `compression_level`), `password`,
 `aead`, and `encryption_scope`; extraction accepts `password`, `passwords`,
-and `to`. For example:
+and `to`. Creation also accepts `directories`, `entries`, and `entry_metadata`
+using the [C streaming schema](../czarlib/README.md#streaming). For example:
 
 ```cpp
 auto options = R"({"encoding_options":{"block_size":65536},"password":"secret","aead":"aes-256-gcm","encryption_scope":"header-and-data"})";

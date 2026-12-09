@@ -47,6 +47,18 @@ Each header frame begins at the offset named by the container or a commit
 link. Its fixed fields are followed by the encryption descriptor and the
 compressed (and, when configured, encrypted) logical-header payload.
 
+Descriptor extension `0x81` stores the public commit name as 1–64 ASCII
+letters, digits, underscores, or periods; an empty value denotes an unnamed
+commit. At most one such extension is allowed. The name is also retained in
+the logical header for older readers, and both copies must agree when the
+logical header is readable. Legacy headers without this extension keep their
+original behavior; an encrypted legacy name requires its password until the
+commit is rewritten. The extension is authenticated as header AEAD associated
+data when the header is encrypted, but cannot be authenticated until it is
+unlocked. Names in unencrypted headers, including data-only encryption, have
+no cryptographic authentication. Do not trust public names without verifying
+an encrypted header or authenticating the archive externally.
+
 ```mermaid
 flowchart LR
   commit_header["Commit header<br/>22 bytes"] --> compressed_len["compressed_header_len<br/>u32"]

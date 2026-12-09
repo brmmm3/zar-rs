@@ -34,7 +34,11 @@ rustPlatform.buildRustPackage {
       ./zarg-mime.xml
       ./dolphin-files.desktop
       ./dolphin-archives.desktop
+      ./dolphin-zar.desktop
+      ./dolphin-convert.desktop
+      ../context-action.sh
       ./nautilus-script.sh
+      ./nautilus-convert-extension.py
       ./thunar-uca.xml
       ./install-thunar-actions.py
     ];
@@ -79,10 +83,16 @@ rustPlatform.buildRustPackage {
     install -Dm644 zarlib-gui/assets/zarg-icon.png "$out/share/icons/hicolor/256x256/apps/zarg.png"
     install -Dm644 zarlib-gui/assets/zarg-error.png "$out/share/icons/hicolor/64x64/apps/zarg-error.png"
     install -Dm644 zarlib-gui/assets/application-x-zar.png "$out/share/icons/hicolor/64x64/mimetypes/application-x-zar.png"
-    install -Dm644 packaging/linux/zarg-mime.xml "$out/share/mime/packages/zar-rs.xml"    install -Dm644 packaging/linux/dolphin-files.desktop \
+    install -Dm644 packaging/linux/zarg-mime.xml "$out/share/mime/packages/zar-rs.xml"
+    install -Dm644 packaging/linux/dolphin-files.desktop \
       "$out/share/kio/servicemenus/zarg-files.desktop"
     install -Dm644 packaging/linux/dolphin-archives.desktop \
       "$out/share/kio/servicemenus/zarg-archives.desktop"
+    install -Dm644 packaging/linux/dolphin-zar.desktop \
+      "$out/share/kio/servicemenus/zarg-zar.desktop"
+    install -Dm644 packaging/linux/dolphin-convert.desktop \
+      "$out/share/kio/servicemenus/zarg-convert.desktop"
+    install -Dm755 packaging/context-action.sh "$out/bin/zarg-context"
     install -Dm755 packaging/linux/nautilus-script.sh \
       "$out/libexec/zar-rs/nautilus-script"
     install -Dm644 packaging/linux/thunar-uca.xml \
@@ -94,12 +104,15 @@ rustPlatform.buildRustPackage {
       "ZAR - Open Archive" \
       "ZAR - Extract here" \
       "ZAR - Extract to..." \
+      "ZAR - Extract to archive folder" \
+      "ZAR - Test Archive" \
       "ZAR - Create Archive..." \
-      "ZAR - Convert to ZAR" \
       "ZAR - Mount Archive"; do
       ln -s "$out/libexec/zar-rs/nautilus-script" \
         "$out/share/nautilus/scripts/$script_name"
     done
+    install -Dm644 packaging/linux/nautilus-convert-extension.py \
+      "$out/share/nautilus-python/extensions/zar_rs_convert.py"
     wrapProgram "$out/bin/zarg" --prefix LD_LIBRARY_PATH : ${
       lib.makeLibraryPath [
         libGL

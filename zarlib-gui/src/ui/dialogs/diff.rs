@@ -409,6 +409,15 @@ mod tests {
     }
 
     #[test]
+    fn size_delta_formats_signs_and_large_units() {
+        assert_eq!(format_size_delta(0), "0 B");
+        assert_eq!(format_size_delta(-1), "-1 B");
+        assert_eq!(format_size_delta(1024), "+1.00 KiB");
+        assert_eq!(format_size_delta(-1024 * 1024), "-1.00 MiB");
+        assert!(format_size_delta(i128::MAX).ends_with(" YiB"));
+    }
+
+    #[test]
     fn commit_range_is_inclusive_and_rejects_reversed_or_unknown_ids() {
         let ids = vec!["first".to_owned(), "middle".to_owned(), "last".to_owned()];
         assert_eq!(range_indices(&ids, "first", "last"), Some((0, 2)));
@@ -532,5 +541,114 @@ mod tests {
         }
         output.drop_without_applying_deltas();
         assert!(texts.iter().any(|text| text == "locked header"));
+    }
+
+    #[test]
+    fn entry_rendering_handles_empty_and_each_optional_size_shape() {
+        let context = egui::Context::default();
+        let empty = std::collections::BTreeMap::new();
+        let mut entries = std::collections::BTreeMap::new();
+        for (path, old_size, new_size) in [
+            ("both", Some(1), Some(2)),
+            ("old", Some(3), None),
+            ("new", None, Some(4)),
+            ("neither", None, None),
+        ] {
+            entries.insert(
+                ArchivePath::new(path).unwrap(),
+                operations::DiffEntry { old_size, new_size },
+            );
+        }
+        let output = context.run_ui(egui::RawInput::default(), |ui| {
+            render_diff_entries(ui, "Empty", &empty, '+');
+            render_diff_entries(ui, "Entries", &entries, '*');
+        });
+        output.drop_without_applying_deltas();
+    }
+
+    #[test]
+    fn contents_repair_invalid_ranges_and_show_waiting_state() {
+        let context = egui::Context::default();
+        let icons = IconCache::default();
+        let ids = vec!["first".to_owned(), "second".to_owned()];
+        let mut state = DiffDialog {
+            from_id: "missing".into(),
+            to_id: "first".into(),
+            ..Default::default()
+        };
+        let output = context.run_ui(egui::RawInput::default(), |ui| {
+            assert!(render_diff_contents(
+                ui,
+                &mut state,
+                &ids,
+                &BTreeMap::new(),
+                &BTreeSet::new(),
+                &BTreeMap::new(),
+                &icons,
+            ));
+        });
+        output.drop_without_applying_deltas();
+        assert_eq!(state.to_id, state.from_id);
+
+        state.from_id.clone_from(&ids[0]);
+        state.to_id.clone_from(&ids[0]);
+        let (_sender, receiver) = mpsc::channel();
+        state.receiver = Some(receiver);
+        let output = context.run_ui(egui::RawInput::default(), |ui| {
+            assert!(!render_diff_contents(
+                ui,
+                &mut state,
+                &ids,
+                &BTreeMap::new(),
+                &BTreeSet::new(),
+                &BTreeMap::new(),
+                &icons,
+            ));
+        });
+        output.drop_without_applying_deltas();
+    }
+
+    #[test]
+    fn polling_handles_empty_completed_and_disconnected_workers() {
+        let context = egui::Context::default();
+        let mut app = ZargApp::default();
+        let (sender, receiver) = mpsc::channel();
+        app.diff_dialog.receiver = Some(receiver);
+        app.poll_diff_dialog(&context);
+        assert!(app.diff_dialog.receiver.is_some());
+
+        sender.send(Ok(operations::DiffResult::default())).unwrap();
+        app.poll_diff_dialog(&context);
+        assert!(app.diff_dialog.receiver.is_none());
+        assert!(matches!(app.diff_dialog.result.as_ref(), Some(Ok(_))));
+
+        let (sender, receiver) = mpsc::channel();
+        app.diff_dialog.receiver = Some(receiver);
+        drop(sender);
+        app.poll_diff_dialog(&context);
+        assert!(matches!(
+            app.diff_dialog.result.as_ref(),
+            Some(Err(message)) if message == "Diff worker stopped unexpectedly."
+        ));
+    }
+
+    #[test]
+    fn diff_dialog_renders_in_a_headless_frame_and_respects_closed_state() {
+        let context = egui::Context::default();
+        let mut app = ZargApp::default();
+        app.render_diff_dialog(&context);
+        app.diff_dialog.open = true;
+        let output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(900.0, 700.0),
+                )),
+                ..Default::default()
+            },
+            |ui| app.render_diff_dialog(ui.ctx()),
+        );
+        output.drop_without_applying_deltas();
+        assert!(app.diff_dialog.open);
     }
 }
