@@ -1,13 +1,16 @@
 name: CoreZAR
 
-# Full platform matrix for the CoreZAR Swift package (Package.swift, bindings/swift/).
-# It builds czarlib from source for every platform and architecture, so it is
-# slow and only runs on demand. ci.yml runs a quick Linux build on every PR.
+# Full platform matrix for the CoreZAR Swift package (bindings/Package.swift,
+# bindings/swift/). The Linux package build and tests also run in ci.yml.
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    working-directory: bindings
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref_name }}

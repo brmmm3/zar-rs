@@ -30,7 +30,8 @@ Extra cargo arguments are passed through, e.g. -- --no-default-features
 EOF
 }
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+PACKAGE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+REPO_ROOT="$(cd "$PACKAGE_ROOT/.." && pwd)"
 target=""
 profile="release"
 output=""
@@ -86,12 +87,12 @@ platform="$(platform_of "$target")"
 # SwiftPM cannot tell glibc from musl (both are .linux), so musl libraries get a
 # per-triple directory that is selected explicitly with COREZAR_LIB_DIR.
 if [[ "$platform" == linux-musl ]]; then
-    default_output="$ROOT/target/swift/$target"
+    default_output="$PACKAGE_ROOT/target/swift/$target"
 else
-    default_output="$ROOT/target/swift/$platform"
+    default_output="$PACKAGE_ROOT/target/swift/$platform"
 fi
 output="${output:-$default_output}"
-target_dir="${CARGO_TARGET_DIR:-$ROOT/target}"
+target_dir="${CARGO_TARGET_DIR:-$REPO_ROOT/target}"
 
 # Match the deployment targets declared in Package.swift to avoid linker warnings.
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
@@ -107,7 +108,7 @@ library_name() {
 # native-static-libs note in LOGFILE.
 build() {
     local triple="$1" log="$2"
-    local args=(rustc --locked -p czarlib --crate-type staticlib --target "$triple")
+    local args=(rustc --locked --manifest-path "$REPO_ROOT/Cargo.toml" -p czarlib --crate-type staticlib --target "$triple")
     [[ "$profile" == "release" ]] && args+=(--release)
     # The mimalloc feature is unavailable on WASI (as in wasizarlib), and the
     # Swift Static Linux SDK (musl) already links mimalloc as the system

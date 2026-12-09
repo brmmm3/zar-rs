@@ -6,8 +6,11 @@ operations are methods on `ZARArchive`, options and results are structs and
 enums, commit IDs are `CommitID` values, errors are thrown as `ZARError`, and
 streaming uses Swift reader/writer protocols.
 
-The manifest is [`Package.swift`](../Package.swift) in the repository root; all
-Swift sources, tests, and build scripts are in this directory.
+The manifest is [`Package.swift`](../Package.swift) in the `bindings/` package
+root; all Swift sources, tests, and build scripts are in this directory.
+
+Unless stated otherwise, run SwiftPM commands from `bindings/`, the package
+root.
 
 No binaries are distributed. The native library is always compiled from the
 Rust sources in this repository on the machine that builds the Swift package.
@@ -34,17 +37,17 @@ Rust sources in this repository on the machine that builds the Swift package.
 
 ## Build
 
-From the repository root, build the native library for the host and then the
-package:
+From the repository root, build the native library and package:
 
 ```sh
+cd bindings
 swift/Scripts/build-czarlib.sh
 swift build
 swift test
 ```
 
 `build-czarlib.sh` runs `cargo rustc -p czarlib --crate-type staticlib` and
-copies the static library to `target/swift/<platform>/` together with
+copies the static library to `bindings/target/swift/<platform>/` together with
 `native-static-libs.txt`, the system libraries reported by `rustc`.
 `Package.swift` links from that directory, so applications are self-contained:
 there is no `czarlib` shared library to deploy.
@@ -213,17 +216,18 @@ GIT_LFS_SKIP_SMUDGE=1 git submodule add https://github.com/brmmm3/zar-rs.git Ven
 Swift package does not need. Whoever clones the app later runs
 `git clone --recurse-submodules` (or `git submodule update --init`).
 
-Build the native library inside the submodule. The results stay in the
-submodule (`target/swift/` and `swift/XCFrameworks/`), which Git ignores:
+Build the native library inside the submodule. Run these commands from the
+app's repository root. The results stay under `Vendored/zar-rs/bindings/`
+(`target/swift/` and `swift/XCFrameworks/`), which Git ignores:
 
 ```sh
-Vendored/zar-rs/swift/Scripts/build-czarlib.sh        # this machine: macOS, Linux, …
-Vendored/zar-rs/swift/Scripts/build-xcframework.sh    # iOS and the other Apple platforms
+Vendored/zar-rs/bindings/swift/Scripts/build-czarlib.sh
+Vendored/zar-rs/bindings/swift/Scripts/build-xcframework.sh
 ```
 
-Then depend on it by path in the app's `Package.swift`. The package identity is
-the folder name, `zar-rs`, and the app's deployment targets must be at least
-those of CoreZAR (macOS 11, iOS 14, tvOS 14, watchOS 7, visionOS 1):
+Then depend on the package directory in the app's `Package.swift`. Its identity
+is `bindings` (the package directory name). The app's deployment targets must
+be at least those of CoreZAR (macOS 11, iOS 14, tvOS 14, watchOS 7, visionOS 1):
 
 ```swift
 // swift-tools-version:6.0
@@ -233,26 +237,26 @@ let package = Package(
     name: "MyApp",
     platforms: [.macOS(.v11), .iOS(.v14)],
     dependencies: [
-        .package(path: "Vendored/zar-rs"),
+        .package(path: "Vendored/zar-rs/bindings"),
     ],
     targets: [
         .executableTarget(
             name: "MyApp",
-            dependencies: [.product(name: "CoreZAR", package: "zar-rs")]
+            dependencies: [.product(name: "CoreZAR", package: "bindings")]
         ),
     ]
 )
 ```
 
 In an Xcode app project, use **File > Add Package Dependencies… > Add Local…**
-and select `Vendored/zar-rs` instead.
+and select `Vendored/zar-rs/bindings` instead.
 
 To update, move the submodule to a newer commit and rebuild the native
 library:
 
 ```sh
 git submodule update --remote Vendored/zar-rs
-Vendored/zar-rs/swift/Scripts/build-czarlib.sh
+Vendored/zar-rs/bindings/swift/Scripts/build-czarlib.sh
 ```
 
 ### Creating, reading and extracting
