@@ -27,7 +27,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$PackageRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$RepoRoot = (Resolve-Path (Join-Path $PackageRoot "..")).Path
 $toolchainArgs = @()
 if ($Toolchain) { $toolchainArgs = @("+$Toolchain") }
 
@@ -40,16 +41,25 @@ if ($Target -notlike "*-windows-msvc") {
 }
 
 $profileName = if ($DebugProfile) { "debug" } else { "release" }
-if (-not $Output) { $Output = Join-Path $Root "target\swift\windows" }
-$targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $Root "target" }
+$defaultOutput = Join-Path $PackageRoot "target\swift\windows"
+if (-not $Output) { $Output = $defaultOutput }
+if ($env:CARGO_TARGET_DIR) {
+    $targetDir = [IO.Path]::GetFullPath($env:CARGO_TARGET_DIR)
+    $env:CARGO_TARGET_DIR = $targetDir
+} else {
+    $targetDir = Join-Path $RepoRoot "target"
+}
 
-$cargoArgs = @($toolchainArgs) + @("rustc", "--locked", "-p", "czarlib", "--crate-type", "staticlib", "--target", $Target)
+$cargoArgs = @($toolchainArgs) + @(
+    "rustc", "--locked", "--manifest-path", (Join-Path $RepoRoot "Cargo.toml"),
+    "-p", "czarlib", "--crate-type", "staticlib", "--target", $Target
+)
 if (-not $DebugProfile) { $cargoArgs += "--release" }
 $cargoArgs += $CargoArgs
 $cargoArgs += @("--", "--print", "native-static-libs")
 
 Write-Host "==> Building czarlib ($profileName) for $Target"
-Push-Location $Root
+Push-Location $RepoRoot
 try {
     $log = & cargo @cargoArgs 2>&1 | ForEach-Object { $_.ToString() } | Tee-Object -Variable lines
     if ($LASTEXITCODE -ne 0) { throw "cargo failed with exit code $LASTEXITCODE" }
@@ -68,6 +78,6 @@ if ($note -and ($note -match "native-static-libs: (.*)$")) {
 }
 
 Write-Host "==> czarlib for $Target is in $Output"
-if ((Resolve-Path $Output).Path -ne (Join-Path $Root "target\swift\windows")) {
+if ((Resolve-Path $Output).Path -ne $defaultOutput) {
     Write-Host "    Set COREZAR_LIB_DIR=$Output when building the Swift package."
 }

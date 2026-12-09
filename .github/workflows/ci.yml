@@ -109,6 +109,28 @@ jobs:
               x11_drag::tests:: --ignored --skip gui_drag_transfers_extracted_file_to_x11_target --test-threads=1
           '
 
+  swift-corezar:
+    name: Swift CoreZAR (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.3
+    steps:
+      - name: Install build prerequisites
+        run: apt-get update && apt-get install --yes curl gcc git
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
+        with:
+          toolchain: stable
+      - name: Build czarlib static library
+        working-directory: bindings
+        run: swift/Scripts/build-czarlib.sh --debug
+      - name: Build and test CoreZAR
+        working-directory: bindings
+        run: swift test
+
   czarlib:
     name: C library and CLI tests
     runs-on: ubuntu-latest

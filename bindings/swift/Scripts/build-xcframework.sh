@@ -35,7 +35,8 @@ After rebuilding, Xcode may need File > Packages > Reset Package Caches.
 EOF
 }
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+PACKAGE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+REPO_ROOT="$(cd "$PACKAGE_ROOT/.." && pwd)"
 platforms="macos,ios,ios-simulator"
 profile="release"
 toolchain=""
@@ -125,13 +126,13 @@ if ((tier3 || arm64_32)) && ! rustup "+$tier3_toolchain" component list --instal
     exit 1
 fi
 
-target_dir="${CARGO_TARGET_DIR:-$ROOT/target}"
-work="$ROOT/target/swift/xcframework-build"
-output="$ROOT/swift/XCFrameworks/CZarLib.xcframework"
+target_dir="${CARGO_TARGET_DIR:-$REPO_ROOT/target}"
+work="$PACKAGE_ROOT/target/swift/xcframework-build"
+output="$PACKAGE_ROOT/swift/XCFrameworks/CZarLib.xcframework"
 rm -rf "$work"
 mkdir -p "$work/Headers/CZarLib"
 
-cp "$ROOT/czarlib/include/czarlib.h" "$ROOT/swift/Sources/CZarLib/corezar_support.h" "$work/Headers/CZarLib/"
+cp "$PACKAGE_ROOT/czarlib/include/czarlib.h" "$PACKAGE_ROOT/swift/Sources/CZarLib/corezar_support.h" "$work/Headers/CZarLib/"
 cat > "$work/Headers/CZarLib/module.modulemap" <<'EOF'
 module CZarLib {
     header "czarlib.h"
@@ -144,7 +145,7 @@ arguments=()
 for slice in "${slices[@]}"; do
     libraries=()
     for triple in $(triples_for "$slice") $(tier3_triples_for "$slice"); do
-        args=(rustc --locked -p czarlib --crate-type staticlib --target "$triple")
+        args=(rustc --locked --manifest-path "$REPO_ROOT/Cargo.toml" -p czarlib --crate-type staticlib --target "$triple")
         [[ "$profile" == release ]] && args+=(--release)
         command=("${cargo_cmd[@]}")
         if [[ " $(tier3_triples_for "$slice") " == *" $triple "* ]]; then
