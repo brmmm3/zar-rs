@@ -15,7 +15,21 @@ from gi.repository import GObject, Nautilus
 
 
 SUPPORTED_EXTENSIONS = frozenset(
-    {".zip", ".7z", ".rar", ".iso", ".tar", ".tgz", ".gz"}
+    {
+        ".zip",
+        ".7z",
+        ".rar",
+        ".iso",
+        ".tar",
+        ".tgz",
+        ".gz",
+        ".tbz2",
+        ".bz2",
+        ".txz",
+        ".xz",
+        ".tzst",
+        ".zst",
+    }
 )
 
 

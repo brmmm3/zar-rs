@@ -8772,6 +8772,30 @@ fn test_converted_zar_path() {
         PathBuf::from("ARCHIVE.zar")
     );
     assert_eq!(
+        converted_zar_path(Path::new("archive.tar.bz2")),
+        PathBuf::from("archive.zar")
+    );
+    assert_eq!(
+        converted_zar_path(Path::new("archive.tbz2")),
+        PathBuf::from("archive.zar")
+    );
+    assert_eq!(
+        converted_zar_path(Path::new("archive.tar.xz")),
+        PathBuf::from("archive.zar")
+    );
+    assert_eq!(
+        converted_zar_path(Path::new("archive.txz")),
+        PathBuf::from("archive.zar")
+    );
+    assert_eq!(
+        converted_zar_path(Path::new("archive.tar.zst")),
+        PathBuf::from("archive.zar")
+    );
+    assert_eq!(
+        converted_zar_path(Path::new("archive.tzst")),
+        PathBuf::from("archive.zar")
+    );
+    assert_eq!(
         converted_zar_path(Path::new("/path/to/archive.7z")),
         PathBuf::from("/path/to/archive.zar")
     );

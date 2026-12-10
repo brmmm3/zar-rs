@@ -7,7 +7,7 @@
     <command>zarg-context zarg zarmount open %F</command>
     <description>Open the selected archives</description>
     <range/>
-    <patterns>*.zar;*.zip;*.7z;*.rar;*.iso;*.tar;*.tgz;*.gz;*.ZAR;*.ZIP;*.7Z;*.RAR;*.ISO;*.TAR;*.TGZ;*.GZ</patterns>
+    <patterns>*.zar;*.zip;*.7z;*.rar;*.iso;*.tar;*.tgz;*.gz;*.tbz2;*.bz2;*.txz;*.xz;*.tzst;*.zst;*.ZAR;*.ZIP;*.7Z;*.RAR;*.ISO;*.TAR;*.TGZ;*.GZ;*.TBZ2;*.BZ2;*.TXZ;*.XZ;*.TZST;*.ZST</patterns>
     <other-files/>
   </action>
   <action>
@@ -17,7 +17,7 @@
     <command>zarg-context zarg zarmount extract-here %F</command>
     <description>Extract the selected archives beside each archive</description>
     <range/>
-    <patterns>*.zar;*.zip;*.7z;*.rar;*.iso;*.tar;*.tgz;*.gz;*.ZAR;*.ZIP;*.7Z;*.RAR;*.ISO;*.TAR;*.TGZ;*.GZ</patterns>
+    <patterns>*.zar;*.zip;*.7z;*.rar;*.iso;*.tar;*.tgz;*.gz;*.tbz2;*.bz2;*.txz;*.xz;*.tzst;*.zst;*.ZAR;*.ZIP;*.7Z;*.RAR;*.ISO;*.TAR;*.TGZ;*.GZ;*.TBZ2;*.BZ2;*.TXZ;*.XZ;*.TZST;*.ZST</patterns>
     <other-files/>
   </action>
   <action>
@@ -27,7 +27,7 @@
     <command>zarg-context zarg zarmount extract-to %F</command>
     <description>Choose a destination for each selected archive</description>
     <range/>
-    <patterns>*.zar;*.zip;*.7z;*.rar;*.iso;*.tar;*.tgz;*.gz;*.ZAR;*.ZIP;*.7Z;*.RAR;*.ISO;*.TAR;*.TGZ;*.GZ</patterns>
+    <patterns>*.zar;*.zip;*.7z;*.rar;*.iso;*.tar;*.tgz;*.gz;*.tbz2;*.bz2;*.txz;*.xz;*.tzst;*.zst;*.ZAR;*.ZIP;*.7Z;*.RAR;*.ISO;*.TAR;*.TGZ;*.GZ;*.TBZ2;*.BZ2;*.TXZ;*.XZ;*.TZST;*.ZST</patterns>
     <other-files/>
   </action>
   <action>
@@ -52,7 +52,7 @@
     <command>zarg-context zarg zarmount convert-to-zar %F</command>
     <description>Convert selected archives to ZAR format</description>
     <range/>
-    <patterns>*.zip;*.7z;*.rar;*.iso;*.tar;*.tgz;*.gz;*.ZIP;*.7Z;*.RAR;*.ISO;*.TAR;*.TGZ;*.GZ</patterns>
+    <patterns>*.zip;*.7z;*.rar;*.iso;*.tar;*.tgz;*.gz;*.tbz2;*.bz2;*.txz;*.xz;*.tzst;*.zst;*.ZIP;*.7Z;*.RAR;*.ISO;*.TAR;*.TGZ;*.GZ;*.TBZ2;*.BZ2;*.TXZ;*.XZ;*.TZST;*.ZST</patterns>
     <other-files/>
   </action>
   <action>
