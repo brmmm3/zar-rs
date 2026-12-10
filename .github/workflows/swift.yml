@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  validate-release:
+    name: Validate release tag
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout tag and master history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate version and source commit
+        env:
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          if [[ ! "$TAG" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Release tag must be a stable x.y.z version" >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/master; then
+            echo "Release tag must point to a commit on master" >&2
+            exit 1
+          fi
+          workspace_version=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p}' Cargo.toml)
+          python_version=$(sed -n '/^\[project\]/,/^\[/{s/^version = "\(.*\)"/\1/p}' bindings/pyzarlib/pyproject.toml)
+          if [[ "$TAG" != "$workspace_version" || "$TAG" != "$python_version" ]]; then
+            echo "Tag $TAG must match workspace ($workspace_version) and Python ($python_version) versions" >&2
+            exit 1
+          fi
+
+  swift-corezar:
+    name: Swift CoreZAR (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.3
+    steps:
+      - name: Install build prerequisites
+        run: apt-get update && apt-get install --yes curl gcc git libc6-dev
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
+        with:
+          toolchain: stable
+      - name: Build czarlib static library
+        working-directory: bindings
+        run: swift/Scripts/build-czarlib.sh --debug
+      - name: Build and test CoreZAR
+        working-directory: bindings
+        run: swift test -Xswiftc -use-ld=lld
+
+  swift-package:
+    name: CoreZAR Swift package (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.3
+    steps:
+      - name: Install build prerequisites
+        run: apt-get update && apt-get install --yes curl gcc git libc6-dev
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
+        with:
+          toolchain: stable
+      # Optimized but without fat LTO, which keeps the build fast. The full
+      # platform matrix runs on demand in CoreZAR.yml.
+      - name: Build czarlib static library
+        run: bindings/swift/Scripts/BuildCZarLib.sh -- --config profile.release.lto=false --config profile.release.codegen-units=16
+      - name: Build and test CoreZAR
+        run: swift test
