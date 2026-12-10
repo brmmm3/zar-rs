@@ -434,7 +434,7 @@ flowchart TD
   n27["Retain block offsets, sizes, commit identity, and keys for selected files"]
   n28["Normalize destination path (verbatim prefix on Windows to bypass CWD lock)"]
   n29["Build destination paths from canonical archive paths"]
-  n30["Resolve case-folded path collisions with configured policy"]
+  n30["Resolve case-only path collisions on case-insensitive filesystems"]
   n31["Skip or reject symlinks/devices unless restoration is enabled"]
   n32{"Existing policy is Overwrite?"}
   n33["Bypass redundant target exists and metadata checks"]

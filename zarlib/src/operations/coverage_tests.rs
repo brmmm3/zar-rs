@@ -6259,20 +6259,29 @@ fn extraction_collision_policies_and_strip_top_level() {
     std::fs::write(other_input.join("A.txt"), b"upper").unwrap();
     add_archive(fixture.archive(), &[other_input]).unwrap();
     let mut opts = options(CollisionPolicy::Error, ExistingPolicy::Error);
+    opts.dry_run = true;
     let out = fixture.dir.path().join("collision");
-    assert!(extract_archive_with_progress(fixture.archive(), &out, opts, None, None).is_err());
+    let case_sensitive = is_case_sensitive(fixture.dir.path()).unwrap();
+    let collision_result = extract_archive_with_progress(fixture.archive(), &out, opts, None, None);
+    if case_sensitive {
+        assert!(collision_result.is_ok());
+    } else {
+        let error = collision_result.err().unwrap().to_string();
+        assert!(error.contains("destination path collision"));
+        assert!(error.contains("A.txt"));
+        assert!(error.contains("a.txt"));
+    }
     for policy in [
         CollisionPolicy::First,
         CollisionPolicy::Latest,
         CollisionPolicy::Rename,
     ] {
         opts.collision_policy = policy;
-        opts.dry_run = true;
         let plan =
             extract_archive_with_progress(fixture.archive(), &out, opts, None, None).unwrap();
         assert_eq!(
             plan.files.len(),
-            if policy == CollisionPolicy::Rename {
+            if case_sensitive || policy == CollisionPolicy::Rename {
                 3
             } else {
                 2
@@ -6286,7 +6295,7 @@ fn extraction_collision_policies_and_strip_top_level() {
     };
     let plan = extract_archive_with_progress(fixture.archive(), &out, opts, None, Some(&progress))
         .unwrap();
-    assert_eq!(plan.files.len(), 2);
+    assert_eq!(plan.files.len(), if case_sensitive { 3 } else { 2 });
 
     let fresh = Fixture::new();
     let mut stripped = options(CollisionPolicy::Error, ExistingPolicy::Error);
@@ -6297,6 +6306,40 @@ fn extraction_collision_policies_and_strip_top_level() {
     assert_eq!(
         std::fs::read(out.join("nested/b.txt")).unwrap(),
         b"beta content"
+    );
+}
+
+#[test]
+fn extraction_preserves_case_distinct_paths_on_case_sensitive_filesystems() {
+    let fixture = Fixture::new();
+    if !is_case_sensitive(fixture.dir.path()).unwrap() {
+        return;
+    }
+    let input = fixture.dir.path().join("case-distinct");
+    std::fs::create_dir_all(&input).unwrap();
+    let lower = input.join("xt_connmark.h");
+    let upper = input.join("xt_CONNMARK.h");
+    std::fs::write(&lower, b"lowercase").unwrap();
+    std::fs::write(&upper, b"uppercase").unwrap();
+    add_archive(fixture.archive(), &[input.clone()]).unwrap();
+    let destination = fixture.dir.path().join("extracted");
+    extract_archive_with_progress(
+        fixture.archive(),
+        &destination,
+        options(CollisionPolicy::Error, ExistingPolicy::Error),
+        None,
+        None,
+    )
+    .unwrap();
+
+    let extracted = destination.join("case-distinct");
+    assert_eq!(
+        std::fs::read(extracted.join("xt_connmark.h")).unwrap(),
+        b"lowercase"
+    );
+    assert_eq!(
+        std::fs::read(extracted.join("xt_CONNMARK.h")).unwrap(),
+        b"uppercase"
     );
 }
 
@@ -6328,6 +6371,7 @@ fn extraction_ask_choices_apply_to_each_conflict_or_all_conflicts() {
     std::fs::write(other_input.join("A.txt"), b"upper").unwrap();
     std::fs::write(other_input.join("nested/B.txt"), b"upper nested").unwrap();
     add_archive(fixture.archive(), &[other_input]).unwrap();
+    let case_sensitive = is_case_sensitive(fixture.dir.path()).unwrap();
 
     let mut plans = Vec::new();
     for (decision, expected_prompts) in [
@@ -6351,7 +6395,10 @@ fn extraction_ask_choices_apply_to_each_conflict_or_all_conflicts() {
             Some(&progress),
         )
         .unwrap();
-        assert_eq!(progress.prompts.load(Ordering::Relaxed), expected_prompts);
+        assert_eq!(
+            progress.prompts.load(Ordering::Relaxed),
+            if case_sensitive { 0 } else { expected_prompts }
+        );
         plans.push(
             plan.files
                 .into_iter()
@@ -6361,7 +6408,12 @@ fn extraction_ask_choices_apply_to_each_conflict_or_all_conflicts() {
     }
     assert_eq!(plans[0], plans[2]);
     assert_eq!(plans[1], plans[3]);
-    assert_ne!(plans[0], plans[1]);
+    if case_sensitive {
+        assert_eq!(plans[0], plans[1]);
+        assert_eq!(plans[0].len(), 4);
+    } else {
+        assert_ne!(plans[0], plans[1]);
+    }
 
     let fixture = Fixture::new();
     let destination = fixture.dir.path().join("existing");
