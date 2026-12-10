@@ -45,13 +45,16 @@ not rebuild assets already published in older releases.
 
 ## Local packaging runners
 
-Run `python3 scripts/run_packaging.py` for baseline packages or
-`python3 scripts/run_packaging-v3.py` for x86-64-v3 packages on Linux,
-Windows, or Intel macOS. Both build from the current checkout rather than
-reusing release assets. The v3 runner stages output separately, applies v3
-flags inside Flatpak, and refuses to overwrite existing v3 packages. Packages
-require an x86-64-v3-compatible CPU. The Linux runner installs packaging
-prerequisites and Flatpak runtimes; Windows may install Rust and Inno Setup.
+Run `python3 scripts/run_packaging.py` for all baseline packages, or pass one or
+more package formats to build only those outputs. Linux accepts `deb`, `rpm`,
+`appimage`, and `flatpak`; macOS accepts `dmg` and `pkg`; Windows accepts
+`exe`. For example, `python3 scripts/run_packaging.py deb appimage` builds only
+those Linux formats. The Linux runner installs prerequisites only for the
+selected formats. The v3 runner builds all x86-64-v3 packages, stages output
+separately, applies v3 flags inside Flatpak, and refuses to overwrite existing
+v3 packages. V3 packages require an x86-64-v3-compatible CPU. Both runners
+build from the current checkout rather than reusing release assets; Windows
+may install Rust and Inno Setup.
 
 ## Updating package versions
 

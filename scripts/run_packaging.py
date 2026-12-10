@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 import platform
 import re
@@ -18,6 +19,8 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parent.parent
 LINUX_FORMATS = ("deb", "rpm", "appimage", "flatpak")
+MACOS_FORMATS = ("dmg", "pkg")
+WINDOWS_FORMATS = ("exe",)
 WINDOWS_TARGETS = {
     "amd64": ("x64", "x86_64-pc-windows-msvc"),
     "x64": ("x64", "x86_64-pc-windows-msvc"),
@@ -71,7 +74,10 @@ def require(name: str) -> str:
 def linux_elevation() -> list[str]:
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         return []
-    return [require("sudo"), "-A"]
+    sudo = require("sudo")
+    if os.environ.get("SUDO_ASKPASS"):
+        return [sudo, "-A"]
+    return [sudo]
 
 
 def compiler_environment(v3: bool = False) -> dict[str, str]:
@@ -109,54 +115,63 @@ def v3_flatpak_manifest() -> Generator[Path, None, None]:
         yield path
 
 
-def install_linux_tools() -> dict[str, str]:
-    apt_get = require("apt-get")
-    elevate = linux_elevation()
-    command([*elevate, apt_get, "update"])
-    command(
-        [
-            *elevate,
-            apt_get,
-            "install",
-            "-y",
-            "libxcb1-dev",
-            "rpm",
-            "curl",
-            "flatpak",
-            "flatpak-builder",
-        ]
-    )
-    try:
-        command([*elevate, apt_get, "install", "-y", "libfuse2t64"])
-    except subprocess.CalledProcessError:
-        command([*elevate, apt_get, "install", "-y", "libfuse2"])
+def install_linux_tools(formats: tuple[str, ...] = LINUX_FORMATS) -> dict[str, str]:
+    tools_env: dict[str, str] = {}
+    apt_packages = []
+    if any(fmt in formats for fmt in ("deb", "rpm", "appimage")):
+        apt_packages.append("libxcb1-dev")
+    if "rpm" in formats:
+        apt_packages.append("rpm")
+    if "appimage" in formats:
+        apt_packages.append("curl")
+    if "flatpak" in formats:
+        apt_packages.extend(("flatpak", "flatpak-builder"))
 
-    flatpak = require("flatpak")
-    command(
-        [
-            flatpak,
-            "remote-add",
-            "--user",
-            "--if-not-exists",
-            "flathub",
-            "https://flathub.org/repo/flathub.flatpakrepo",
-        ]
-    )
-    command([flatpak, "install", "--user", "-y", "flathub", *FLATPAK_RUNTIME])
+    if apt_packages:
+        apt_get = require("apt-get")
+        elevate = linux_elevation()
+        command([*elevate, apt_get, "update"])
+        command([*elevate, apt_get, "install", "-y", *apt_packages])
 
-    appimagetool = Path(tempfile.gettempdir()) / "appimagetool"
-    command([require("curl"), "-fsSL", "-o", str(appimagetool), APPIMAGETOOL_URL])
-    appimagetool.chmod(0o755)
-    env = os.environ.copy()
-    env["APPIMAGETOOL"] = str(appimagetool)
-    env["APPIMAGE_EXTRACT_AND_RUN"] = "1"
-    return env
+    if "appimage" in formats:
+        apt_get = require("apt-get")
+        elevate = linux_elevation()
+        try:
+            command([*elevate, apt_get, "install", "-y", "libfuse2t64"])
+        except subprocess.CalledProcessError:
+            command([*elevate, apt_get, "install", "-y", "libfuse2"])
+
+        appimagetool = Path(tempfile.gettempdir()) / "appimagetool"
+        command([require("curl"), "-fsSL", "-o", str(appimagetool), APPIMAGETOOL_URL])
+        appimagetool.chmod(0o755)
+        tools_env["APPIMAGETOOL"] = str(appimagetool)
+        tools_env["APPIMAGE_EXTRACT_AND_RUN"] = "1"
+
+    if "flatpak" in formats:
+        flatpak = require("flatpak")
+        command(
+            [
+                flatpak,
+                "remote-add",
+                "--user",
+                "--if-not-exists",
+                "flathub",
+                "https://flathub.org/repo/flathub.flatpakrepo",
+            ]
+        )
+        command([flatpak, "install", "--user", "-y", "flathub", *FLATPAK_RUNTIME])
+
+    return tools_env
 
 
-def build_linux_packages(v3: bool = False, dist: Path | None = None) -> None:
-    tools_env = install_linux_tools()
+def build_linux_packages(
+    v3: bool = False,
+    dist: Path | None = None,
+    formats: tuple[str, ...] = LINUX_FORMATS,
+) -> None:
+    tools_env = install_linux_tools(formats)
     env = packaging_environment(compiler_environment(v3))
-    env.update({key: tools_env[key] for key in ("APPIMAGETOOL", "APPIMAGE_EXTRACT_AND_RUN")})
+    env.update(tools_env)
     if dist is not None:
         env["DIST_DIR"] = str(dist)
         env.pop("BIN_DIR", None)
@@ -165,9 +180,9 @@ def build_linux_packages(v3: bool = False, dist: Path | None = None) -> None:
     if v3:
         with v3_flatpak_manifest() as manifest:
             env["FLATPAK_MANIFEST"] = str(manifest)
-            command(["bash", str(script), "all"], env)
+            command(["bash", str(script), *formats], env)
     else:
-        command(["bash", str(script), "all"], env)
+        command(["bash", str(script), *formats], env)
 
 
 def workspace_version() -> str:
@@ -244,7 +259,11 @@ def build_windows_installers(v3: bool = False, dist: Path | None = None) -> None
     command([*args, str(installer)], env=packaging_environment())
 
 
-def build_macos_packages(v3: bool = False, dist: Path | None = None) -> None:
+def build_macos_packages(
+    v3: bool = False,
+    dist: Path | None = None,
+    formats: tuple[str, ...] = MACOS_FORMATS,
+) -> None:
     require("cargo")
     script = ROOT / "packaging" / "macos" / "build-packages.sh"
     env = packaging_environment(compiler_environment(v3))
@@ -252,23 +271,51 @@ def build_macos_packages(v3: bool = False, dist: Path | None = None) -> None:
         env["DIST_DIR"] = str(dist)
         env.pop("BIN_DIR", None)
         env.pop("SKIP_BUILD", None)
-    command(["bash", str(script), "all"], env)
+    command(["bash", str(script), *formats], env)
 
 
-def build_for_system(system: str) -> None:
+def build_for_system(
+    system: str, packages: tuple[str, ...] | None = None
+) -> None:
+    available = {
+        "Linux": LINUX_FORMATS,
+        "Windows": WINDOWS_FORMATS,
+        "Darwin": MACOS_FORMATS,
+    }.get(system)
+    if available is None:
+        raise PackagingFailure(f"packaging is not supported on {system}")
+    selected = tuple(dict.fromkeys(packages or available))
+    invalid = [package for package in selected if package not in available]
+    if invalid:
+        options = ", ".join(available)
+        raise PackagingFailure(
+            f"unsupported package for {system}: {', '.join(invalid)} (choose from {options})"
+        )
+
     if system == "Linux":
-        build_linux_packages()
+        build_linux_packages(formats=selected)
     elif system == "Windows":
         build_windows_installers()
     elif system == "Darwin":
-        build_macos_packages()
-    else:
-        raise PackagingFailure(f"packaging is not supported on {system}")
+        build_macos_packages(formats=selected)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Build packages for the current operating system."
+    )
+    parser.add_argument(
+        "packages",
+        nargs="*",
+        metavar="PACKAGE",
+        help=(
+            "packages to build (Linux: deb, rpm, appimage, flatpak; "
+            "macOS: dmg, pkg; Windows: exe). Defaults to all available packages."
+        ),
+    )
+    args = parser.parse_args(argv)
     try:
-        build_for_system(platform.system())
+        build_for_system(platform.system(), tuple(args.packages) or None)
     except (PackagingFailure, subprocess.CalledProcessError) as error:
         print(f"packaging failed: {error}", file=sys.stderr)
         return 1

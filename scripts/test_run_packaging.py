@@ -630,9 +630,90 @@ class PackagingDispatchTests(unittest.TestCase):
                 self.assertEqual(calls[selected], 1)
                 self.assertEqual(sum(calls.values()), 1)
 
+    def test_build_for_system_passes_only_selected_packages(self):
+        cases = (
+            ("Linux", ("rpm", "deb"), "build_linux_packages"),
+            ("Darwin", ("pkg",), "build_macos_packages"),
+            ("Windows", ("exe",), "build_windows_installers"),
+        )
+        for system, packages, builder_name in cases:
+            with self.subTest(system=system):
+                with (
+                    mock.patch.object(run_packaging, "build_linux_packages") as linux,
+                    mock.patch.object(
+                        run_packaging, "build_windows_installers"
+                    ) as windows,
+                    mock.patch.object(run_packaging, "build_macos_packages") as macos,
+                ):
+                    run_packaging.build_for_system(system, packages)
+                builders = {
+                    "build_linux_packages": linux,
+                    "build_windows_installers": windows,
+                    "build_macos_packages": macos,
+                }
+                builder = builders[builder_name]
+                if system == "Linux":
+                    builder.assert_called_once_with(formats=packages)
+                elif system == "Darwin":
+                    builder.assert_called_once_with(formats=packages)
+                else:
+                    builder.assert_called_once_with()
+
+    def test_main_accepts_package_arguments(self):
+        with (
+            mock.patch.object(run_packaging.platform, "system", return_value="Linux"),
+            mock.patch.object(run_packaging, "build_linux_packages") as build,
+        ):
+            self.assertEqual(run_packaging.main(["deb", "appimage"]), 0)
+        build.assert_called_once_with(formats=("deb", "appimage"))
+
+    def test_build_linux_packages_forwards_only_selected_formats(self):
+        formats = ("deb", "flatpak")
+        with (
+            mock.patch.object(run_packaging, "install_linux_tools", return_value={}) as install,
+            mock.patch.object(run_packaging, "compiler_environment", return_value={}),
+            mock.patch.object(run_packaging, "packaging_environment", return_value={}),
+            mock.patch.object(run_packaging, "command") as command,
+        ):
+            run_packaging.build_linux_packages(formats=formats)
+        install.assert_called_once_with(formats)
+        self.assertEqual(command.call_args.args[0][-2:], list(formats))
+
+    def test_linux_tool_setup_installs_only_selected_format_prerequisites(self):
+        commands = []
+        with (
+            mock.patch.object(run_packaging, "require", return_value="/usr/bin/apt-get"),
+            mock.patch.object(run_packaging, "linux_elevation", return_value=[]),
+            mock.patch.object(run_packaging, "command", side_effect=commands.append),
+        ):
+            run_packaging.install_linux_tools(("deb",))
+        self.assertEqual(
+            commands,
+            [
+                ["/usr/bin/apt-get", "update"],
+                ["/usr/bin/apt-get", "install", "-y", "libxcb1-dev"],
+            ],
+        )
+
+    def test_linux_elevation_uses_askpass_only_when_configured(self):
+        with (
+            mock.patch.object(run_packaging.os, "geteuid", return_value=1000),
+            mock.patch.object(run_packaging, "require", return_value="/usr/bin/sudo"),
+            mock.patch.dict(os.environ, {}, clear=True),
+        ):
+            self.assertEqual(run_packaging.linux_elevation(), ["/usr/bin/sudo"])
+            with mock.patch.dict(os.environ, {"SUDO_ASKPASS": "/usr/bin/askpass"}):
+                self.assertEqual(
+                    run_packaging.linux_elevation(), ["/usr/bin/sudo", "-A"]
+                )
+
     def test_rejects_an_unsupported_operating_system(self):
         with self.assertRaises(run_packaging.PackagingFailure):
             run_packaging.build_for_system("FreeBSD")
+
+    def test_rejects_packages_not_available_on_the_current_system(self):
+        with self.assertRaisesRegex(run_packaging.PackagingFailure, "unsupported package"):
+            run_packaging.build_for_system("Linux", ("dmg",))
 
     def test_selects_only_the_native_windows_cpu_target(self):
         for machine, target in (
