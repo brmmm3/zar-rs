@@ -10,6 +10,7 @@ until a version is released.
 ### Added
 
 - Added swift binding.
+- Added TAR.XZ import support for `.tar.xz` and `.txz` archives.
 
 ### Fixed
 

@@ -23,6 +23,7 @@ pub(super) enum ImportArchiveKind {
     Iso,
     Tar,
     TarGz,
+    TarXz,
     Gzip,
 }
 
@@ -77,6 +78,11 @@ pub(super) fn scan_input_paths_in_folder(
                     &temporary_root,
                     &progress,
                 )?,
+                ImportArchiveKind::TarXz => extract_tar(
+                    lzma_rust2::XzReader::new(File::open(&source)?, true),
+                    &temporary_root,
+                    &progress,
+                )?,
                 ImportArchiveKind::Gzip => {
                     extract_gzip_file(&source, &temporary_root, input, &progress)?
                 }
@@ -122,6 +128,9 @@ pub(super) fn import_archive_kind(path: &Path) -> Option<ImportArchiveKind> {
     let filename = filename.to_ascii_lowercase();
     if filename.ends_with(".tar.gz") || filename.ends_with(".tgz") {
         return Some(ImportArchiveKind::TarGz);
+    }
+    if filename.ends_with(".tar.xz") || filename.ends_with(".txz") {
+        return Some(ImportArchiveKind::TarXz);
     }
     if filename.ends_with(".gz") {
         return Some(ImportArchiveKind::Gzip);

@@ -28,6 +28,17 @@ fn write_tar(path: &std::path::Path, entries: &[(&str, &[u8])], gzip: bool) {
     }
 }
 
+fn write_tar_xz(path: &std::path::Path, entries: &[(&str, &[u8])]) {
+    let xz = lzma_rust2::XzWriter::new(
+        std::fs::File::create(path).unwrap(),
+        lzma_rust2::XzOptions::with_preset(1),
+    )
+    .unwrap();
+    let mut archive = tar::Builder::new(xz);
+    append_tar_entries(&mut archive, entries);
+    archive.into_inner().unwrap().finish().unwrap();
+}
+
 fn write_tar_gz_with_global_pax_header(path: &std::path::Path, entries: &[(&str, &[u8])]) {
     let encoder = flate2::write::GzEncoder::new(
         std::fs::File::create(path).unwrap(),
@@ -56,6 +67,8 @@ fn supported_archive_import_types_are_detected_case_insensitively() {
         "backup.tar",
         "backup.tar.gz",
         "backup.TGZ",
+        "backup.tar.xz",
+        "backup.TXZ",
         "backup.txt.gz",
     ] {
         assert!(crate::operations::is_supported_import_archive(
@@ -1113,21 +1126,26 @@ fn extract_7z_writes_files_in_parallel() {
 }
 
 #[test]
-fn extract_tar_and_tar_gz_write_entries() {
+fn extract_tar_and_compressed_tar_write_entries() {
     let directory = tempfile::tempdir().unwrap();
     let tar_path = directory.path().join("source.tar");
     let tar_gz_path = directory.path().join("source.tar.gz");
+    let tar_xz_path = directory.path().join("source.tar.xz");
     let tar_output = directory.path().join("tar-output");
     let tar_gz_output = directory.path().join("tar-gz-output");
+    let tar_xz_output = directory.path().join("tar-xz-output");
     let entries = [
         ("one/a.txt", b"first".as_slice()),
         ("two/b.txt", b"second".as_slice()),
     ];
     write_tar(&tar_path, &entries, false);
     write_tar(&tar_gz_path, &entries, true);
+    write_tar_xz(&tar_xz_path, &entries);
 
     crate::operations::extract_archive(tar_path.to_str().unwrap(), &tar_output, false).unwrap();
     crate::operations::extract_archive(tar_gz_path.to_str().unwrap(), &tar_gz_output, false)
+        .unwrap();
+    crate::operations::extract_archive(tar_xz_path.to_str().unwrap(), &tar_xz_output, false)
         .unwrap();
 
     assert_eq!(
@@ -1136,6 +1154,14 @@ fn extract_tar_and_tar_gz_write_entries() {
     );
     assert_eq!(
         std::fs::read(tar_gz_output.join("two/b.txt")).unwrap(),
+        b"second"
+    );
+    assert_eq!(
+        std::fs::read(tar_xz_output.join("one/a.txt")).unwrap(),
+        b"first"
+    );
+    assert_eq!(
+        std::fs::read(tar_xz_output.join("two/b.txt")).unwrap(),
         b"second"
     );
 }

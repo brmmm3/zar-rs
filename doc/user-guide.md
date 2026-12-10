@@ -28,9 +28,9 @@ and methodology.
 
 ## Supported import formats
 
-Pass a `.zip`, `.7z`, `.rar`, `.iso`, `.tar`, `.tar.gz`, `.tgz`, or standalone
-`.gz` file to `zarc extract` to extract it without first creating a ZAR archive.
-Entries are staged temporarily and written to the destination in parallel;
+Pass a `.zip`, `.7z`, `.rar`, `.iso`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`,
+`.txz`, or standalone `.gz` file to `zarc extract` to extract it without first
+creating a ZAR archive. Entries are staged temporarily and written to the destination in parallel;
 multiple ZIP entries can also be decompressed in parallel. Standalone gzip
 extraction removes the `.gz` suffix from the output filename.
 

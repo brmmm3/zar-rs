@@ -380,9 +380,10 @@ create_archive(
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-`create_archive` and `add_archive` also accept `.zip`, `.7z`, `.rar`, `.iso`, `.tar`, `.tar.gz`,
-`.tgz`, and `.gz` paths in their input lists. Entries are imported using their internal
-paths, then processed like other inputs. Encrypted ZIP/7z/RAR sources and ZIP/7z/RAR
+`create_archive` and `add_archive` also accept `.zip`, `.7z`, `.rar`, `.iso`, `.tar`,
+`.tar.gz`, `.tgz`, `.tar.xz`, `.txz`, and `.gz` paths in their input lists. Entries
+are imported using their internal paths, then processed like other inputs. Encrypted
+ZIP/7z/RAR sources and ZIP/7z/RAR
 links are rejected. Multi-volume RAR archives and RAR special entries are
 rejected. ISO import reads ISO 9660, preferring Rock Ridge over Joliet and the
 primary namespace. ISO links, special entries, and UDF-only images are not
