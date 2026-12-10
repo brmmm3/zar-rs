@@ -3,6 +3,7 @@ use super::pipeline::{TreeEntry, archive_prefix, scan_tree};
 use crate::ArchivePath;
 use flate2::read::MultiGzDecoder;
 use sevenz_rust2::{ArchiveReader, Password};
+use std::collections::HashSet;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -385,8 +386,15 @@ pub(super) fn extract_zip(
     progress: &ProgressReporter<'_>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut archive = ZipArchive::new(File::open(source)?)?;
+    let mut created_directories = HashSet::new();
     for index in 0..archive.len() {
-        extract_zip_entry(&mut archive, index, destination, progress)?;
+        extract_zip_entry(
+            &mut archive,
+            index,
+            destination,
+            progress,
+            &mut created_directories,
+        )?;
     }
     Ok(())
 }
@@ -430,8 +438,15 @@ fn extract_zip_with_workers(
             let result = || -> Result<(), Box<dyn std::error::Error>> {
                 progress.check_cancelled()?;
                 let mut archive = ZipArchive::new(File::open(source)?)?;
+                let mut created_directories = HashSet::new();
                 for index in (worker..count).step_by(workers) {
-                    extract_zip_entry(&mut archive, index, destination, progress)?;
+                    extract_zip_entry(
+                        &mut archive,
+                        index,
+                        destination,
+                        progress,
+                        &mut created_directories,
+                    )?;
                 }
                 Ok(())
             };
@@ -450,11 +465,26 @@ pub(super) fn extract_zip_parallel(
     extract_zip(source, destination, progress)
 }
 
+fn ensure_cached_directory(
+    path: &Path,
+    created_directories: &mut HashSet<PathBuf>,
+) -> io::Result<()> {
+    if created_directories.contains(path) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(path)?;
+    for ancestor in path.ancestors() {
+        created_directories.insert(ancestor.to_path_buf());
+    }
+    Ok(())
+}
+
 fn extract_zip_entry(
     archive: &mut ZipArchive<File>,
     index: usize,
     destination: &Path,
     progress: &ProgressReporter<'_>,
+    created_directories: &mut HashSet<PathBuf>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     progress.check_cancelled()?;
     let mut entry = archive.by_index(index)?;
@@ -476,14 +506,14 @@ fn extract_zip_entry(
     }
 
     if entry.is_dir() {
-        std::fs::create_dir_all(&destination_path)?;
+        ensure_cached_directory(&destination_path, created_directories)?;
         return Ok(());
     }
 
     let parent = destination_path
         .parent()
         .ok_or("ZIP entry has no parent directory")?;
-    std::fs::create_dir_all(parent)?;
+    ensure_cached_directory(parent, created_directories)?;
     let mut output = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -582,6 +612,7 @@ pub(super) fn extract_tar<R: Read>(
     let mut archive = tar::Archive::new(source);
     let mut symbolic_links = Vec::new();
     let mut hard_links = Vec::new();
+    let mut created_directories = HashSet::new();
     for result in archive.entries()? {
         progress.check_cancelled()?;
         let mut entry = result?;
@@ -641,14 +672,14 @@ pub(super) fn extract_tar<R: Read>(
         }
 
         if is_directory {
-            std::fs::create_dir_all(&destination_path)?;
+            ensure_cached_directory(&destination_path, &mut created_directories)?;
             continue;
         }
 
         let parent = destination_path
             .parent()
             .ok_or("TAR entry has no parent directory")?;
-        std::fs::create_dir_all(parent)?;
+        ensure_cached_directory(parent, &mut created_directories)?;
         let mut output = OpenOptions::new()
             .write(true)
             .create_new(true)

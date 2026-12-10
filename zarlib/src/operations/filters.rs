@@ -25,6 +25,10 @@ pub struct FilterSet {
 }
 
 impl FilterSet {
+    pub(crate) fn is_unrestricted(&self) -> bool {
+        self.rules.is_empty() && self.selected_paths.is_none() && self.excluded_paths.is_empty()
+    }
+
     pub fn from_patterns(
         include_files: &[String],
         exclude_files: &[String],
