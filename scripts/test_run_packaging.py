@@ -140,6 +140,16 @@ class FileManagerContextTests(unittest.TestCase):
                 check=True, capture_output=True,
             )
             package = next((root / "dist").glob("*.deb"))
+            manifest = (run_packaging.ROOT / "Cargo.toml").read_text(encoding="utf-8")
+            package_metadata = manifest.split("[workspace.package]", 1)[1].split(
+                "\n[", 1
+            )[0]
+            version = next(
+                line.split('"')[1]
+                for line in package_metadata.splitlines()
+                if line.startswith("version = ")
+            )
+            self.assertEqual(package.name, f"zar-rs_{version}_amd64.deb")
             extracted = root / "extracted"
             subprocess.run(["dpkg-deb", "-x", str(package), str(extracted)], check=True)
             self.assertTrue(os.access(extracted / "usr/bin/zarg-context", os.X_OK))
