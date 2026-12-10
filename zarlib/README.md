@@ -12,8 +12,8 @@ language bindings.
 - Password-based authenticated encryption with AES-256-GCM or
   ChaCha20-Poly1305, plus integrity checks and recovery options.
 - Listing, filtering, and searching archive contents without extracting files.
-- Import and extraction of ZIP, 7z, RAR, ISO 9660, TAR, and gzip archives,
-  subject to the format limitations in the
+- Import and extraction of ZIP, 7z, RAR, ISO 9660, TAR, TAR.GZ/TGZ,
+  TAR.XZ/TXZ, and standalone gzip archives, subject to the format limitations in the
   [user guide](../doc/user-guide.md#supported-import-formats).
 - Streaming APIs for regular files and lower-level format and framing types.
 

@@ -1059,6 +1059,11 @@ fn extract_external_archive(
             &temporary_root,
             &progress,
         )?,
+        ImportArchiveKind::TarXz => extract_tar(
+            lzma_rust2::XzReader::new(File::open(archive)?, true),
+            &temporary_root,
+            &progress,
+        )?,
         ImportArchiveKind::Gzip => extract_gzip_file(archive, &temporary_root, archive, &progress)?,
     }
 
