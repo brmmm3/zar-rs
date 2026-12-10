@@ -28,6 +28,16 @@ fn write_tar(path: &std::path::Path, entries: &[(&str, &[u8])], gzip: bool) {
     }
 }
 
+fn write_tar_bz2(path: &std::path::Path, entries: &[(&str, &[u8])]) {
+    let encoder = bzip2::write::BzEncoder::new(
+        std::fs::File::create(path).unwrap(),
+        bzip2::Compression::fast(),
+    );
+    let mut archive = tar::Builder::new(encoder);
+    append_tar_entries(&mut archive, entries);
+    archive.into_inner().unwrap().finish().unwrap();
+}
+
 fn write_tar_xz(path: &std::path::Path, entries: &[(&str, &[u8])]) {
     let xz = lzma_rust2::XzWriter::new(
         std::fs::File::create(path).unwrap(),
@@ -35,6 +45,14 @@ fn write_tar_xz(path: &std::path::Path, entries: &[(&str, &[u8])]) {
     )
     .unwrap();
     let mut archive = tar::Builder::new(xz);
+    append_tar_entries(&mut archive, entries);
+    archive.into_inner().unwrap().finish().unwrap();
+}
+
+fn write_tar_zstd(path: &std::path::Path, entries: &[(&str, &[u8])]) {
+    let encoder =
+        zstd::stream::write::Encoder::new(std::fs::File::create(path).unwrap(), 1).unwrap();
+    let mut archive = tar::Builder::new(encoder);
     append_tar_entries(&mut archive, entries);
     archive.into_inner().unwrap().finish().unwrap();
 }
@@ -67,8 +85,15 @@ fn supported_archive_import_types_are_detected_case_insensitively() {
         "backup.tar",
         "backup.tar.gz",
         "backup.TGZ",
+        "backup.tar.bz2",
+        "backup.TBZ2",
         "backup.tar.xz",
         "backup.TXZ",
+        "backup.tar.zst",
+        "backup.TZST",
+        "payload.bz2",
+        "payload.XZ",
+        "payload.zst",
         "backup.txt.gz",
     ] {
         assert!(crate::operations::is_supported_import_archive(
@@ -653,6 +678,30 @@ fn write_gzip(path: &std::path::Path, contents: &[u8]) {
     encoder.finish().unwrap();
 }
 
+fn write_bzip2(path: &std::path::Path, contents: &[u8]) {
+    let mut encoder = bzip2::write::BzEncoder::new(
+        std::fs::File::create(path).unwrap(),
+        bzip2::Compression::fast(),
+    );
+    encoder.write_all(contents).unwrap();
+    encoder.finish().unwrap();
+}
+
+fn write_xz(path: &std::path::Path, contents: &[u8]) {
+    let mut encoder = lzma_rust2::XzWriter::new(
+        std::fs::File::create(path).unwrap(),
+        lzma_rust2::XzOptions::with_preset(1),
+    )
+    .unwrap();
+    encoder.write_all(contents).unwrap();
+    encoder.finish().unwrap();
+}
+
+fn write_zstd(path: &std::path::Path, contents: &[u8]) {
+    let encoded = zstd::stream::encode_all(contents, 1).unwrap();
+    std::fs::write(path, encoded).unwrap();
+}
+
 fn write_7z(path: &std::path::Path, entries: &[(&str, &[u8])]) {
     let mut archive =
         sevenz_rust2::ArchiveWriter::new(std::fs::File::create(path).unwrap()).unwrap();
@@ -1130,22 +1179,32 @@ fn extract_tar_and_compressed_tar_write_entries() {
     let directory = tempfile::tempdir().unwrap();
     let tar_path = directory.path().join("source.tar");
     let tar_gz_path = directory.path().join("source.tar.gz");
+    let tar_bz2_path = directory.path().join("source.tbz2");
     let tar_xz_path = directory.path().join("source.tar.xz");
+    let tar_zstd_path = directory.path().join("source.tzst");
     let tar_output = directory.path().join("tar-output");
     let tar_gz_output = directory.path().join("tar-gz-output");
+    let tar_bz2_output = directory.path().join("tar-bz2-output");
     let tar_xz_output = directory.path().join("tar-xz-output");
+    let tar_zstd_output = directory.path().join("tar-zstd-output");
     let entries = [
         ("one/a.txt", b"first".as_slice()),
         ("two/b.txt", b"second".as_slice()),
     ];
     write_tar(&tar_path, &entries, false);
     write_tar(&tar_gz_path, &entries, true);
+    write_tar_bz2(&tar_bz2_path, &entries);
     write_tar_xz(&tar_xz_path, &entries);
+    write_tar_zstd(&tar_zstd_path, &entries);
 
     crate::operations::extract_archive(tar_path.to_str().unwrap(), &tar_output, false).unwrap();
     crate::operations::extract_archive(tar_gz_path.to_str().unwrap(), &tar_gz_output, false)
         .unwrap();
+    crate::operations::extract_archive(tar_bz2_path.to_str().unwrap(), &tar_bz2_output, false)
+        .unwrap();
     crate::operations::extract_archive(tar_xz_path.to_str().unwrap(), &tar_xz_output, false)
+        .unwrap();
+    crate::operations::extract_archive(tar_zstd_path.to_str().unwrap(), &tar_zstd_output, false)
         .unwrap();
 
     assert_eq!(
@@ -1157,11 +1216,27 @@ fn extract_tar_and_compressed_tar_write_entries() {
         b"second"
     );
     assert_eq!(
+        std::fs::read(tar_bz2_output.join("one/a.txt")).unwrap(),
+        b"first"
+    );
+    assert_eq!(
+        std::fs::read(tar_bz2_output.join("two/b.txt")).unwrap(),
+        b"second"
+    );
+    assert_eq!(
         std::fs::read(tar_xz_output.join("one/a.txt")).unwrap(),
         b"first"
     );
     assert_eq!(
         std::fs::read(tar_xz_output.join("two/b.txt")).unwrap(),
+        b"second"
+    );
+    assert_eq!(
+        std::fs::read(tar_zstd_output.join("one/a.txt")).unwrap(),
+        b"first"
+    );
+    assert_eq!(
+        std::fs::read(tar_zstd_output.join("two/b.txt")).unwrap(),
         b"second"
     );
 }
@@ -1179,6 +1254,28 @@ fn extract_standalone_gzip_strips_gz_extension() {
         std::fs::read(output.join("payload.txt")).unwrap(),
         b"gzip payload"
     );
+}
+
+#[test]
+fn extract_standalone_compressed_files_strips_suffixes() {
+    let directory = tempfile::tempdir().unwrap();
+    let output = directory.path().join("output");
+    let bz2_path = directory.path().join("payload-bz2.txt.bz2");
+    let xz_path = directory.path().join("payload-xz.txt.xz");
+    let zstd_path = directory.path().join("payload-zstd.txt.zst");
+    let contents = b"compressed payload";
+    write_bzip2(&bz2_path, contents);
+    write_xz(&xz_path, contents);
+    write_zstd(&zstd_path, contents);
+
+    for (path, output_name) in [
+        (&bz2_path, "payload-bz2.txt"),
+        (&xz_path, "payload-xz.txt"),
+        (&zstd_path, "payload-zstd.txt"),
+    ] {
+        crate::operations::extract_archive(path.to_str().unwrap(), &output, false).unwrap();
+        assert_eq!(std::fs::read(output.join(output_name)).unwrap(), contents);
+    }
 }
 
 #[test]
@@ -1361,6 +1458,63 @@ fn create_archive_imports_tgz_entries() {
     )
     .unwrap();
     assert_eq!(contents.get("nested/file.txt").unwrap(), b"from tgz");
+}
+
+#[test]
+fn create_archive_imports_bzip2_and_zstd_tar_entries() {
+    let directory = tempfile::tempdir().unwrap();
+    let tar_bz2_path = directory.path().join("source.TBZ2");
+    let tar_zstd_path = directory.path().join("source.TZST");
+    let archive_path = directory.path().join("converted.zar");
+    write_tar_bz2(&tar_bz2_path, &[("bz2/file.txt", b"from tbz2")]);
+    write_tar_zstd(&tar_zstd_path, &[("zstd/file.txt", b"from tzst")]);
+
+    crate::operations::create_archive(
+        archive_path.to_str().unwrap(),
+        &[tar_bz2_path, tar_zstd_path],
+    )
+    .unwrap();
+
+    let contents = crate::operations::extract_archive_to_memory(
+        archive_path.to_str().unwrap(),
+        None,
+        None,
+        None,
+        0,
+    )
+    .unwrap();
+    assert_eq!(contents.get("bz2/file.txt").unwrap(), b"from tbz2");
+    assert_eq!(contents.get("zstd/file.txt").unwrap(), b"from tzst");
+}
+
+#[test]
+fn create_archive_imports_standalone_compressed_files() {
+    let directory = tempfile::tempdir().unwrap();
+    let bz2_path = directory.path().join("bzip.txt.bz2");
+    let xz_path = directory.path().join("xz.txt.xz");
+    let zstd_path = directory.path().join("zstd.txt.zst");
+    let archive_path = directory.path().join("converted.zar");
+    write_bzip2(&bz2_path, b"from bzip2");
+    write_xz(&xz_path, b"from xz");
+    write_zstd(&zstd_path, b"from zstd");
+
+    crate::operations::create_archive(
+        archive_path.to_str().unwrap(),
+        &[bz2_path, xz_path, zstd_path],
+    )
+    .unwrap();
+
+    let contents = crate::operations::extract_archive_to_memory(
+        archive_path.to_str().unwrap(),
+        None,
+        None,
+        None,
+        0,
+    )
+    .unwrap();
+    assert_eq!(contents.get("bzip.txt").unwrap(), b"from bzip2");
+    assert_eq!(contents.get("xz.txt").unwrap(), b"from xz");
+    assert_eq!(contents.get("zstd.txt").unwrap(), b"from zstd");
 }
 
 #[test]

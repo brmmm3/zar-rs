@@ -1,5 +1,5 @@
 use super::archive_input::{
-    ImportArchiveKind, extract_7z, extract_gzip_file, extract_iso, extract_rar, extract_tar,
+    ImportArchiveKind, extract_7z, extract_compressed_file, extract_iso, extract_rar, extract_tar,
     extract_zip_parallel, import_archive_kind,
 };
 use super::common::*;
@@ -1054,6 +1054,11 @@ fn extract_external_archive(
         ImportArchiveKind::Rar => extract_rar(archive, &temporary_root, &progress)?,
         ImportArchiveKind::Iso => extract_iso(archive, &temporary_root, &progress)?,
         ImportArchiveKind::Tar => extract_tar(File::open(archive)?, &temporary_root, &progress)?,
+        ImportArchiveKind::TarBzip2 => extract_tar(
+            bzip2::read::MultiBzDecoder::new(File::open(archive)?),
+            &temporary_root,
+            &progress,
+        )?,
         ImportArchiveKind::TarGz => extract_tar(
             flate2::read::MultiGzDecoder::new(File::open(archive)?),
             &temporary_root,
@@ -1064,7 +1069,39 @@ fn extract_external_archive(
             &temporary_root,
             &progress,
         )?,
-        ImportArchiveKind::Gzip => extract_gzip_file(archive, &temporary_root, archive, &progress)?,
+        ImportArchiveKind::TarZstd => extract_tar(
+            zstd::stream::read::Decoder::new(File::open(archive)?)?,
+            &temporary_root,
+            &progress,
+        )?,
+        ImportArchiveKind::Bzip2 => extract_compressed_file(
+            bzip2::read::MultiBzDecoder::new(File::open(archive)?),
+            &temporary_root,
+            archive,
+            ".bz2",
+            &progress,
+        )?,
+        ImportArchiveKind::Gzip => extract_compressed_file(
+            flate2::read::MultiGzDecoder::new(File::open(archive)?),
+            &temporary_root,
+            archive,
+            ".gz",
+            &progress,
+        )?,
+        ImportArchiveKind::Xz => extract_compressed_file(
+            lzma_rust2::XzReader::new(File::open(archive)?, true),
+            &temporary_root,
+            archive,
+            ".xz",
+            &progress,
+        )?,
+        ImportArchiveKind::Zstd => extract_compressed_file(
+            zstd::stream::read::Decoder::new(File::open(archive)?)?,
+            &temporary_root,
+            archive,
+            ".zst",
+            &progress,
+        )?,
     }
 
     progress.check_cancelled()?;

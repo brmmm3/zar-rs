@@ -10,7 +10,8 @@ until a version is released.
 ### Added
 
 - Added swift binding.
-- Added TAR.XZ import support for `.tar.xz` and `.txz` archives.
+- Added TAR.XZ/TXZ, TAR.BZ2/TBZ2, and TAR.ZST/TZST import support, along with
+  standalone `.bz2`, `.xz`, and `.zst` file extraction and import.
 
 ### Fixed
 
