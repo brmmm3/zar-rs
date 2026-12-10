@@ -1066,6 +1066,7 @@ fn extract_external_archive(
     let entries = filter_tree_entries(scan_tree(&temporary_root, "")?, filters);
     progress.check_cancelled()?;
     let mut toc = Toc::default();
+    let mut toc_changes = Vec::with_capacity(entries.len());
     let mut planned_directories: Vec<(PathBuf, Option<EntryMetadata>)> = Vec::new();
     let mut regular_files = Vec::new();
     let mut specials = Vec::new();
@@ -1092,39 +1093,39 @@ fn extract_external_archive(
             });
         match entry.kind {
             TreeEntryKind::Directory => {
-                toc.apply_commit(&[crate::TocChange::PutDirectory { path: path.clone() }])?;
+                toc_changes.push(crate::TocChange::PutDirectory { path: path.clone() });
                 planned_directories.push((target.clone(), None));
             }
             TreeEntryKind::File => {
-                toc.apply_commit(&[crate::TocChange::PutFile {
+                toc_changes.push(crate::TocChange::PutFile {
                     path: path.clone(),
                     entry: FileEntry::new(
                         entry.size,
                         if entry.size == 0 { Vec::new() } else { vec![1] },
                     )?,
-                }])?;
+                });
                 regular_files.push((path.clone(), target.clone(), entry.source_path, entry.size));
             }
             TreeEntryKind::Symlink {
                 target: link_target,
             } if options.restore_symlinks => {
-                toc.apply_commit(&[crate::TocChange::PutSymlink {
+                toc_changes.push(crate::TocChange::PutSymlink {
                     path: path.clone(),
                     target: link_target.clone(),
-                }])?;
+                });
                 specials.push((target.clone(), ExtractedSource::symlink(link_target, None)));
             }
             TreeEntryKind::NamedPipe if options.restore_devices => {
-                toc.apply_commit(&[crate::TocChange::PutNamedPipe { path: path.clone() }])?;
+                toc_changes.push(crate::TocChange::PutNamedPipe { path: path.clone() });
                 specials.push((target.clone(), ExtractedSource::named_pipe(None)));
             }
             TreeEntryKind::Device { kind, major, minor } if options.restore_devices => {
-                toc.apply_commit(&[crate::TocChange::PutDevice {
+                toc_changes.push(crate::TocChange::PutDevice {
                     path: path.clone(),
                     kind,
                     major,
                     minor,
-                }])?;
+                });
                 specials.push((
                     target.clone(),
                     ExtractedSource::device(kind, major, minor, None),
@@ -1133,6 +1134,7 @@ fn extract_external_archive(
             _ => continue,
         }
     }
+    toc.apply_commit(&toc_changes)?;
     let summary = InputSummary {
         files: regular_files.len() as u64,
         directories: planned_directories.len() as u64,
@@ -1256,21 +1258,17 @@ fn extract_external_archive(
             all_dirs.insert(parent.to_path_buf());
         }
     }
+    let mut ensured_directories = std::collections::HashSet::new();
     for directory in &all_dirs {
         progress.check_cancelled()?;
-        ensure_directory_no_follow(destination, directory)?;
+        ensure_directory_no_follow(destination, directory, &mut ensured_directories)?;
     }
     for (target, source) in &specials {
         progress.check_cancelled()?;
-        if accepted_files
-            .iter()
-            .any(|(accepted, _)| accepted == target)
-        {
-            if let Some(parent) = target.parent() {
-                ensure_directory_no_follow(destination, parent)?;
-            }
-            create_special_entry(destination, target, &source.kind, options.existing_policy)?;
+        if let Some(parent) = target.parent() {
+            ensure_directory_no_follow(destination, parent, &mut ensured_directories)?;
         }
+        create_special_entry(destination, target, &source.kind, options.existing_policy)?;
     }
     let copy_file = |(_, target, source_path, size): &(ArchivePath, PathBuf, PathBuf, u64)|
      -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -1296,9 +1294,6 @@ fn extract_external_archive(
     };
     let is_selected = |(_, target, _, _): &&(ArchivePath, PathBuf, PathBuf, u64)| {
         !skipped_targets.contains(target)
-            && accepted_files.iter().any(|(accepted, source)| {
-                accepted == target && matches!(source.kind, ExtractedKind::File)
-            })
     };
     #[cfg(target_os = "wasi")]
     regular_files
@@ -1828,9 +1823,10 @@ fn extract_archive_impl(
             all_dirs.insert(parent.to_path_buf());
         }
     }
+    let mut ensured_directories = std::collections::HashSet::new();
     for directory in &all_dirs {
         progress.check_cancelled()?;
-        ensure_directory_no_follow(destination, directory)?;
+        ensure_directory_no_follow(destination, directory, &mut ensured_directories)?;
     }
 
     let mut regular_files = Vec::new();
@@ -1842,7 +1838,7 @@ fn extract_archive_impl(
         }
         progress.set_message(format!("Extracting {}", target.display()));
         if let Some(parent) = target.parent() {
-            ensure_directory_no_follow(destination, parent)?;
+            ensure_directory_no_follow(destination, parent, &mut ensured_directories)?;
         }
         create_special_entry(destination, &target, &source.kind, existing_policy)?;
         apply_special_metadata(
@@ -4321,7 +4317,11 @@ fn open_parent_directory(destination: &Path, target: &Path, create: bool) -> io:
 }
 
 #[cfg(unix)]
-fn ensure_directory_no_follow(destination: &Path, target: &Path) -> io::Result<()> {
+fn ensure_directory_no_follow(
+    destination: &Path,
+    target: &Path,
+    ensured_directories: &mut std::collections::HashSet<PathBuf>,
+) -> io::Result<()> {
     let relative = target.strip_prefix(destination).map_err(|_| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -4329,6 +4329,7 @@ fn ensure_directory_no_follow(destination: &Path, target: &Path) -> io::Result<(
         )
     })?;
     let mut directory = open_destination_root(destination)?;
+    let mut current = destination.to_path_buf();
     for component in relative.components() {
         let std::path::Component::Normal(name) = component else {
             return Err(io::Error::new(
@@ -4336,14 +4337,36 @@ fn ensure_directory_no_follow(destination: &Path, target: &Path) -> io::Result<(
                 "invalid extraction path",
             ));
         };
-        directory = ensure_directory_at(&directory, name)?;
+        current.push(name);
+        directory = if ensured_directories.contains(&current) {
+            open_directory_at(&directory, name)?
+        } else {
+            let directory = ensure_directory_at(&directory, name)?;
+            ensured_directories.insert(current.clone());
+            directory
+        };
     }
     Ok(())
 }
 
 #[cfg(not(unix))]
-fn ensure_directory_no_follow(_destination: &Path, target: &Path) -> io::Result<()> {
+fn ensure_directory_no_follow(
+    _destination: &Path,
+    target: &Path,
+    _ensured_directories: &mut std::collections::HashSet<PathBuf>,
+) -> io::Result<()> {
     std::fs::create_dir_all(target)
+}
+
+#[cfg(unix)]
+fn open_parent_directory_for_creation(destination: &Path, target: &Path) -> io::Result<File> {
+    match open_parent_directory(destination, target, false) {
+        Ok(parent) => Ok(parent),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            open_parent_directory(destination, target, true)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 #[cfg(unix)]
@@ -4353,7 +4376,7 @@ fn create_special_entry(
     kind: &ExtractedKind,
     policy: ExistingPolicy,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let parent = open_parent_directory(destination, target, true)?;
+    let parent = open_parent_directory_for_creation(destination, target)?;
     let name = CString::new(
         target
             .file_name()
@@ -4573,7 +4596,7 @@ pub fn create_extraction_file(
     target: &Path,
     policy: ExistingPolicy,
 ) -> io::Result<File> {
-    let parent = open_parent_directory(destination, target, true)?;
+    let parent = open_parent_directory_for_creation(destination, target)?;
     let name = target
         .file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing output filename"))?;

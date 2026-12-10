@@ -78,6 +78,10 @@ pub enum TreeEntryKind {
 }
 
 pub fn filter_tree_entries(entries: Vec<TreeEntry>, filters: &FilterSet) -> Vec<TreeEntry> {
+    if filters.is_unrestricted() {
+        return entries;
+    }
+
     let selected_paths: Vec<String> = entries
         .iter()
         .filter(|entry| {

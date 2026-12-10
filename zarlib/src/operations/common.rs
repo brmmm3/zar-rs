@@ -298,7 +298,7 @@ pub(crate) fn copy_interruptibly<R: Read + ?Sized, W: Write + ?Sized>(
     writer: &mut W,
     progress: &ProgressReporter<'_>,
 ) -> io::Result<u64> {
-    let mut buffer = [0; 128 * 1024];
+    let mut buffer = vec![0; 128 * 1024];
     let mut copied = 0_u64;
     loop {
         progress.check_cancelled()?;
@@ -1259,5 +1259,23 @@ mod tests {
             io::ErrorKind::Interrupted
         );
         assert!(ProgressReporter::new(None).check_cancelled().is_ok());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn copy_interruptibly_works_on_a_small_worker_stack() {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .stack_size(128 * 1024)
+            .build()
+            .unwrap();
+        let copied = pool.install(|| {
+            let mut input = &b"small worker stack"[..];
+            let mut output = Vec::new();
+            copy_interruptibly(&mut input, &mut output, &ProgressReporter(None))?;
+            Ok::<_, io::Error>(output)
+        });
+
+        assert_eq!(copied.unwrap(), b"small worker stack");
     }
 }
