@@ -1,6 +1,7 @@
 use super::common::{Progress, ProgressReporter, copy_interruptibly};
 use super::pipeline::{TreeEntry, archive_prefix, scan_tree};
 use crate::ArchivePath;
+use bzip2::read::MultiBzDecoder;
 use flate2::read::MultiGzDecoder;
 use sevenz_rust2::{ArchiveReader, Password};
 use std::collections::HashSet;
@@ -22,9 +23,14 @@ pub(super) enum ImportArchiveKind {
     Rar,
     Iso,
     Tar,
+    TarBzip2,
     TarGz,
     TarXz,
+    TarZstd,
+    Bzip2,
     Gzip,
+    Xz,
+    Zstd,
 }
 
 /// Returns whether a path has a supported archive format for importing into ZAR.
@@ -73,6 +79,11 @@ pub(super) fn scan_input_paths_in_folder(
                 ImportArchiveKind::Tar => {
                     extract_tar(File::open(&source)?, &temporary_root, &progress)?
                 }
+                ImportArchiveKind::TarBzip2 => extract_tar(
+                    MultiBzDecoder::new(File::open(&source)?),
+                    &temporary_root,
+                    &progress,
+                )?,
                 ImportArchiveKind::TarGz => extract_tar(
                     MultiGzDecoder::new(File::open(&source)?),
                     &temporary_root,
@@ -83,9 +94,39 @@ pub(super) fn scan_input_paths_in_folder(
                     &temporary_root,
                     &progress,
                 )?,
-                ImportArchiveKind::Gzip => {
-                    extract_gzip_file(&source, &temporary_root, input, &progress)?
-                }
+                ImportArchiveKind::TarZstd => extract_tar(
+                    zstd::stream::read::Decoder::new(File::open(&source)?)?,
+                    &temporary_root,
+                    &progress,
+                )?,
+                ImportArchiveKind::Bzip2 => extract_compressed_file(
+                    MultiBzDecoder::new(File::open(&source)?),
+                    &temporary_root,
+                    input,
+                    ".bz2",
+                    &progress,
+                )?,
+                ImportArchiveKind::Gzip => extract_compressed_file(
+                    MultiGzDecoder::new(File::open(&source)?),
+                    &temporary_root,
+                    input,
+                    ".gz",
+                    &progress,
+                )?,
+                ImportArchiveKind::Xz => extract_compressed_file(
+                    lzma_rust2::XzReader::new(File::open(&source)?, true),
+                    &temporary_root,
+                    input,
+                    ".xz",
+                    &progress,
+                )?,
+                ImportArchiveKind::Zstd => extract_compressed_file(
+                    zstd::stream::read::Decoder::new(File::open(&source)?)?,
+                    &temporary_root,
+                    input,
+                    ".zst",
+                    &progress,
+                )?,
             }
             let scanned_entries = scan_tree(&temporary_root, "")?;
             progress.check_cancelled()?;
@@ -129,11 +170,26 @@ pub(super) fn import_archive_kind(path: &Path) -> Option<ImportArchiveKind> {
     if filename.ends_with(".tar.gz") || filename.ends_with(".tgz") {
         return Some(ImportArchiveKind::TarGz);
     }
+    if filename.ends_with(".tar.bz2") || filename.ends_with(".tbz2") {
+        return Some(ImportArchiveKind::TarBzip2);
+    }
     if filename.ends_with(".tar.xz") || filename.ends_with(".txz") {
         return Some(ImportArchiveKind::TarXz);
     }
+    if filename.ends_with(".tar.zst") || filename.ends_with(".tzst") {
+        return Some(ImportArchiveKind::TarZstd);
+    }
     if filename.ends_with(".gz") {
         return Some(ImportArchiveKind::Gzip);
+    }
+    if filename.ends_with(".bz2") {
+        return Some(ImportArchiveKind::Bzip2);
+    }
+    if filename.ends_with(".xz") {
+        return Some(ImportArchiveKind::Xz);
+    }
+    if filename.ends_with(".zst") {
+        return Some(ImportArchiveKind::Zstd);
     }
 
     let extension = path.extension()?.to_str()?;
@@ -360,27 +416,36 @@ fn rar_entry_path(name: &[u8], is_directory: bool) -> Result<ArchivePath, io::Er
     })
 }
 
-pub(super) fn extract_gzip_file(
-    source: &Path,
+pub(super) fn extract_compressed_file<R: Read>(
+    mut decoder: R,
     destination: &Path,
     input: &Path,
+    suffix: &str,
     progress: &ProgressReporter<'_>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let source_name = input
         .file_name()
         .and_then(|name| name.to_str())
-        .ok_or("gzip input has no valid filename")?;
+        .ok_or("compressed input has no valid filename")?;
+    let suffix_start = source_name
+        .len()
+        .checked_sub(suffix.len())
+        .ok_or_else(|| format!("compressed input must have a filename before {suffix}"))?;
     let output_name = source_name
-        .get(..source_name.len() - 3)
+        .get(..suffix_start)
         .filter(|name| !name.is_empty())
-        .ok_or("gzip input must have a filename before .gz")?;
+        .filter(|_| {
+            source_name
+                .get(suffix_start..)
+                .is_some_and(|actual| actual.eq_ignore_ascii_case(suffix))
+        })
+        .ok_or_else(|| format!("compressed input must have a filename before {suffix}"))?;
     let archive_path = ArchivePath::new(output_name.to_owned())
-        .map_err(|error| format!("invalid gzip output path {output_name:?}: {error}"))?;
+        .map_err(|error| format!("invalid compressed output path {output_name:?}: {error}"))?;
     let output_path = destination.join(archive_path.as_str());
     if let Some(parent) = output_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let mut decoder = MultiGzDecoder::new(File::open(source)?);
     let mut output = OpenOptions::new()
         .write(true)
         .create_new(true)
