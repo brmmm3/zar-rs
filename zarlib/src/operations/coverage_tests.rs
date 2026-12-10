@@ -6321,7 +6321,7 @@ fn extraction_preserves_case_distinct_paths_on_case_sensitive_filesystems() {
     let upper = input.join("xt_CONNMARK.h");
     std::fs::write(&lower, b"lowercase").unwrap();
     std::fs::write(&upper, b"uppercase").unwrap();
-    add_archive(fixture.archive(), &[input.clone()]).unwrap();
+    add_archive(fixture.archive(), std::slice::from_ref(&input)).unwrap();
     let destination = fixture.dir.path().join("extracted");
     extract_archive_with_progress(
         fixture.archive(),
