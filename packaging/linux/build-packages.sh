@@ -31,7 +31,7 @@ fi
     exit 1
 }
 export SOURCE_DATE_EPOCH
-VERSION="$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p}' "$ROOT/Cargo.toml")"
+VERSION="$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p}' "$ROOT/Cargo.toml" | tr -d '\r')"
 APP_ID="io.github.brmmm3.Zarg"
 
 case "$(uname -m)" in
