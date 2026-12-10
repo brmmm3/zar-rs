@@ -4499,6 +4499,19 @@ fn list_state_does_not_decode_data_encrypted_content_or_future_commits() {
     assert_eq!(full_toc.len(), 1);
 }
 
+fn filesystem_is_case_sensitive(directory: &std::path::Path) -> bool {
+    let lower = directory.join(".case-sensitivity-test");
+    let upper = directory.join(".CASE-SENSITIVITY-TEST");
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&lower)
+        .unwrap();
+    let case_sensitive = !upper.exists();
+    std::fs::remove_file(lower).unwrap();
+    case_sensitive
+}
+
 #[test]
 fn collision_policies_choose_first_latest_or_renamed_paths() {
     let directory = TestDirectory::new();
@@ -4519,6 +4532,7 @@ fn collision_policies_choose_first_latest_or_renamed_paths() {
 
     let first = directory.path().join("first");
     std::fs::create_dir(&first).unwrap();
+    let first_case_sensitive = filesystem_is_case_sensitive(&first);
     extract_archive_with_options(
         archive.to_str().unwrap(),
         &first,
@@ -4530,9 +4544,13 @@ fn collision_policies_choose_first_latest_or_renamed_paths() {
     )
     .unwrap();
     assert_eq!(std::fs::read(first.join("FILE.txt")).unwrap(), b"new");
+    if first_case_sensitive {
+        assert_eq!(std::fs::read(first.join("file.txt")).unwrap(), b"old");
+    }
 
     let latest = directory.path().join("latest");
     std::fs::create_dir(&latest).unwrap();
+    let latest_case_sensitive = filesystem_is_case_sensitive(&latest);
     extract_archive_with_options(
         archive.to_str().unwrap(),
         &latest,
@@ -4544,16 +4562,24 @@ fn collision_policies_choose_first_latest_or_renamed_paths() {
     )
     .unwrap();
     assert_eq!(std::fs::read(latest.join("file.txt")).unwrap(), b"old");
+    if latest_case_sensitive {
+        assert_eq!(std::fs::read(latest.join("FILE.txt")).unwrap(), b"new");
+    }
 
     let renamed = directory.path().join("renamed");
     std::fs::create_dir(&renamed).unwrap();
+    let renamed_case_sensitive = filesystem_is_case_sensitive(&renamed);
     extract_archive(archive.to_str().unwrap(), &renamed, false).unwrap();
     assert_eq!(std::fs::read(renamed.join("FILE.txt")).unwrap(), b"new");
-    assert_eq!(std::fs::read(renamed.join("file (1).txt")).unwrap(), b"old");
+    if renamed_case_sensitive {
+        assert_eq!(std::fs::read(renamed.join("file.txt")).unwrap(), b"old");
+    } else {
+        assert_eq!(std::fs::read(renamed.join("file (1).txt")).unwrap(), b"old");
+    }
 }
 
 #[test]
-fn explicit_error_collision_policy_rejects_case_folded_paths() {
+fn explicit_error_collision_policy_respects_filesystem_case_sensitivity() {
     let directory = TestDirectory::new();
     let archive = make_archive(vec![(
         vec![
@@ -4571,6 +4597,7 @@ fn explicit_error_collision_policy_rejects_case_folded_paths() {
     let archive = write_archive(&directory, &archive);
     let destination = directory.path().join("output");
     std::fs::create_dir(&destination).unwrap();
+    let case_sensitive = filesystem_is_case_sensitive(&destination);
     let progress = RecordingProgress {
         messages: Mutex::new(Vec::new()),
         increments: Mutex::new(Vec::new()),
@@ -4581,25 +4608,27 @@ fn explicit_error_collision_policy_rejects_case_folded_paths() {
         events: Mutex::new(Vec::new()),
     };
 
-    assert!(
-        extract_archive_with_progress(
-            archive.to_str().unwrap(),
-            &destination,
-            ExtractionOptions {
-                dry_run: false,
-                to: None,
-                collision_policy: CollisionPolicy::Error,
-                existing_policy: ExistingPolicy::Error,
-                restore_metadata: false,
-                restore_symlinks: false,
-                restore_devices: false,
-                strip_top_level: false,
-            },
-            None,
-            Some(&progress),
-        )
-        .is_err()
+    let result = extract_archive_with_progress(
+        archive.to_str().unwrap(),
+        &destination,
+        ExtractionOptions {
+            dry_run: false,
+            to: None,
+            collision_policy: CollisionPolicy::Error,
+            existing_policy: ExistingPolicy::Error,
+            restore_metadata: false,
+            restore_symlinks: false,
+            restore_devices: false,
+            strip_top_level: false,
+        },
+        None,
+        Some(&progress),
     );
+    if case_sensitive {
+        result.unwrap();
+    } else {
+        assert!(result.is_err());
+    }
 
     let summary = progress.extraction_summary.lock().unwrap().clone().unwrap();
     assert_eq!(summary.files, 2);
@@ -4614,13 +4643,17 @@ fn explicit_error_collision_policy_rejects_case_folded_paths() {
     let events = progress.events.lock().unwrap();
     assert_eq!(events[0], "start:Reading archive headers");
     assert!(events.iter().any(|event| event == "summary"));
-    assert!(!destination.join("file.txt").exists());
-    assert!(!destination.join("file.txt").exists());
-    assert!(!destination.join("FILE.txt").exists());
+    if case_sensitive {
+        assert_eq!(std::fs::read(destination.join("file.txt")).unwrap(), b"old");
+        assert_eq!(std::fs::read(destination.join("FILE.txt")).unwrap(), b"new");
+    } else {
+        assert!(!destination.join("file.txt").exists());
+        assert!(!destination.join("FILE.txt").exists());
+    }
 }
 
 #[test]
-fn default_collision_policy_renames_case_folded_paths() {
+fn default_collision_policy_preserves_or_renames_case_folded_paths() {
     let directory = TestDirectory::new();
     let archive = make_archive(vec![(
         vec![
@@ -4638,14 +4671,19 @@ fn default_collision_policy_renames_case_folded_paths() {
     let archive = write_archive(&directory, &archive);
     let destination = directory.path().join("output");
     std::fs::create_dir(&destination).unwrap();
+    let case_sensitive = filesystem_is_case_sensitive(&destination);
 
     extract_archive(archive.to_str().unwrap(), &destination, false).unwrap();
 
     assert_eq!(std::fs::read(destination.join("FILE.txt")).unwrap(), b"new");
-    assert_eq!(
-        std::fs::read(destination.join("file (1).txt")).unwrap(),
-        b"old"
-    );
+    if case_sensitive {
+        assert_eq!(std::fs::read(destination.join("file.txt")).unwrap(), b"old");
+    } else {
+        assert_eq!(
+            std::fs::read(destination.join("file (1).txt")).unwrap(),
+            b"old"
+        );
+    }
 }
 
 #[test]
