@@ -129,7 +129,7 @@ jobs:
         run: swift/Scripts/build-czarlib.sh --debug
       - name: Build and test CoreZAR
         working-directory: bindings
-        run: swift test
+        run: swift test -Xswiftc -use-ld=lld
 
   czarlib:
     name: C library and CLI tests
