@@ -212,7 +212,7 @@ The destination and commit selection must be valid.
 - **First commit** and **Last commit:** choose an inclusive range; the initial
   selection follows the main window. Alternatively select **Pattern** and
   enter a commit-name glob instead of a range. Unnamed commits do not match.
-- **Case collision policy:** when archive paths collide after case-folding,
+- **Case collision policy:** on case-insensitive filesystems, when archive paths differ only by case,
   **Error** stops, **First** keeps the first, **Latest** replaces it with the
   later entry, **Rename** gives the later entry a distinct path, and **Ask**
   prompts whether to replace it.

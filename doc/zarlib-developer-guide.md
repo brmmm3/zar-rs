@@ -313,8 +313,9 @@ supplied run and its rate-label discrepancy.
 
 Because ZAR headers follow the data, tree extraction starts after the client
 has staged the complete archive. Both the reference and the client use the
-existing `rename` collision policy: names that collide when case-folded may
-be renamed, even on a case-sensitive filesystem.
+existing `rename` collision policy: names that differ only by case are treated
+as collisions on case-insensitive filesystems, and remain distinct on
+case-sensitive filesystems.
 
 ## Custom archive metadata
 

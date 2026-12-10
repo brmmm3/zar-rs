@@ -449,7 +449,7 @@ reconstructed file sizes.
   remain enabled. Without rechecking, changes after validation may go
   undetected.
 - `--to ID`: extract the state as of the selected commit.
-- `--collision POLICY`: handle archive paths that collide when case-folded:
+- `--collision POLICY`: handle case-only path collisions on case-insensitive filesystems:
   `rename` (default), `first`, `latest`, `error`, or interactive `ask`.
 - `--existing POLICY`: handle files already at the destination: `error`
   (default), `skip`, `overwrite`, or interactive `ask`.

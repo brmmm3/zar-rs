@@ -15,9 +15,7 @@ use rayon::prelude::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
 #[cfg(unix)]
 use std::ffi::CString;
-use std::fs::File;
-#[cfg(not(unix))]
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 #[cfg(unix)]
@@ -25,6 +23,7 @@ use std::os::fd::{AsRawFd, FromRawFd};
 #[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 use xxhash_rust::xxh3::Xxh3;
 use zeroize::Zeroizing;
 
@@ -1500,6 +1499,12 @@ fn extract_archive_impl(
         dest_buf = stripped.to_path_buf();
     }
     let destination = dest_buf.as_path();
+    let case_sensitive = is_case_sensitive(
+        destination
+            .ancestors()
+            .find(|ancestor| ancestor.is_dir())
+            .unwrap_or(Path::new(".")),
+    )?;
     let ExtractionOptions {
         dry_run,
         to,
@@ -1576,11 +1581,11 @@ fn extract_archive_impl(
     )?;
     let mut planned_files: Vec<(PathBuf, ExtractedSource)> = Vec::new();
     let mut planned_directories = Vec::new();
-    let mut collision_indices = BTreeMap::<String, usize>::new();
+    let mut collision_indices = BTreeMap::<String, (usize, String)>::new();
     let mut replace_all_collisions = None;
     let mut reserved_paths: std::collections::BTreeSet<String> = toc
         .iter()
-        .map(|(path, _)| path.as_str().to_lowercase())
+        .map(|(path, _)| extraction_collision_key(path.as_str(), case_sensitive))
         .collect();
 
     for (path, entry) in toc.iter() {
@@ -1612,19 +1617,23 @@ fn extract_archive_impl(
                 }
                 let mut source = source.clone();
                 source.metadata = entry_metadata.get(path).cloned();
-                let collision_key = relative.to_lowercase();
-                if let Some(&index) = collision_indices.get(&collision_key) {
+                let collision_key = extraction_collision_key(relative, case_sensitive);
+                if let Some((index, colliding_path)) = collision_indices.get(&collision_key) {
                     match collision_policy {
                         CollisionPolicy::Error => {
-                            return Err(format!("destination path collision: {path}").into());
+                            return Err(format!(
+                                "destination path collision: {path} collides with {colliding_path}"
+                            )
+                            .into());
                         }
                         CollisionPolicy::First => continue,
                         CollisionPolicy::Latest => {
-                            planned_files[index] = (target, source.clone());
+                            planned_files[*index] = (target, source.clone());
                             continue;
                         }
                         CollisionPolicy::Rename => {
-                            let renamed = next_renamed_path(&target, &mut reserved_paths);
+                            let renamed =
+                                next_renamed_path(&target, &mut reserved_paths, case_sensitive);
                             planned_files.push((renamed, source.clone()));
                             continue;
                         }
@@ -1648,13 +1657,13 @@ fn extract_archive_impl(
                                 }
                             };
                             if replace {
-                                planned_files[index] = (target, source.clone());
+                                planned_files[*index] = (target, source.clone());
                             }
                             continue;
                         }
                     }
                 }
-                collision_indices.insert(collision_key, planned_files.len());
+                collision_indices.insert(collision_key, (planned_files.len(), path.to_string()));
                 planned_files.push((target, source));
             }
             TocEntry::Symlink {
@@ -4167,6 +4176,7 @@ pub fn validate_interactive_policies(
 fn next_renamed_path(
     path: &Path,
     reserved_paths: &mut std::collections::BTreeSet<String>,
+    case_sensitive: bool,
 ) -> PathBuf {
     let parent = path.parent().unwrap_or(Path::new("."));
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
@@ -4177,12 +4187,38 @@ fn next_renamed_path(
             None => format!("{stem} ({index})"),
         };
         let candidate = parent.join(name);
-        let key = candidate.to_string_lossy().to_lowercase();
+        let candidate_string = candidate.to_string_lossy();
+        let key = extraction_collision_key(&candidate_string, case_sensitive);
         if !candidate.exists() && reserved_paths.insert(key) {
             return candidate;
         }
     }
     unreachable!()
+}
+
+fn extraction_collision_key(path: &str, case_sensitive: bool) -> String {
+    if case_sensitive {
+        path.to_owned()
+    } else {
+        path.to_lowercase()
+    }
+}
+
+pub(super) fn is_case_sensitive(dir: &Path) -> io::Result<bool> {
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(io::Error::other)?
+        .as_nanos();
+    let lower = dir.join(format!(".case-check-{nonce}"));
+    let upper = dir.join(format!(".CASE-CHECK-{nonce}"));
+    let probe = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&lower)?;
+    drop(probe);
+    let upper_exists = upper.exists();
+    std::fs::remove_file(lower)?;
+    Ok(!upper_exists)
 }
 
 fn create_destination_directory(destination: &Path) -> io::Result<()> {

@@ -1004,7 +1004,7 @@ pub(crate) enum Command {
             long,
             value_name = "POLICY",
             default_value = "rename",
-            help = "Policy for case-folded archive path collisions: rename (default), first, latest, error, or ask"
+            help = "Policy for case-only path collisions on case-insensitive filesystems: rename (default), first, latest, error, or ask"
         )]
         collision: String,
         #[arg(
