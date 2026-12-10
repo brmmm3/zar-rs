@@ -925,6 +925,11 @@ fn context_create_keeps_all_selected_files_and_folders() {
     .unwrap();
     assert_eq!(app.operation.kind, Some(OperationKind::NewArchive));
     assert_eq!(app.operation.input_paths, paths);
+    assert!(app.operation.show_context_files_tab);
+    assert_eq!(
+        app.operation.new_archive_tab,
+        dialogs::operation::NewArchiveTab::Files
+    );
 }
 
 #[test]

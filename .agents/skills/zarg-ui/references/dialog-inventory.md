@@ -34,7 +34,7 @@ subject to the same enablement and nested-dialog gating as their buttons.
 
 | Dialog / form | Layout and behavior |
 |---|---|
-| New archive | General, Advanced, Encryption, Filters tabs; input paths, compression, metadata/options, password confirmation and filter patterns. New action requires matching passwords and a nonempty password when encryption is enabled. |
+| New archive | General, Advanced, Encryption, Filters tabs; context-menu creation adds a first Files tab for the selected paths and keeps those paths off General. Also includes compression, metadata/options, password confirmation and filter patterns. New action requires matching passwords and a nonempty password when encryption is enabled. |
 | Add to archive | Files, Compression, Advanced, Unlock, Encryption, Filters tabs; add/remove input paths, per-commit unlock fields and encryption settings. Add requires inputs, valid encryption and passwords for selected locked commits. |
 | Extract | General, Advanced, Encryption, Filter tabs; destination, commit, selection, collision/existing-file policies, restoration and validation options. Extract requires a valid archive and destination. |
 | Join commits | Inclusive commit range, compression, block size and output path; only valid ranges enable Join. |
