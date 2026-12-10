@@ -1041,6 +1041,66 @@ fn new_archive_tabs_switch_and_preserve_values_and_validation() {
 }
 
 #[test]
+fn context_created_archive_shows_files_only_on_its_first_tab() {
+    let paths = vec![
+        PathBuf::from("/tmp/first file.txt"),
+        PathBuf::from("/tmp/second file.txt"),
+    ];
+    let mut app = ZargApp {
+        operation: form(OperationKind::NewArchive, ""),
+        ..Default::default()
+    };
+    app.operation.show_context_files_tab = true;
+    app.operation.new_archive_tab = NewArchiveTab::Files;
+    app.operation.input_paths = paths.clone();
+
+    let context = egui::Context::default();
+    let render_and_collect_text = |app: &mut ZargApp| {
+        let output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(700.0, 500.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                let _ = app.render_new_archive_tabs(ui);
+                app.render_new_archive_tab_contents(ui);
+            },
+        );
+        let mut texts = Vec::new();
+        for shape in &output.shapes {
+            collect_text(&shape.shape, &mut texts);
+        }
+        output.drop_without_applying_deltas();
+        texts
+    };
+
+    let texts = render_and_collect_text(&mut app);
+    assert_eq!(app.operation.new_archive_tab, NewArchiveTab::Files);
+    let files_tab = texts.iter().position(|text| text == "Files").unwrap();
+    let general_tab = texts.iter().position(|text| text == "General").unwrap();
+    assert!(files_tab < general_tab);
+    for path in &paths {
+        assert!(texts.iter().any(|text| text == &path.display().to_string()));
+    }
+
+    app.operation.new_archive_tab = NewArchiveTab::General;
+    let texts = render_and_collect_text(&mut app);
+    for path in &paths {
+        assert!(!texts.iter().any(|text| text == &path.display().to_string()));
+    }
+
+    app.operation.show_context_files_tab = false;
+    let texts = render_and_collect_text(&mut app);
+    assert!(!texts.iter().any(|text| text == "Files"));
+    for path in &paths {
+        assert!(texts.iter().any(|text| text == &path.display().to_string()));
+    }
+}
+
+#[test]
 fn new_archive_metadata_limits_paste_and_validates_name() {
     let context = egui::Context::default();
     let mut app = ZargApp {

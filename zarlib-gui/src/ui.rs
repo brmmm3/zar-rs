@@ -630,6 +630,7 @@ pub(super) struct OperationForm {
     archive: String,
     archive_backend: Option<(String, String)>,
     input_paths: Vec<PathBuf>,
+    show_context_files_tab: bool,
     input_archive_folder: Option<ArchivePath>,
     selected_input_paths: BTreeSet<PathBuf>,
     input_selection_anchor: Option<PathBuf>,
@@ -2181,6 +2182,10 @@ impl ZargApp {
                     };
                     app.operation = app.new_operation_form(OperationKind::NewArchive, &archive);
                     app.operation.input_paths = paths;
+                    if action == ContextAction::Create {
+                        app.operation.show_context_files_tab = true;
+                        app.operation.new_archive_tab = dialogs::operation::NewArchiveTab::Files;
+                    }
                     app.delay_context_create_dialog = action == ContextAction::Create;
                     if action == ContextAction::Add {
                         app.status = "Choose a new archive destination.".to_owned();

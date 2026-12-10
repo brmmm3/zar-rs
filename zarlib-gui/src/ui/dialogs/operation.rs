@@ -177,6 +177,7 @@ impl OperationKind {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(in crate::ui) enum NewArchiveTab {
+    Files,
     #[default]
     General,
     Metadata,
@@ -194,8 +195,26 @@ impl NewArchiveTab {
         Self::Filters,
     ];
 
+    const WITH_FILES: [Self; 6] = [
+        Self::Files,
+        Self::General,
+        Self::Metadata,
+        Self::Advanced,
+        Self::Encryption,
+        Self::Filters,
+    ];
+
+    fn tabs(show_files: bool) -> &'static [Self] {
+        if show_files {
+            &Self::WITH_FILES
+        } else {
+            &Self::ALL
+        }
+    }
+
     fn label(self) -> &'static str {
         match self {
+            Self::Files => "Files",
             Self::General => "General",
             Self::Metadata => "Metadata",
             Self::Advanced => "Advanced",
@@ -1429,14 +1448,14 @@ impl ZargApp {
                     .scroll_bar_rect(ui.max_rect())
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
-                        self.render_operation_input_items(ui);
+                        self.render_operation_input_items(ui, true);
                     })
                     .inner_rect
             })
             .inner;
         (list, buttons)
     }
-    fn render_operation_input_items(&mut self, ui: &mut egui::Ui) {
+    fn render_operation_input_items(&mut self, ui: &mut egui::Ui, selectable: bool) {
         for path in &self.operation.input_paths {
             let path_text = path.display().to_string();
             let icon_kind = if path.is_dir() {
@@ -1446,11 +1465,14 @@ impl ZargApp {
             };
             let icon = icon_texture(ui.ctx(), &self.icons, icon_kind);
             ui.horizontal(|ui| {
-                let response =
-                    ui.add(egui::Image::new(&icon).fit_to_exact_size(egui::vec2(16.0, 16.0)));
-                let selected = self.operation.selected_input_paths.contains(path);
-                let response = response.union(ui.selectable_label(selected, path_text));
-                if response.clicked() {
+                ui.add(egui::Image::new(&icon).fit_to_exact_size(egui::vec2(16.0, 16.0)));
+                let response = if selectable {
+                    let selected = self.operation.selected_input_paths.contains(path);
+                    ui.selectable_label(selected, path_text)
+                } else {
+                    ui.label(path_text)
+                };
+                if selectable && response.clicked() {
                     let modifiers = ui.input(|input| input.modifiers);
                     let selection = extended_selection(
                         &self.operation.input_paths,
@@ -1465,11 +1487,14 @@ impl ZargApp {
             });
         }
     }
-    fn render_new_archive_tabs(&mut self, ui: &mut egui::Ui) -> [egui::Response; 5] {
+    fn render_new_archive_tabs(&mut self, ui: &mut egui::Ui) -> Vec<egui::Response> {
+        let tabs = NewArchiveTab::tabs(self.operation.show_context_files_tab);
         ui.horizontal_wrapped(|ui| {
-            NewArchiveTab::ALL.map(|tab| {
-                ui.selectable_value(&mut self.operation.new_archive_tab, tab, tab.label())
-            })
+            tabs.iter()
+                .map(|tab| {
+                    ui.selectable_value(&mut self.operation.new_archive_tab, *tab, tab.label())
+                })
+                .collect()
         })
         .inner
     }
@@ -1498,9 +1523,11 @@ impl ZargApp {
 
     fn render_new_archive_tab_contents(&mut self, ui: &mut egui::Ui) {
         match self.operation.new_archive_tab {
+            NewArchiveTab::Files => self.render_operation_input_items(ui, false),
             NewArchiveTab::General => {
-                if !self.operation.input_paths.is_empty() {
-                    self.render_operation_input_items(ui);
+                if !self.operation.show_context_files_tab && !self.operation.input_paths.is_empty()
+                {
+                    self.render_operation_input_items(ui, true);
                 }
                 self.render_compression_options(ui);
             }
