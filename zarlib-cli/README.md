@@ -4,6 +4,9 @@
 `cargo build -p zarlib-cli --release`; run `cargo run -p zarlib-cli -- <command>` during
 development, or install it with `cargo install --path zarlib-cli`.
 For an alternate release allocator, build with `--features mimalloc`.
+For end-to-end usage, history, and backup guidance, see the
+[user guide](../doc/user-guide.md); release installers are covered in
+[installing ZAR](../doc/installing.md).
 
 Get the full command list with:
 

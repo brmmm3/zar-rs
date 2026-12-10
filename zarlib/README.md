@@ -14,7 +14,7 @@ language bindings.
 - Listing, filtering, and searching archive contents without extracting files.
 - Import and extraction of ZIP, 7z, RAR, ISO 9660, TAR, and gzip archives,
   subject to the format limitations in the
-  [project README](https://github.com/brmmm3/zar-rs#what-makes-zar-different).
+  [user guide](../doc/user-guide.md#supported-import-formats).
 - Streaming APIs for regular files and lower-level format and framing types.
 
 ## Installation
@@ -129,6 +129,7 @@ worker pools without changing the environment.
 - [API documentation](https://docs.rs/zarlib)
 - [Developer guide](https://github.com/brmmm3/zar-rs/blob/master/doc/zarlib-developer-guide.md),
   including encryption, streaming, progress callbacks, and configuration
+- [Bindings overview](../doc/bindings.md) for shared runtime and portability notes
 - [ZAR format specification](https://github.com/brmmm3/zar-rs/blob/master/doc/zar-file-format.md)
 - [Project and language bindings](https://github.com/brmmm3/zar-rs)
 

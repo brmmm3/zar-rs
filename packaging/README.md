@@ -2,6 +2,8 @@
 
 Installers for `zarc` (CLI) and `zarg` (GUI). The Windows suite installer
 also includes `zcopy` and `zarmount`. Output goes to `dist/`.
+For end-user install options and release compatibility, see
+[Installing ZAR](../doc/installing.md).
 
 The installed `zarc` CLI and `zarg` GUI support custom archive-level key/value
 metadata. For example, use `zarc meta backup.zar --set project=example` to

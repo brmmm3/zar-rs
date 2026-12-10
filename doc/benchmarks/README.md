@@ -9,6 +9,42 @@ file-cache runs, and encrypted runs. Each report includes its own methodology,
 tool versions, and detailed results; its chart visualizes the measurements
 available for that run. Older reports may use different datasets and methods.
 
+## Representative results
+
+The Linux Core i7 report measured the 525.1 MiB Linux 4.0.1 source tree on
+2026-11-20 using an Intel Core i7-10700 and SSD storage. These are unencrypted,
+hot-cache results; each time range covers two runs.
+
+| Format | Archive size | Compression | Full extraction | Extract 3 files |
+| --- | ---: | ---: | ---: | ---: |
+| ZAR | 115.3 MiB | 0.98–1.03 s | 0.89–0.91 s | 0.108–0.118 s |
+| ZIP | 150.3 MiB | 11.86–11.90 s | 4.23–4.35 s | 0.007–0.008 s |
+| 7z | 81.1 MiB | 26.86–27.61 s | 6.11–6.15 s | 3.794–3.806 s |
+| tar | 562.7 MiB | 0.63–0.65 s | 0.95–0.98 s | 0.069–0.070 s |
+| tar.gz | 122.2 MiB | 12.99–13.14 s | 2.30–2.39 s | 2.251–2.286 s |
+
+Tar is an uncompressed baseline. The ZIP test uses legacy ZipCrypto, while
+tar and tar.gz use an OpenSSL encryption wrapper in encrypted runs. Results
+depend on hardware, data, settings, and cache state; see the
+[full report](./benchmark-report-linux-x86_64-core-i7-linux-4.0.1.md) for
+throughput, verification limitations, tool settings, and methodology.
+
+The following recent dataset reports have charts linked in the
+[complete report index](#reports):
+
+| Dataset | Linux, Core i7-10700 | Windows, Core Ultra 7 265HX |
+| --- | --- | --- |
+| Linux 4.0.1 source | [Report](./benchmark-report-linux-x86_64-core-i7-linux-4.0.1.md) | [Report](./benchmark-report-windows-x86_64-core-u7-linux-4.0.1.md) |
+| Historical Linux 6.18.67 | [Report](./benchmark-report-linux-x86_64-core-i7-linux-6.18.67-built.md) | [Report](./benchmark-report-windows-x86_64-core-u7-linux-6.18.67-built.md) |
+| Duplicate icon tree | [Report](./benchmark-report-linux-x86_64-core-i7-duplicates.md) | [Report](./benchmark-report-windows-x86_64-core-u7-duplicates.md) |
+| Icons | [Report](./benchmark-report-linux-x86_64-core-i7-icons.md) | [Report](./benchmark-report-windows-x86_64-core-u7-icons.md) |
+| Small archive | [Report](./benchmark-report-linux-x86_64-core-i7-small_archive.md) | [Report](./benchmark-report-windows-x86_64-core-u7-small_archive.md) |
+
+On the duplicate icon tree, the Linux report measures a 23.6 MiB ZAR versus a
+43.1 MiB 7z archive, with unencrypted hot-cache creation taking 0.15–0.17 s
+and 5.38–5.48 s respectively. Windows results are affected by system
+configuration, including antivirus scanning.
+
 ## Important note to Windows benchmarks
 
 All the Windows benchmarks are run with Windows Defender enabled. Especially
@@ -248,8 +284,8 @@ For example, Linux 4.0.1 results on an Intel Core i7 are named
 | Small archive | Windows x86_64, GitHub-hosted, AMD EPYC 9V74 (2026-11-20) | [Report](./benchmark-report-windows-x86_64-gh-small_archive.md) | [Chart](./benchmark-charts-windows-x86_64-gh-small_archive.svg) |
 
 Run dates are shown in each report's local time zone. Linux ARM64 reports do not
-identify the CPU model. For the cross-platform dataset overview, see the
-[dataset report index](../../README.md#benchmarks).
+identify the CPU model. For the representative cross-platform results, see
+[Representative results](#representative-results).
 
 ## How to read the results
 

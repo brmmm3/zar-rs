@@ -1,5 +1,8 @@
 # @zar-rs/wasizarlib-node
 
+For shared runtime and portability notes across bindings, see the
+[bindings overview](../../../doc/bindings.md).
+
 `inspectArchiveStream(archive, operation, options, callbacks)` performs bounded `list`,
 `metadata`, `extract`, `commit_ids`, `resolve_name`, or `materialize` on a
 synchronous seekable stream. Options match the C
