@@ -26,8 +26,8 @@
 #define AppName "ZAR"
 #define AppPublisher "Martin Bammer"
 #define AppURL "https://github.com/brmmm3/zar-rs"
-#define SupportedArchivesAppliesTo "System.FileExtension:=.zar OR System.FileExtension:=.zip OR System.FileExtension:=.7z OR System.FileExtension:=.rar OR System.FileExtension:=.iso OR System.FileExtension:=.tar OR System.FileExtension:=.tgz OR System.FileExtension:=.gz"
-#define ConvertToZarAppliesTo "System.FileExtension:=.zip OR System.FileExtension:=.7z OR System.FileExtension:=.rar OR System.FileExtension:=.iso OR System.FileExtension:=.tar OR System.FileExtension:=.tgz OR System.FileExtension:=.gz"
+#define SupportedArchivesAppliesTo "System.FileExtension:=.zar OR System.FileExtension:=.zip OR System.FileExtension:=.7z OR System.FileExtension:=.rar OR System.FileExtension:=.iso OR System.FileExtension:=.tar OR System.FileExtension:=.tgz OR System.FileExtension:=.gz OR System.FileExtension:=.tbz2 OR System.FileExtension:=.bz2 OR System.FileExtension:=.txz OR System.FileExtension:=.xz OR System.FileExtension:=.tzst OR System.FileExtension:=.zst"
+#define ConvertToZarAppliesTo "System.FileExtension:=.zip OR System.FileExtension:=.7z OR System.FileExtension:=.rar OR System.FileExtension:=.iso OR System.FileExtension:=.tar OR System.FileExtension:=.tgz OR System.FileExtension:=.gz OR System.FileExtension:=.tbz2 OR System.FileExtension:=.bz2 OR System.FileExtension:=.txz OR System.FileExtension:=.xz OR System.FileExtension:=.tzst OR System.FileExtension:=.zst"
 
 [Setup]
 AppId={{6F0B7A5C-3E57-4D5E-9B0A-5A1D6E2F7C11}

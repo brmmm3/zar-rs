@@ -593,7 +593,10 @@ pub(crate) fn file_icon(path: &str) -> UiIcon {
         Some("mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac") => UiIcon::Audio,
         Some("mp4" | "mkv" | "mov" | "avi" | "webm" | "mpeg" | "mpg") => UiIcon::Video,
         Some("zar") => UiIcon::ZarArchive,
-        Some("zip" | "7z" | "rar" | "iso" | "tar" | "gz" | "tgz" | "bz2" | "xz") => UiIcon::Archive,
+        Some(
+            "zip" | "7z" | "rar" | "iso" | "tar" | "gz" | "tgz" | "bz2" | "tbz2" | "xz" | "txz"
+            | "zst" | "tzst",
+        ) => UiIcon::Archive,
         Some("pdf") => UiIcon::Pdf,
         Some("py") => UiIcon::Python,
         Some("java" | "kt") => UiIcon::Java,
@@ -1688,10 +1691,13 @@ pub(crate) fn converted_zar_path(path: &Path) -> PathBuf {
         .and_then(|n| n.to_str())
         .unwrap_or("archive");
     let lower = file_name.to_ascii_lowercase();
-    let stem = if lower.ends_with(".tar.gz") {
-        &file_name[..file_name.len() - ".tar.gz".len()]
-    } else if lower.ends_with(".tgz") {
-        &file_name[..file_name.len() - ".tgz".len()]
+    let stem = if let Some(suffix) = [
+        ".tar.bz2", ".tbz2", ".tar.xz", ".txz", ".tar.zst", ".tzst", ".tar.gz", ".tgz",
+    ]
+    .into_iter()
+    .find(|suffix| lower.ends_with(suffix))
+    {
+        &file_name[..file_name.len() - suffix.len()]
     } else if let Some(dot_idx) = file_name.rfind('.') {
         &file_name[..dot_idx]
     } else {
