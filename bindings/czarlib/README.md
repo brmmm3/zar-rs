@@ -1,5 +1,8 @@
 # czarlib
 
+For shared runtime and portability notes across bindings, see the
+[bindings overview](../../doc/bindings.md).
+
 `czarlib` is the C ABI wrapper for the Rust `zarlib` archive library. It is
 packaged as a workspace member in `bindings/czarlib/` and builds shared, static, and Rust
 libraries. The public header is [`include/czarlib.h`](./include/czarlib.h).

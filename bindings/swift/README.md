@@ -1,10 +1,16 @@
 # CoreZAR
 
+For shared runtime and portability notes across bindings, see the
+[bindings overview](../../doc/bindings.md).
+
 `CoreZAR` is the Swift package for the Rust `zarlib` archive library. It wraps
 the C ABI of [`czarlib`](../czarlib/README.md) in Swift types: archive
 operations are methods on `ZARArchive`, options and results are structs and
 enums, commit IDs are `CommitID` values, errors are thrown as `ZARError`, and
 streaming uses Swift reader/writer protocols.
+
+For the API overview, type reference, and method examples, see the
+[CoreZAR Swift API reference](./API.md).
 
 The manifest is [`Package.swift`](../Package.swift) in the `bindings/` package
 root; all Swift sources, tests, and build scripts are in this directory.

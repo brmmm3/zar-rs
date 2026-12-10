@@ -3,6 +3,9 @@
 `zarg` is the native egui graphical companion to [`zarc`](../zarlib-cli/README.md).
 It uses the same `zarlib` operations, so GUI-created archives use the same
 format and validation as archives created by the CLI.
+For archive history, backup guidance, and limitations, see the
+[user guide](../doc/user-guide.md); package options are in
+[installing ZAR](../doc/installing.md).
 
 ## Illustrated guide
 

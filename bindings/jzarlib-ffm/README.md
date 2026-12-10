@@ -1,5 +1,8 @@
 # jzarlib-ffm
 
+For shared runtime and portability notes across bindings, see the
+[bindings overview](../../doc/bindings.md).
+
 JSON operations accept passwords as UTF-8 strings or arrays of unsigned byte
 integers for `password`, `new_password`, and `passwords` values. Convert Java
 signed bytes with `Byte.toUnsignedInt` when constructing JSON. See the

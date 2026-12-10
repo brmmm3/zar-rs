@@ -1,5 +1,8 @@
 # pyzarlib
 
+For shared runtime and portability notes across bindings, see the
+[bindings overview](../../doc/bindings.md).
+
 `pyzarlib` provides Python bindings to the Rust `zarlib` archive library.
 The package exposes high-level create, add, remove, join, undo, commit
 encryption/decryption, custom metadata read/update, check, info, list, and

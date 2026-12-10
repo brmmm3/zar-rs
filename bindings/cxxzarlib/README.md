@@ -1,5 +1,8 @@
 # cxxzarlib
 
+For shared runtime and portability notes across bindings, see the
+[bindings overview](../../doc/bindings.md).
+
 JSON `password`, `new_password`, and `passwords` values accept UTF-8 strings
 or arrays of byte integers, including non-UTF-8 values and NUL. See the
 [C JSON password contract](../czarlib/README.md#c-abi-and-error-handling).
