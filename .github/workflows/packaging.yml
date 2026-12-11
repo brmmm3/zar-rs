@@ -308,16 +308,20 @@ jobs:
           fi
           echo "Found draft release $release for tag $RELEASE_TAG"
           echo "Uploading packages to release $REPO/$release"
+          upload_url=$(gh api "repos/$REPO/releases/$release" --jq '.upload_url | split("{")[0]')
 
           for file in packages/*; do
             [[ -f "$file" ]] || continue
             name=$(basename "$file")
-            echo "Uploading $name to repos/$REPO/releases/$release/assets?name=$name"
-            gh api \
-              --method POST \
+            encoded_name=$(python3 -c 'import sys; from urllib.parse import quote; print(quote(sys.argv[1], safe=""))' "$name")
+            echo "Uploading $name to release $RELEASE_TAG"
+            curl --fail-with-body --silent --show-error \
+              --request POST \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer $GH_TOKEN" \
               -H "Content-Type: application/octet-stream" \
-              "repos/$REPO/releases/$release/assets?name=$name" \
-              --input "$file" >/dev/null
+              --data-binary "@$file" \
+              "$upload_url?name=$encoded_name"
           done
 
   optimized:

@@ -133,6 +133,7 @@ jobs:
             echo "No draft release found for tag $RELEASE_TAG" >&2
             exit 1
           fi
+          upload_url=$(gh api "repos/$REPO/releases/$release" --jq '.upload_url | split("{")[0]')
 
           shopt -s nullglob
           packages=(packages/*-v3.deb packages/*-v3.rpm packages/*-v3.AppImage \
@@ -146,9 +147,12 @@ jobs:
             [[ -f "$file" ]] || continue
             name=$(basename "$file")
             echo "Uploading $name"
-            gh api \
-              --method POST \
+            encoded_name=$(python3 -c 'import sys; from urllib.parse import quote; print(quote(sys.argv[1], safe=""))' "$name")
+            curl --fail-with-body --silent --show-error \
+              --request POST \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer $GH_TOKEN" \
               -H "Content-Type: application/octet-stream" \
-              "repos/$REPO/releases/$release/assets?name=$name" \
-              --input "$file" >/dev/null
+              --data-binary "@$file" \
+              "$upload_url?name=$encoded_name"
           done
