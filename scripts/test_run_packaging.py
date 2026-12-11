@@ -414,6 +414,127 @@ class PackagingDispatchTests(unittest.TestCase):
                 self.assertTrue(os.access(binary_dir / "zarmount", os.X_OK))
 
     @unittest.skipUnless(platform.system() == "Linux" and shutil.which("bash"), "requires Linux and bash")
+    def test_flatpak_reuses_draft_release_binaries_only_when_archive_is_complete(self):
+        workflows = (
+            ("packaging.yml", "Try draft release binaries for Flatpak", "zar-rs-linux-x86_64"),
+            ("packaging-v3.yml", "Try draft release binaries for Flatpak", "zar-rs-linux-x86_64-v3"),
+        )
+        for workflow, step_name, archive_root in workflows:
+            download = workflow_step(workflow, step_name)
+            for include_all in (True, False):
+                with self.subTest(workflow=workflow, include_all=include_all), tempfile.TemporaryDirectory() as temp:
+                    root = Path(temp)
+                    tools = root / "tools"
+                    tools.mkdir()
+                    gh = tools / "gh"
+                    gh.write_text(
+                        "#!/bin/sh\n"
+                        "case \"$*\" in\n"
+                        "  */releases/*/assets*) echo 22 ;;\n"
+                        "  */releases*) echo 11 ;;\n"
+                        "  *) exit 2 ;;\n"
+                        "esac\n",
+                        encoding="utf-8",
+                    )
+                    gh.chmod(0o755)
+                    curl = tools / "curl"
+                    curl.write_text(
+                        "#!/bin/sh\n"
+                        "while [ \"$#\" -gt 0 ]; do\n"
+                        "  if [ \"$1\" = --output ]; then\n"
+                        "    shift\n"
+                        "    cp \"$TEST_ARCHIVE\" \"$1\"\n"
+                        "    exit 0\n"
+                        "  fi\n"
+                        "  shift\n"
+                        "done\n"
+                        "exit 2\n",
+                        encoding="utf-8",
+                    )
+                    curl.chmod(0o755)
+                    source = root / archive_root
+                    source.mkdir()
+                    binaries = ("zarc", "zarg", "zarmount", "zarmcp")
+                    for binary in binaries if include_all else binaries[:-1]:
+                        path = source / binary
+                        path.write_text(binary, encoding="utf-8")
+                        path.chmod(0o755)
+                    archive = root / "release-binaries.tar.gz"
+                    with tarfile.open(archive, "w:gz") as tar:
+                        tar.add(source, arcname=archive_root)
+                    output = root / "github-output"
+                    github_env = root / "github-env"
+                    env = os.environ | {
+                        "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+                        "TEST_ARCHIVE": str(archive),
+                        "GITHUB_OUTPUT": str(output),
+                        "GITHUB_ENV": str(github_env),
+                        "GH_TOKEN": "test-token",
+                        "REPO": "example/example",
+                        "RELEASE_TAG": "1.0.0",
+                        "RELEASE_ID": "11",
+                    }
+                    subprocess.run(["bash", "-e", "-c", download], cwd=root, env=env, check=True)
+                    self.assertIn(f"reused={str(include_all).lower()}", output.read_text())
+                    if include_all:
+                        self.assertIn(
+                            f"FLATPAK_PREBUILT_DIR={root}/dist/reused/{archive_root}",
+                            github_env.read_text(),
+                        )
+                    else:
+                        self.assertFalse(github_env.exists())
+
+    @unittest.skipUnless(platform.system() == "Linux" and shutil.which("bash"), "requires Linux and bash")
+    def test_flatpak_stages_prebuilt_binaries_and_cleans_them_up(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            prebuilt = root / "prebuilt"
+            prebuilt.mkdir()
+            for binary in ("zarc", "zarg", "zarmount", "zarmcp"):
+                path = prebuilt / binary
+                path.write_text(binary, encoding="utf-8")
+                path.chmod(0o755)
+            tools = root / "tools"
+            tools.mkdir()
+            builder = tools / "flatpak-builder"
+            stage = run_packaging.ROOT / "packaging/linux/flatpak-binaries"
+            builder.write_text(
+                "#!/bin/sh\n"
+                "for binary in zarc zarg zarmount zarmcp; do\n"
+                "  [ -x \"$FLATPAK_STAGE_DIR/$binary\" ] || exit 2\n"
+                "done\n",
+                encoding="utf-8",
+            )
+            flatpak = tools / "flatpak"
+            flatpak.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            builder.chmod(0o755)
+            flatpak.chmod(0o755)
+            manifest = root / "manifest.yml"
+            manifest.write_text("    CARGO_HOME: /run/build/zar-rs/cargo\n", encoding="utf-8")
+            env = os.environ | {
+                "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+                "DIST_DIR": str(root / "dist"),
+                "SOURCE_DATE_EPOCH": "1700000000",
+                "FLATPAK_MANIFEST": str(manifest),
+                "FLATPAK_PREBUILT_DIR": str(prebuilt),
+                "FLATPAK_STAGE_DIR": str(stage),
+            }
+            subprocess.run(
+                ["bash", str(run_packaging.ROOT / "packaging/linux/build-packages.sh"), "flatpak"],
+                cwd=run_packaging.ROOT,
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertFalse(stage.exists())
+            flatpak_manifest = (
+                run_packaging.ROOT / "packaging/linux/io.github.brmmm3.Zarg.yml"
+            ).read_text(encoding="utf-8")
+            self.assertIn("packaging/linux/flatpak-binaries/zarmcp", flatpak_manifest)
+            self.assertIn("cargo build --release --locked -p zarlib-cli -p zarlib-gui -p zarmount -p zarmcp", flatpak_manifest)
+
+    @unittest.skipUnless(platform.system() == "Linux" and shutil.which("bash"), "requires Linux and bash")
     def test_flatpak_state_is_on_custom_staging_filesystem(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

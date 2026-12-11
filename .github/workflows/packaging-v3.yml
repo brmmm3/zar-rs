@@ -89,6 +89,41 @@ jobs:
           epoch="$(git show -s --format=%ct "$SOURCE_SHA")"
           [[ "$epoch" =~ ^[0-9]+$ ]] || { echo "Invalid source commit timestamp" >&2; exit 1; }
           echo "SOURCE_DATE_EPOCH=$epoch" >> "$GITHUB_ENV"
+      - name: Try draft release binaries for Flatpak
+        id: flatpak-release
+        if: matrix.format == 'flatpak'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset_id=$(gh api --paginate "repos/$REPO/releases/$RELEASE_ID/assets" \
+            --jq '.[] | select(.name == "zar-rs-linux-x86_64-v3.tar.gz") | .id' | head -n 1)
+          if [[ -z "$asset_id" ]]; then
+            echo "No x86-64-v3 Linux binary archive on the draft release; Flatpak will compile from source"
+            echo "reused=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          mkdir -p reused dist/reused
+          curl --fail-with-body --silent --show-error --location \
+            -H "Accept: application/octet-stream" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            --output reused/zar-rs-linux-x86_64-v3.tar.gz \
+            "https://api.github.com/repos/$REPO/releases/assets/$asset_id"
+          tar -xzf reused/zar-rs-linux-x86_64-v3.tar.gz -C dist/reused
+          binary_dir="$PWD/dist/reused/zar-rs-linux-x86_64-v3"
+          for binary in zarc zarg zarmount zarmcp; do
+            if [[ ! -x "$binary_dir/$binary" ]]; then
+              echo "Draft release archive is missing executable $binary; Flatpak will compile from source"
+              echo "reused=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "FLATPAK_PREBUILT_DIR=$binary_dir" >> "$GITHUB_ENV"
+          echo "reused=true" >> "$GITHUB_OUTPUT"
+          echo "Using x86-64-v3 binaries from the draft release for Flatpak"
       - name: Download x86-64-v3 Linux binaries
         id: linux-binaries
         if: matrix.format != 'flatpak'

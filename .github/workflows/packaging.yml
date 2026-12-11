@@ -58,7 +58,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: read
-      contents: read
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -75,9 +75,52 @@ jobs:
           epoch="$(git show -s --format=%ct HEAD)"
           [[ "$epoch" =~ ^[0-9]+$ ]] || { echo "Invalid source commit timestamp" >&2; exit 1; }
           echo "SOURCE_DATE_EPOCH=$epoch" >> "$GITHUB_ENV"
+      - name: Try draft release binaries for Flatpak
+        id: flatpak-release
+        if: matrix.format == 'flatpak'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          release_id=$(gh api --paginate "repos/$REPO/releases" \
+            --jq ".[] | select(.tag_name == \"$RELEASE_TAG\" and .draft == true) | .id" | head -n 1)
+          if [[ -z "$release_id" ]]; then
+            echo "No draft release found for $RELEASE_TAG; checking same-commit CI binaries"
+            echo "reused=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          asset_id=$(gh api --paginate "repos/$REPO/releases/$release_id/assets" \
+            --jq '.[] | select(.name == "zar-rs-linux-x86_64.tar.gz") | .id' | head -n 1)
+          if [[ -z "$asset_id" ]]; then
+            echo "No Linux binary archive on draft release $RELEASE_TAG; checking same-commit CI binaries"
+            echo "reused=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          mkdir -p reused dist/reused
+          curl --fail-with-body --silent --show-error --location \
+            -H "Accept: application/octet-stream" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            --output reused/zar-rs-linux-x86_64.tar.gz \
+            "https://api.github.com/repos/$REPO/releases/assets/$asset_id"
+          tar -xzf reused/zar-rs-linux-x86_64.tar.gz -C dist/reused
+          binary_dir="$PWD/dist/reused/zar-rs-linux-x86_64"
+          for binary in zarc zarg zarmount zarmcp; do
+            if [[ ! -x "$binary_dir/$binary" ]]; then
+              echo "Draft release archive is missing executable $binary; checking same-commit CI binaries"
+              rm -rf "$binary_dir"
+              echo "reused=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "FLATPAK_PREBUILT_DIR=$binary_dir" >> "$GITHUB_ENV"
+          echo "reused=true" >> "$GITHUB_OUTPUT"
+          echo "Using binaries from draft release $RELEASE_TAG for Flatpak"
       - name: Download Linux binaries from successful same-commit CI run
         id: reuse
-        if: matrix.format != 'flatpak' && needs.find-reusable-ci-run.outputs.run_id != ''
+        if: needs.find-reusable-ci-run.outputs.run_id != '' && (matrix.format != 'flatpak' || steps.flatpak-release.outputs.reused != 'true')
         continue-on-error: true
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -87,11 +130,24 @@ jobs:
           github-token: ${{ github.token }}
       - name: Prepare reused Linux binaries
         if: steps.reuse.outcome == 'success'
+        env:
+          FORMAT: ${{ matrix.format }}
         run: |
           mkdir -p dist/reused
           tar -xzf reused/zar-rs-linux-x86_64.tar.gz -C dist/reused
-          echo "BIN_DIR=$PWD/dist/reused/zar-rs-linux-x86_64" >> "$GITHUB_ENV"
-          echo "SKIP_BUILD=1" >> "$GITHUB_ENV"
+          binary_dir="$PWD/dist/reused/zar-rs-linux-x86_64"
+          if [[ "$FORMAT" == flatpak ]]; then
+            for binary in zarc zarg zarmount zarmcp; do
+              if [[ ! -x "$binary_dir/$binary" ]]; then
+                echo "Same-commit CI archive is missing executable $binary; Flatpak will compile from source"
+                exit 0
+              fi
+            done
+            echo "FLATPAK_PREBUILT_DIR=$binary_dir" >> "$GITHUB_ENV"
+          else
+            echo "BIN_DIR=$binary_dir" >> "$GITHUB_ENV"
+            echo "SKIP_BUILD=1" >> "$GITHUB_ENV"
+          fi
       - name: Install Rust toolchain
         if: matrix.format != 'flatpak' && steps.reuse.outcome != 'success'
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
