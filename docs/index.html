@@ -324,8 +324,9 @@
     <div class="hero-content" id="top">
       <p class="eyebrow">Rust archive format and toolkit</p>
       <h1>Keep your files.<br>Keep their history.</h1>
-      <p>ZAR creates fast, verifiable archives with commit-based updates, data deduplication, and optional authenticated
-        encryption. Search or mount archives without extracting them.</p>
+      <p>ZAR creates fast, verifiable archives with commit-based updates, file-level deduplication, and optional
+        authenticated encryption. When adding files, it can also reuse matching content from compatible earlier
+        commits. Search or mount archives without extracting them.</p>
       <div class="actions">
         <a class="button primary" href="https://github.com/brmmm3/zar-rs#quick-start">Get started</a>
         <a class="button" href="https://github.com/brmmm3/zar-rs">Explore the source</a>
@@ -355,12 +356,14 @@
             needed.</p>
         </article>
         <article class="card">
-          <h3>Deduplicated data</h3>
-          <p>Repeated blocks can be shared within an archive commit, reducing redundant storage for similar data.</p>
+          <h3>Deduplicated files</h3>
+          <p>Matching whole files are reused within a create or add operation. When adding, ZAR can also reference
+            matching files from compatible earlier commits; it does not deduplicate arbitrary shared byte ranges.</p>
         </article>
         <article class="card">
           <h3>Authenticated encryption</h3>
-          <p>Protect archive data with modern authenticated encryption and password-based key derivation.</p>
+          <p>Protect commits with password-based authenticated encryption using AES-256-GCM or
+            ChaCha20-Poly1305.</p>
         </article>
         <article class="card">
           <h3>Integrity and recovery</h3>
@@ -401,6 +404,11 @@
             interface.</p>
         </article>
         <article class="card">
+          <h3><a href="https://github.com/brmmm3/zar-rs/tree/master/bindings/pyzarlib">pyzarlib — Python API</a></h3>
+          <p>Use the Rust archive engine from Python; the package also includes the <code>zarc-py</code> command-line
+            interface.</p>
+        </article>
+        <article class="card">
           <h3><a href="https://github.com/brmmm3/zar-rs/tree/master/zarmount">zarmount — virtual filesystem</a></h3>
           <p>Mount ZAR archives read-only with FUSE on Linux or ProjFS on Windows. Select the latest or an earlier
             commit.</p>
@@ -412,6 +420,10 @@
         <article class="card">
           <h3><a href="https://github.com/brmmm3/zar-rs/tree/master/zarmcp">zarmcp — AI tools</a></h3>
           <p>Provide local MCP tools to inspect and manage archives with read-only and tool-allowlist modes.</p>
+        </article>
+        <article class="card">
+          <h3><a href="https://github.com/brmmm3/zar-rs/tree/master/apps/zarserver">zarserver and zarclient — remote access</a></h3>
+          <p>Access ZAR archives remotely through authenticated TLS connections.</p>
         </article>
       </div>
     </section>
@@ -426,7 +438,7 @@ cargo binstall zarlib-cli
 # Install GUI binary
 cargo binstall zarlib-gui
 # Install network copy tool
-cargo binstall zcopy
+cargo binstall zarlib-zcopy
 
 # Install zarc from a local checkout
 cargo install --path zarlib-cli
@@ -454,6 +466,14 @@ zarc extract backup.zar --output ./restored/</code></pre>
       <h2 id="resources-title">Documentation and project links</h2>
       <div class="resources">
         <div class="resource">
+          <strong><a href="https://github.com/brmmm3/zar-rs/blob/master/doc/installing.md">Installation guide</a></strong>
+          <p>Installers, packages, Cargo installation, and release compatibility.</p>
+        </div>
+        <div class="resource">
+          <strong><a href="https://github.com/brmmm3/zar-rs/blob/master/doc/user-guide.md">User guide</a></strong>
+          <p>Archive operations, history, encryption, import formats, backup, and restore.</p>
+        </div>
+        <div class="resource">
           <strong><a href="https://docs.rs/zarlib/latest/zarlib/">Rust API documentation</a></strong>
           <p>Generated API documentation for the reusable Rust library.</p>
         </div>
@@ -476,9 +496,21 @@ zarc extract backup.zar --output ./restored/</code></pre>
           <p>Linux FUSE and Windows ProjFS setup, read-only mounts, history, and limitations.</p>
         </div>
         <div class="resource">
-          <strong><a href="https://github.com/brmmm3/zar-rs#language-bindings-and-runtime-packages">Language
+          <strong><a href="https://github.com/brmmm3/zar-rs/blob/master/zarlib-gui/README.md">Desktop manager guide</a></strong>
+          <p>Using the zarg archive manager.</p>
+        </div>
+        <div class="resource">
+          <strong><a href="https://github.com/brmmm3/zar-rs/blob/master/bindings/pyzarlib/README.md">Python API guide</a></strong>
+          <p>Install and use the PyO3-based Python package and its command-line interface.</p>
+        </div>
+        <div class="resource">
+          <strong><a href="https://github.com/brmmm3/zar-rs/blob/master/doc/bindings.md">Language
               bindings</a></strong>
-          <p>Python, C, C++, Go, Java, C#, Lua, and WebAssembly / Node.js packages.</p>
+          <p>Python, C, C++, Go, Java, C#, Lua, Swift, and WebAssembly / Node.js packages.</p>
+        </div>
+        <div class="resource">
+          <strong><a href="https://github.com/brmmm3/zar-rs/tree/master/apps/zarserver">Remote archive access</a></strong>
+          <p>Server and client documentation for authenticated access to remote archives.</p>
         </div>
         <div class="resource">
           <strong><a href="https://github.com/brmmm3/zar-rs/blob/master/doc/benchmarks/README.md">Benchmark
