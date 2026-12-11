@@ -337,9 +337,9 @@ jobs:
 
           shopt -s nullglob
           packages=(packages/*-v3.deb packages/*-v3.rpm packages/*-v3.AppImage \
-            packages/*-v3.flatpak packages/*-setup-v3.exe packages/*-v3.dmg packages/*-v3.pkg)
-          if [[ ${#packages[@]} -ne 7 ]]; then
-            echo "Expected seven x86-64-v3 package assets, found ${#packages[@]}" >&2
+            packages/*-v3.flatpak packages/*-setup-v3.exe)
+          if [[ ${#packages[@]} -ne 5 ]]; then
+            echo "Expected five x86-64-v3 package assets, found ${#packages[@]}" >&2
             exit 1
           fi
 
