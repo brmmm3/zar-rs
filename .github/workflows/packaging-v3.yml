@@ -25,6 +25,8 @@ jobs:
   prepare:
     name: Validate source and x86-64-v3 release
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       tag: ${{ steps.validate.outputs.tag }}
       sha: ${{ steps.validate.outputs.sha }}
