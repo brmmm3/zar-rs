@@ -1069,48 +1069,82 @@ fn zar_output_filename(filename: &str) -> Option<String> {
 }
 
 fn conversion_sources(
-    input_folder: &std::path::Path,
+    input_paths: &[std::path::PathBuf],
     filters: &FilterSet,
 ) -> Result<Vec<(std::path::PathBuf, String)>, Box<dyn std::error::Error>> {
-    let mut entries = std::fs::read_dir(input_folder)?.collect::<Result<Vec<_>, _>>()?;
-    entries.sort_by_key(std::fs::DirEntry::file_name);
     let mut sources = Vec::new();
-    for entry in entries {
-        if !entry.file_type()?.is_file() {
-            continue;
+    for input_path in input_paths {
+        let input_path = input_path.canonicalize()?;
+        if input_path.is_dir() {
+            let mut entries = std::fs::read_dir(&input_path)?.collect::<Result<Vec<_>, _>>()?;
+            entries.sort_by_key(std::fs::DirEntry::file_name);
+            for entry in entries {
+                if !entry.file_type()?.is_file() {
+                    continue;
+                }
+                let filename = entry.file_name();
+                let Some(filename) = filename.to_str() else {
+                    continue;
+                };
+                let source = entry.path();
+                if !is_supported_import_archive(&source) || !filters.includes(filename, false) {
+                    continue;
+                }
+                let output_filename = zar_output_filename(filename)
+                    .ok_or_else(|| format!("cannot determine ZAR output name for {filename:?}"))?;
+                sources.push((source, output_filename));
+            }
+        } else if input_path.is_file() {
+            let Some(filename) = input_path.file_name().and_then(|name| name.to_str()) else {
+                return Err(format!(
+                    "input filename must be valid UTF-8: {}",
+                    input_path.display()
+                )
+                .into());
+            };
+            if !filters.includes(filename, false) {
+                continue;
+            }
+            if !is_supported_import_archive(&input_path) {
+                return Err(format!(
+                    "unsupported external archive format: {}",
+                    input_path.display()
+                )
+                .into());
+            }
+            let output_filename = zar_output_filename(filename)
+                .ok_or_else(|| format!("cannot determine ZAR output name for {filename:?}"))?;
+            sources.push((input_path, output_filename));
+        } else {
+            return Err(format!(
+                "input path is neither a file nor a folder: {}",
+                input_path.display()
+            )
+            .into());
         }
-        let filename = entry.file_name();
-        let Some(filename) = filename.to_str() else {
-            continue;
-        };
-        let source = entry.path();
-        if !is_supported_import_archive(&source) || !filters.includes(filename, false) {
-            continue;
-        }
-        let output_filename = zar_output_filename(filename)
-            .ok_or_else(|| format!("cannot determine ZAR output name for {filename:?}"))?;
-        sources.push((source, output_filename));
     }
     Ok(sources)
 }
 
-fn convert_archive_folder(
-    input_folder: &std::path::Path,
+fn conversion_destination(
+    source: &std::path::Path,
+    output_folder: Option<&std::path::Path>,
+    filename: &str,
+) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+    let output_folder = output_folder
+        .or_else(|| source.parent())
+        .ok_or("cannot determine output folder for source archive")?;
+    Ok(output_folder.join(filename))
+}
+
+fn convert_archive_inputs(
+    input_paths: &[std::path::PathBuf],
     output_folder: Option<&std::path::Path>,
     filter: &str,
     overwrite: bool,
     block_size: Option<&str>,
     compression_level: Option<&str>,
 ) -> Result<u8, Box<dyn std::error::Error>> {
-    let input_folder = input_folder.canonicalize()?;
-    if !input_folder.is_dir() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::NotADirectory,
-            format!("input path is not a directory: {}", input_folder.display()),
-        )
-        .into());
-    }
-
     let include_patterns = [filter.to_owned()];
     let empty_patterns: [String; 0] = [];
     let empty_filelists: [std::path::PathBuf; 0] = [];
@@ -1122,12 +1156,11 @@ fn convert_archive_folder(
         &empty_filelists,
     )?;
 
-    let sources = conversion_sources(&input_folder, &filters)?;
+    let sources = conversion_sources(input_paths, &filters)?;
 
     if sources.is_empty() {
         eprintln!(
-            "no supported archives matched fnmatch filter `{filter}` in {}",
-            input_folder.display()
+            "no supported archives matched fnmatch filter `{filter}` in the provided input paths"
         );
         return Ok(1);
     }
@@ -1135,18 +1168,22 @@ fn convert_archive_folder(
     let output_folder = match output_folder {
         Some(path) => {
             std::fs::create_dir_all(path)?;
-            path.canonicalize()?
+            Some(path.canonicalize()?)
         }
-        None => input_folder.clone(),
+        None => None,
     };
-    if output_folder.to_str().is_none() {
+    if output_folder
+        .as_ref()
+        .is_some_and(|path| path.to_str().is_none())
+    {
         return Err("output folder path must be valid UTF-8".into());
     }
 
     let mut output_counts = std::collections::HashMap::new();
-    for (_, filename) in &sources {
+    for (source, filename) in &sources {
+        let destination = conversion_destination(source, output_folder.as_deref(), filename)?;
         *output_counts
-            .entry(filename.to_lowercase())
+            .entry(destination.to_string_lossy().to_lowercase())
             .or_insert(0usize) += 1;
     }
 
@@ -1156,8 +1193,9 @@ fn convert_archive_folder(
     let mut failures = 0;
     let mut warnings = false;
     for (source, filename) in sources {
-        let destination = output_folder.join(&filename);
-        if output_counts[&filename.to_lowercase()] > 1 {
+        let destination = conversion_destination(&source, output_folder.as_deref(), &filename)?;
+        let destination_key = destination.to_string_lossy().to_lowercase();
+        if output_counts[&destination_key] > 1 {
             eprintln!(
                 "cannot convert {}: multiple selected archives map to {}",
                 source.display(),
@@ -1447,14 +1485,14 @@ fn execute(cli: Cli) -> Result<u8, Box<dyn std::error::Error>> {
             Ok(0)
         }
         Command::Convert {
-            input_folder,
+            inputs,
             output_folder,
             filter,
             overwrite,
             block_size,
             compression_level,
-        } => convert_archive_folder(
-            &input_folder,
+        } => convert_archive_inputs(
+            &inputs,
             output_folder.as_deref(),
             &filter,
             overwrite,

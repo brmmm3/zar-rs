@@ -232,27 +232,31 @@ pub(crate) enum Command {
     },
 
     #[command(
-        about = "Convert supported archives in a folder to ZAR",
-        long_about = "Convert supported ZIP, 7z, RAR, ISO, TAR, TAR.GZ, TGZ, and GZ files in one folder into separate ZAR archives.\n\n\
+        about = "Convert external archives to ZAR",
+        long_about = "Convert supported external archives into separate ZAR archives. INPUTS may be archive files or folders; folders are scanned one level deep.\n\n\
             The optional fnmatch --filter is matched against source filenames; by default all \
             supported archive files are selected. Output filenames use the source name with its \
-            archive extension replaced by `.zar`. The output folder defaults to the input folder.\n\n\
+            archive extension replaced by `.zar`. Without --output-folder, each output is placed \
+            alongside its source file.\n\n\
             USAGE EXAMPLES:\n  \
               zarc convert downloads/\n  \
               zarc convert downloads/ --filter '*.zip'\n  \
               zarc convert downloads/ --output-folder converted/ --filter '*.tar.gz'\n  \
+              zarc convert backup.zip\n  \
+              zarc convert backup.zip photos.tar.xz --output-folder converted/\n  \
               zarc convert downloads/ --filter '*.gz'"
     )]
     Convert {
         #[arg(
-            value_name = "INPUT_FOLDER",
-            help = "Folder containing source archives"
+            value_name = "INPUTS",
+            num_args = 1..,
+            help = "Archive files or folders containing source archives"
         )]
-        input_folder: PathBuf,
+        inputs: Vec<PathBuf>,
         #[arg(
             long = "output-folder",
             value_name = "FOLDER",
-            help = "Destination folder (default: input folder)"
+            help = "Destination folder (default: alongside each source file)"
         )]
         output_folder: Option<PathBuf>,
         #[arg(

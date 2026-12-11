@@ -264,21 +264,26 @@ The scanner deduplicates identical content within the created commit. Some
 already-compressed formats and media types are stored without another
 compression pass.
 
-### Convert a folder of archives
+### Convert external archives
 
 ```sh
 zarc convert downloads/
 zarc convert downloads/ --filter '*.zip'
 zarc convert downloads/ --output-folder converted/ --filter '*.tar.gz'
 zarc convert downloads/ --overwrite
+zarc convert backup.zip
+zarc convert backup.zip photos.tar.xz --output-folder converted/
 ```
 
-`convert` scans only files directly inside the input folder (it does not scan
-subfolders) and converts supported ZIP, 7z, RAR, ISO, TAR, TAR.GZ, TGZ, and GZ archives into
-separate ZAR files. The fnmatch `--filter` is matched against each source
-filename and defaults to `*`; unsupported files are ignored. The destination
-folder defaults to the input folder. The source archive extension is replaced
-with `.zar`, so `backup.tar.gz` becomes `backup.zar`.
+`convert` accepts one or more external archive files or folders. Each folder is
+scanned only one level deep; explicitly provided files are converted directly.
+Supported formats include ZIP, 7z, RAR, ISO, TAR, TAR.GZ/TGZ, TAR.BZ2/TBZ2,
+TAR.XZ/TXZ, TAR.ZST/TZST, and standalone GZ/BZ2/XZ/ZST files. The fnmatch
+`--filter` is matched against source filenames and defaults to `*`; unsupported
+files found inside folders are ignored. Without `--output-folder`, each ZAR
+file is placed alongside its source. With it, all outputs go to that folder.
+The source archive extension is replaced with `.zar`, so `backup.tar.gz`
+becomes `backup.zar`.
 
 Existing destination files are refused unless `--overwrite` is specified.
 When multiple selected source names map to the same output name, that collision

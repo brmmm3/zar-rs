@@ -944,6 +944,7 @@ fn convert_parser_accepts_filter_output_and_overwrite_options() {
         "zarc",
         "convert",
         "downloads",
+        "backup.zip",
         "--output-folder",
         "converted",
         "--filter",
@@ -959,13 +960,13 @@ fn convert_parser_accepts_filter_output_and_overwrite_options() {
     assert!(matches!(
         cli.command,
         Command::Convert {
-            ref input_folder,
+            ref inputs,
             ref output_folder,
             ref filter,
             overwrite: true,
             ref block_size,
             ref compression_level,
-        } if input_folder == &PathBuf::from("downloads")
+        } if inputs == &[PathBuf::from("downloads"), PathBuf::from("backup.zip")]
             && output_folder.as_ref() == Some(&PathBuf::from("converted"))
             && filter == "*.tar.gz"
             && block_size.as_deref() == Some("4M")
@@ -1099,7 +1100,7 @@ fn conversion_source_scan_is_top_level_and_fnmatch_filtered() {
         no_filelists,
     )
     .unwrap();
-    let sources = conversion_sources(directory.path(), &filters).unwrap();
+    let sources = conversion_sources(&[directory.path().to_path_buf()], &filters).unwrap();
     let filenames = sources
         .iter()
         .map(|(path, _)| path.file_name().unwrap().to_str().unwrap())
@@ -5135,6 +5136,43 @@ fn cli_convert_handles_success_conflicts_and_no_matches() {
         command(&["convert", source, "--output-folder", output]).unwrap(),
         1
     );
+}
+
+#[test]
+fn cli_convert_imports_multiple_direct_archive_files() {
+    const GZIP: &[u8] = &[
+        31, 139, 8, 0, 0, 0, 0, 0, 0, 3, 203, 72, 205, 201, 201, 87, 72, 43, 202, 207, 85, 72, 175,
+        202, 44, 224, 2, 0, 120, 45, 189, 120, 16, 0, 0, 0,
+    ];
+    let directory = TestDirectory::new();
+    let first = directory.path().join("first.txt.gz");
+    let second = directory.path().join("second.txt.gz");
+    std::fs::write(&first, GZIP).unwrap();
+    std::fs::write(&second, GZIP).unwrap();
+
+    assert_eq!(
+        run([
+            "convert".to_owned(),
+            first.to_str().unwrap().to_owned(),
+            second.to_str().unwrap().to_owned(),
+        ]
+        .into_iter())
+        .unwrap(),
+        0
+    );
+
+    for name in ["first.txt", "second.txt"] {
+        let archive = directory.path().join(format!("{name}.zar"));
+        let contents = zarlib::operations::extract_archive_to_memory(
+            archive.to_str().unwrap(),
+            None,
+            None,
+            None,
+            0,
+        )
+        .unwrap();
+        assert_eq!(contents[name], b"hello from gzip\n");
+    }
 }
 
 #[test]
