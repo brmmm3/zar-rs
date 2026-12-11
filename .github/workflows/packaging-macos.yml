@@ -8,6 +8,11 @@ on:
         required: false
         type: string
         default: ""
+      tag:
+        description: Source tag to package
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -33,11 +38,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       - name: Set source epoch
         shell: bash
         run: |
-          epoch="$(git show -s --format=%ct "$GITHUB_SHA")"
+          epoch="$(git show -s --format=%ct HEAD)"
           [[ "$epoch" =~ ^[0-9]+$ ]] || { echo "Invalid source commit timestamp" >&2; exit 1; }
           echo "SOURCE_DATE_EPOCH=$epoch" >> "$GITHUB_ENV"
       - name: Download macOS binaries from successful same-commit CI run
