@@ -12,6 +12,7 @@
 #   SKIP_BUILD=1   do not run cargo
 #   APPIMAGETOOL   path to appimagetool (default: appimagetool from PATH)
 #   DIST_DIR       package output and work directory (default: dist/)
+#   FLATPAK_PREBUILT_DIR  directory holding all four Flatpak binaries
 #   FLATPAK_MANIFEST  Flatpak manifest path (default: bundled manifest)
 #   SOURCE_DATE_EPOCH  package timestamp (default: checked-out commit time)
 #
@@ -211,6 +212,8 @@ build_flatpak() (
     need flatpak
     local work="$DIST/work/flatpak"
     local manifest="${FLATPAK_MANIFEST:-$HERE/$APP_ID.yml}"
+    local flatpak_binary_dir="$HERE/flatpak-binaries"
+    local prebuilt_dir="${FLATPAK_PREBUILT_DIR:-}"
     local epoch_manifest
     local -a state_arg=()
     if [ "$(grep -c '^    CARGO_HOME:' "$manifest")" -ne 1 ]; then
@@ -218,7 +221,28 @@ build_flatpak() (
         exit 1
     fi
     epoch_manifest="$(mktemp "$(dirname "$manifest")/.flatpak-manifest.XXXXXX.yml")"
-    trap 'rm -f -- "$epoch_manifest"' EXIT
+    trap '
+        if [ "${staged_prebuilt:-0}" = 1 ]; then
+            rm -rf -- "$flatpak_binary_dir"
+        fi
+        rm -f -- "$epoch_manifest"
+    ' EXIT
+    local staged_prebuilt=0
+    if [ -n "$prebuilt_dir" ]; then
+        for binary in zarc zarg zarmount zarmcp; do
+            if [ ! -x "$prebuilt_dir/$binary" ]; then
+                echo "error: missing executable Flatpak binary $prebuilt_dir/$binary" >&2
+                exit 1
+            fi
+        done
+        if [ -e "$flatpak_binary_dir" ] || [ -L "$flatpak_binary_dir" ]; then
+            echo "error: refusing to overwrite $flatpak_binary_dir" >&2
+            exit 1
+        fi
+        mkdir -m 755 "$flatpak_binary_dir"
+        staged_prebuilt=1
+        cp -p -- "$prebuilt_dir"/{zarc,zarg,zarmount,zarmcp} "$flatpak_binary_dir/"
+    fi
     awk -v epoch="$SOURCE_DATE_EPOCH" '
         /^    SOURCE_DATE_EPOCH:/ {
             if (!inserted++) print "    SOURCE_DATE_EPOCH: \"" epoch "\""
