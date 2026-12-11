@@ -7,14 +7,18 @@
 [![docs.rs](https://img.shields.io/badge/docs.rs-zarlib-4c8bfd?logo=docs.rs&style=flat-square)](https://docs.rs/zarlib)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square)](LICENSE-MIT)
 
+<a href="https://www.emerged.app/p/zar?ref=badge" target="_blank" rel="noopener"><img src="https://www.emerged.app/api/badge/zar" alt="ZAR — Featured on Emerged" width="232" height="52"></a>
+
 **ZAR is a modern archive format and toolkit for fast, versioned, and verifiable
 file storage.** It is written in Rust and includes a reusable archive library,
 CLI, desktop manager, virtual filesystem, network tools, and language bindings.
 
 ## What makes ZAR different
 
-- **Fast and space-efficient:** parallel Zstandard compression, content
-  deduplication, and block-level random access.
+- **Fast and space-efficient:** parallel Zstandard compression, deduplication
+  of matching files within an operation, and block-level random access. When
+  adding to an archive, matching files can also reuse content from compatible
+  earlier commits.
 - **Versioned archives:** add and remove files as commits; inspect or restore
   earlier states until history is explicitly compacted or removed.
 - **Verified and protected:** per-block checksums, recovery scans, and optional
