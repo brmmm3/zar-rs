@@ -306,11 +306,13 @@ jobs:
             echo "No draft release found for tag $RELEASE_TAG" >&2
             exit 1
           fi
+          echo "Found draft release $release for tag $RELEASE_TAG"
+          echo "Uploading packages to release $REPO/$release"
 
           for file in packages/*; do
             [[ -f "$file" ]] || continue
             name=$(basename "$file")
-            echo "Uploading $name"
+            echo "Uploading $name to repos/$REPO/releases/$release/assets?name=$name"
             gh api \
               --method POST \
               -H "Content-Type: application/octet-stream" \
