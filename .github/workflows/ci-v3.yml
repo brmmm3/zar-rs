@@ -99,7 +99,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
         with:
-          toolchain: stable
+          toolchain: 1.100.1
           targets: ${{ matrix.platform.target }}
       - name: Build Unix binaries
         if: runner.os != 'Windows'
@@ -211,7 +211,7 @@ jobs:
           CFLAGS: ${{ runner.os != 'Windows' && '-march=x86-64-v3' || '' }}
           CXXFLAGS: ${{ runner.os != 'Windows' && '-march=x86-64-v3' || '' }}
         with:
-          rust-toolchain: stable
+          rust-toolchain: 1.100.1
           target: ${{ matrix.platform.target }}
           args: --release --locked --out dist --interpreter 3.11 3.12 3.13 3.14 3.15
           # Selects quay.io/pypa/manylinux_2_28_x86_64 for the Linux build.
