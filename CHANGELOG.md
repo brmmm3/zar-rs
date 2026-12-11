@@ -13,7 +13,7 @@ until a version is released.
 - Added TAR.XZ/TXZ, TAR.BZ2/TBZ2, and TAR.ZST/TZST import support, along with
   standalone `.bz2`, `.xz`, and `.zst` file extraction and import.
 - Allow `zarc convert` to take external archive files directly, as well as
-  folders.
+  folders, and report the current conversion step with byte progress.
 
 ### Fixed
 
@@ -23,6 +23,14 @@ until a version is released.
   requested during ZAR extraction. Restore creation times for files and
   directories on supported Windows and Apple filesystems, and warn when
   creation times cannot be restored.
+
+### Changed
+
+- Improve progress dialog in zarg.
+
+### Performance
+
+- Improve extraction speed of ZIP and TAR.GZ.
 
 ## 0.20.0 - 2026-12-06
 

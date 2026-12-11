@@ -754,23 +754,96 @@ fn long_add_progress_message_keeps_path_start_and_end() {
 }
 
 #[test]
-fn add_status_messages_are_limited_to_four_per_second() {
+fn status_messages_are_limited_to_five_per_second() {
     let start = Instant::now();
     let mut last_update = None;
 
     assert!(allow_status_update(&mut last_update, start));
     assert!(!allow_status_update(
         &mut last_update,
-        start + Duration::from_millis(249)
+        start + Duration::from_millis(199)
     ));
     assert!(allow_status_update(
         &mut last_update,
-        start + Duration::from_millis(250)
+        start + Duration::from_millis(200)
     ));
     assert!(!allow_status_update(
         &mut last_update,
-        start + Duration::from_millis(499)
+        start + Duration::from_millis(399)
     ));
+}
+
+#[test]
+fn convert_progress_coalesces_status_messages() {
+    let (events, receiver) = mpsc::channel();
+    let progress = ConvertProgress {
+        events,
+        cancellation: Arc::new(AtomicBool::new(false)),
+        last_status_update: Mutex::new(None),
+    };
+
+    progress.message("first status");
+    progress.message("second status");
+
+    let messages: Vec<_> = receiver
+        .try_iter()
+        .filter_map(|event| match event {
+            UiEvent::Message(message) => Some(message),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(messages, ["first status"]);
+}
+
+#[test]
+fn ui_progress_coalesces_enabled_status_messages() {
+    let (events, receiver) = mpsc::channel();
+    let (_answer_tx, answer_rx) = mpsc::channel();
+    let progress = UiProgress {
+        events,
+        answers: Arc::new(Mutex::new(answer_rx)),
+        cancellation: None,
+        limit_status_updates: true,
+        last_status_update: Mutex::new(None),
+    };
+
+    progress.message("first status");
+    progress.message("second status");
+
+    let messages: Vec<_> = receiver
+        .try_iter()
+        .filter_map(|event| match event {
+            UiEvent::Message(message) => Some(message),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(messages, ["first status"]);
+}
+
+#[test]
+fn standalone_progress_display_coalesces_rapid_status_events() {
+    let (events_tx, events_rx) = mpsc::channel();
+    let (answer_tx, _answer_rx) = mpsc::channel();
+    let mut app = ZargApp {
+        extract_here_mode: true,
+        ..Default::default()
+    };
+    app.begin_worker(events_rx, answer_tx, "Starting extraction...");
+    events_tx
+        .send(UiEvent::Message("first file".into()))
+        .unwrap();
+    events_tx
+        .send(UiEvent::Message("second file".into()))
+        .unwrap();
+
+    app.poll_worker(&egui::Context::default());
+    assert_eq!(app.progress_message, "Starting extraction...");
+    assert_eq!(app.pending_progress_message.as_deref(), Some("second file"));
+
+    app.last_progress_message_update = Some(Instant::now() - STATUS_UPDATE_INTERVAL);
+    app.poll_worker(&egui::Context::default());
+    assert_eq!(app.progress_message, "second file");
+    assert!(app.pending_progress_message.is_none());
 }
 
 #[test]

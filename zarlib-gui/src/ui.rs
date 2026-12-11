@@ -912,6 +912,7 @@ enum UiEvent {
     Message(String),
     Advance(u64),
     Total(u64),
+    Summary(operations::InputSummary),
     Warning(String),
     Confirm(String),
     OpenPasswords {
@@ -1595,10 +1596,10 @@ struct UiProgress {
     last_status_update: Mutex<Option<Instant>>,
 }
 
-const ADD_STATUS_UPDATE_INTERVAL: Duration = Duration::from_millis(250);
+const STATUS_UPDATE_INTERVAL: Duration = Duration::from_millis(200);
 
 fn allow_status_update(last_update: &mut Option<Instant>, now: Instant) -> bool {
-    if last_update.is_some_and(|last| now.duration_since(last) < ADD_STATUS_UPDATE_INTERVAL) {
+    if last_update.is_some_and(|last| now.duration_since(last) < STATUS_UPDATE_INTERVAL) {
         return false;
     }
     *last_update = Some(now);
@@ -1628,6 +1629,14 @@ impl Progress for UiProgress {
 
     fn set_total(&self, total: u64) {
         let _ = self.events.send(UiEvent::Total(total));
+    }
+
+    fn add_summary(&self, summary: &operations::InputSummary) {
+        let _ = self.events.send(UiEvent::Summary(summary.clone()));
+    }
+
+    fn extract_summary(&self, summary: &operations::InputSummary) {
+        self.add_summary(summary);
     }
 
     fn warning(&self, warning: &str) {
@@ -1672,15 +1681,37 @@ struct WorkerChannels {
 struct ConvertProgress {
     events: Sender<UiEvent>,
     cancellation: Arc<AtomicBool>,
+    last_status_update: Mutex<Option<Instant>>,
 }
 
 impl Progress for ConvertProgress {
     fn message(&self, msg: &str) {
+        if let Ok(mut last_update) = self.last_status_update.lock()
+            && !allow_status_update(&mut last_update, Instant::now())
+        {
+            return;
+        }
         let _ = self.events.send(UiEvent::Message(msg.to_owned()));
     }
-    fn advance(&self, _amount: u64) {}
+
+    fn advance(&self, amount: u64) {
+        let _ = self.events.send(UiEvent::Advance(amount));
+    }
+
     fn is_cancelled(&self) -> bool {
         self.cancellation.load(Ordering::Relaxed)
+    }
+
+    fn set_total(&self, total: u64) {
+        let _ = self.events.send(UiEvent::Total(total));
+    }
+
+    fn add_summary(&self, summary: &operations::InputSummary) {
+        let _ = self.events.send(UiEvent::Summary(summary.clone()));
+    }
+
+    fn warning(&self, warning: &str) {
+        let _ = self.events.send(UiEvent::Warning(warning.to_owned()));
     }
 }
 
@@ -1754,6 +1785,10 @@ pub struct ZargApp {
     progress_done: u64,
     progress_known: bool,
     progress_message: String,
+    progress_started: Option<Instant>,
+    progress_summary: operations::InputSummary,
+    last_progress_message_update: Option<Instant>,
+    pending_progress_message: Option<String>,
     confirmation: Option<String>,
     pending_archive_switch: Option<ArchiveSwitchAction>,
     pending_switch_after_save: bool,
@@ -1901,6 +1936,10 @@ impl Default for ZargApp {
             progress_done: 0,
             progress_known: false,
             progress_message: String::new(),
+            progress_started: None,
+            progress_summary: operations::InputSummary::default(),
+            last_progress_message_update: None,
+            pending_progress_message: None,
             confirmation: None,
             pending_archive_switch: None,
             pending_switch_after_save: false,
@@ -2329,7 +2368,11 @@ impl ZargApp {
         );
         let total = archives.len();
         std::thread::spawn(move || {
-            let _ = events_tx.send(UiEvent::Total(total as u64));
+            let progress_reporter = ConvertProgress {
+                events: events_tx.clone(),
+                cancellation: cancellation.clone(),
+                last_status_update: Mutex::new(Some(Instant::now())),
+            };
             for (index, (source, target)) in archives.iter().enumerate() {
                 if cancellation.load(Ordering::Relaxed) {
                     let _ =
@@ -2341,16 +2384,12 @@ impl ZargApp {
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_else(|| source.to_string_lossy().into_owned());
 
-                let _ = events_tx.send(UiEvent::Message(if total > 1 {
+                let message = if total > 1 {
                     format!("Converting {source_name} ({}/{})", index + 1, total)
                 } else {
                     format!("Converting {source_name}")
-                }));
-
-                let progress_reporter = ConvertProgress {
-                    events: events_tx.clone(),
-                    cancellation: cancellation.clone(),
                 };
+                progress_reporter.message(&message);
 
                 let result = operations::create_archive_with_password_progress(
                     &target.to_string_lossy(),
@@ -2361,13 +2400,18 @@ impl ZargApp {
                     Some(&progress_reporter),
                     true,
                 );
-                if let Err(error) = result {
-                    let _ = events_tx.send(UiEvent::Finished(Err(format!(
-                        "Cannot convert {source_name}: {error}"
-                    ))));
-                    return;
+                let report = match result {
+                    Ok(report) => report,
+                    Err(error) => {
+                        let _ = events_tx.send(UiEvent::Finished(Err(format!(
+                            "Cannot convert {source_name}: {error}"
+                        ))));
+                        return;
+                    }
+                };
+                for warning in report.warnings {
+                    let _ = events_tx.send(UiEvent::Warning(warning));
                 }
-                let _ = events_tx.send(UiEvent::Advance(1));
             }
             let _ = events_tx.send(UiEvent::Finished(Ok(format!(
                 "Successfully converted {total} archive(s)."
@@ -2771,11 +2815,45 @@ impl ZargApp {
         self.progress_total = 0;
         self.progress_known = false;
         self.progress_message = message.to_owned();
+        self.progress_started = Some(Instant::now());
+        self.progress_summary = operations::InputSummary::default();
+        self.last_progress_message_update =
+            (self.extract_here_mode || self.convert_to_zar_mode).then(Instant::now);
+        self.pending_progress_message = None;
+        self.warnings.clear();
         self.worker = Some(WorkerChannels {
             events,
             answers,
             cancellation,
         });
+    }
+
+    fn update_progress_message(&mut self, message: String) {
+        if !self.extract_here_mode && !self.convert_to_zar_mode {
+            self.progress_message = message;
+            return;
+        }
+
+        let now = Instant::now();
+        if allow_status_update(&mut self.last_progress_message_update, now) {
+            self.progress_message = message;
+            self.pending_progress_message = None;
+        } else {
+            self.pending_progress_message = Some(message);
+        }
+    }
+
+    fn flush_pending_progress_message(&mut self) {
+        let Some(last_update) = self.last_progress_message_update else {
+            return;
+        };
+        if last_update.elapsed() < STATUS_UPDATE_INTERVAL {
+            return;
+        }
+        if let Some(message) = self.pending_progress_message.take() {
+            self.progress_message = message;
+            self.last_progress_message_update = Some(Instant::now());
+        }
     }
 
     fn start_cached_add(&mut self, form: OperationForm) {
@@ -2836,7 +2914,7 @@ impl ZargApp {
             answers: Arc::new(Mutex::new(answer_rx)),
             cancellation: Some(Arc::clone(&cancellation)),
             limit_status_updates: true,
-            last_status_update: Mutex::new(None),
+            last_status_update: Mutex::new(Some(Instant::now())),
         };
         self.begin_worker_with_cancellation(events_rx, answer_tx, "Adding", Some(cancellation));
         self.report = None;
@@ -4141,8 +4219,11 @@ impl ZargApp {
             events: events_tx.clone(),
             answers: Arc::new(Mutex::new(answer_rx)),
             cancellation: cancellation.clone(),
-            limit_status_updates: kind == OperationKind::AddToArchive,
-            last_status_update: Mutex::new(None),
+            limit_status_updates: matches!(
+                kind,
+                OperationKind::AddToArchive | OperationKind::ExtractArchive
+            ),
+            last_status_update: Mutex::new(Some(Instant::now())),
         };
         let archive = form
             .archive_backend
@@ -5189,6 +5270,7 @@ impl ZargApp {
     }
 
     fn poll_worker(&mut self, context: &egui::Context) {
+        self.flush_pending_progress_message();
         let Some(worker) = &self.worker else {
             return;
         };
@@ -5205,7 +5287,7 @@ impl ZargApp {
         };
         for event in events {
             match event {
-                UiEvent::Message(message) => self.progress_message = message,
+                UiEvent::Message(message) => self.update_progress_message(message),
                 UiEvent::Advance(amount) => {
                     self.progress_done = self.progress_done.saturating_add(amount);
                     self.progress = if self.progress_total == 0 {
@@ -5220,6 +5302,7 @@ impl ZargApp {
                     self.progress_done = 0;
                     self.progress = 0.0;
                 }
+                UiEvent::Summary(summary) => self.progress_summary = summary,
                 UiEvent::Warning(warning) => {
                     self.warnings.push(warning);
                 }
@@ -5501,6 +5584,7 @@ impl ZargApp {
                 },
                 UiEvent::Finished(result) => {
                     self.open_password_dialog = None;
+                    self.pending_progress_message = None;
                     let cancellation_requested = self
                         .worker
                         .as_ref()
@@ -5512,6 +5596,7 @@ impl ZargApp {
                     self.pending_switch_after_save = false;
                     match result {
                         Ok(summary) => {
+                            self.progress = 1.0;
                             self.status = if self.find.cancelled && summary == "Search complete." {
                                 "Search cancelled.".to_owned()
                             } else {
@@ -5528,11 +5613,10 @@ impl ZargApp {
                             {
                                 self.execute_archive_switch(action);
                             }
-                            if self.extract_here_mode
-                                || self.extract_to_mode
-                                || self.convert_to_zar_mode
-                            {
+                            if self.extract_to_mode {
                                 self.exit_requested = true;
+                            } else if self.extract_here_mode || self.convert_to_zar_mode {
+                                self.exit_requested = self.warnings.is_empty();
                             }
                         }
                         Err(error) => {
@@ -5553,6 +5637,7 @@ impl ZargApp {
                                 }
                             } else {
                                 self.status = error.clone();
+                                self.warnings.push(format!("Error: {error}"));
                                 self.report = Some(error);
                             }
                         }

@@ -122,6 +122,105 @@ pub(super) fn render_filter_patterns(
     });
 }
 
+fn progress_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+    let mut size = bytes as f64;
+    let mut unit = 0;
+    while size >= 1024.0 && unit < UNITS.len() - 1 {
+        size /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{size:.1} {}", UNITS[unit])
+    }
+}
+
+fn progress_duration(duration: std::time::Duration) -> String {
+    let seconds = duration.as_secs();
+    format!(
+        "{:02}:{:02}:{:02}",
+        seconds / 3600,
+        (seconds / 60) % 60,
+        seconds % 60
+    )
+}
+
+fn render_progress_statistics(
+    ui: &mut egui::Ui,
+    done: u64,
+    total: u64,
+    summary: &operations::InputSummary,
+    started: Option<std::time::Instant>,
+) {
+    let elapsed = started.map_or_else(|| std::time::Duration::ZERO, |started| started.elapsed());
+    let total_size = if summary.total_bytes > 0 {
+        summary.total_bytes
+    } else {
+        total
+    };
+    let processed = if summary.total_bytes > 0 {
+        done.min(summary.total_bytes)
+    } else {
+        done
+    };
+    let speed = if elapsed.as_secs_f64() > 0.0 {
+        (processed as f64 / elapsed.as_secs_f64()).min(u64::MAX as f64) as u64
+    } else {
+        0
+    };
+    let remaining = (total > done && done > 0).then(|| {
+        let seconds = elapsed.as_secs_f64() * total.saturating_sub(done) as f64 / done as f64;
+        if seconds >= u64::MAX as f64 {
+            std::time::Duration::from_secs(u64::MAX)
+        } else {
+            std::time::Duration::from_secs_f64(seconds)
+        }
+    });
+
+    egui::Grid::new("standalone-progress-statistics")
+        .num_columns(4)
+        .spacing([12.0, 3.0])
+        .show(ui, |ui| {
+            ui.label("Elapsed time:");
+            ui.label(progress_duration(elapsed));
+            ui.label("Total size:");
+            ui.label(progress_size(total_size));
+            ui.end_row();
+
+            ui.label("Remaining time:");
+            ui.label(
+                remaining
+                    .map(progress_duration)
+                    .unwrap_or_else(|| "--:--:--".to_owned()),
+            );
+            ui.label("Speed:");
+            ui.label(format!("{}/s", progress_size(speed)));
+            ui.end_row();
+
+            ui.label("Files:");
+            ui.label(summary.files.to_string());
+            ui.label("Processed:");
+            ui.label(progress_size(processed));
+            ui.end_row();
+        });
+}
+
+fn render_progress_warnings(ui: &mut egui::Ui, warnings: &[String]) {
+    if !warnings.is_empty() {
+        ui.add_space(6.0);
+        ui.label("Warnings:");
+        let mut details = warnings.join("\n");
+        ui.add(
+            egui::TextEdit::multiline(&mut details)
+                .desired_rows(4)
+                .desired_width(ui.available_width())
+                .interactive(false),
+        );
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::ui) enum OperationKind {
     NewArchive,
@@ -2221,7 +2320,13 @@ impl ZargApp {
             .show(ui, |ui| {
                 ui.separator();
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let cancel = icon_button(ui, &self.icons, UiIcon::Cancel, "Cancel", true);
+                    let label = if self.busy { "Cancel" } else { "Close" };
+                    let icon = if self.busy {
+                        UiIcon::Cancel
+                    } else {
+                        UiIcon::Close
+                    };
+                    let cancel = icon_button(ui, &self.icons, icon, label, true);
                     if !ui.memory(|memory| memory.areas().visible_last_frame(&ui.layer_id())) {
                         cancel.request_focus();
                     }
@@ -2264,16 +2369,25 @@ impl ZargApp {
                         };
                         ui.add(egui::Label::new(message).truncate())
                             .on_hover_text(&self.progress_message);
-                        ui.add_space(6.0);
-                        let progress_bar = egui::ProgressBar::new(self.progress)
-                            .desired_width(ui.available_width());
-                        if self.progress_known {
-                            ui.add(progress_bar.show_percentage());
-                        } else {
-                            ui.add(progress_bar);
-                        }
                     });
                 });
+                ui.add_space(10.0);
+                render_progress_statistics(
+                    ui,
+                    self.progress_done,
+                    self.progress_total,
+                    &self.progress_summary,
+                    self.progress_started,
+                );
+                ui.add_space(6.0);
+                let progress_bar =
+                    egui::ProgressBar::new(self.progress).desired_width(ui.available_width());
+                if self.progress_known {
+                    ui.add(progress_bar.show_percentage());
+                } else {
+                    ui.add(progress_bar);
+                }
+                render_progress_warnings(ui, &self.warnings);
             });
     }
 
@@ -2313,7 +2427,13 @@ impl ZargApp {
             .show(ui, |ui| {
                 ui.separator();
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let cancel = icon_button(ui, &self.icons, UiIcon::Cancel, "Cancel", true);
+                    let label = if self.busy { "Cancel" } else { "Close" };
+                    let icon = if self.busy {
+                        UiIcon::Cancel
+                    } else {
+                        UiIcon::Close
+                    };
+                    let cancel = icon_button(ui, &self.icons, icon, label, true);
                     if !ui.memory(|memory| memory.areas().visible_last_frame(&ui.layer_id())) {
                         cancel.request_focus();
                     }
@@ -2347,12 +2467,23 @@ impl ZargApp {
                         };
                         ui.add(egui::Label::new(message).truncate())
                             .on_hover_text(&self.progress_message);
-                        ui.add_space(6.0);
-                        let progress_bar = egui::ProgressBar::new(self.progress)
-                            .desired_width(ui.available_width());
-                        ui.add(progress_bar.show_percentage());
                     });
                 });
+                ui.add_space(10.0);
+                render_progress_statistics(
+                    ui,
+                    self.progress_done,
+                    self.progress_total,
+                    &self.progress_summary,
+                    self.progress_started,
+                );
+                ui.add_space(6.0);
+                ui.add(
+                    egui::ProgressBar::new(self.progress)
+                        .desired_width(ui.available_width())
+                        .show_percentage(),
+                );
+                render_progress_warnings(ui, &self.warnings);
             });
     }
 }
