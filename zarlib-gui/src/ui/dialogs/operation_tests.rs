@@ -2529,6 +2529,14 @@ fn standalone_operation_dialogs_render_progress_and_escape_states() {
     app.progress = 0.5;
     app.progress_known = true;
     app.progress_message = "Extracting files".into();
+    app.progress_done = 50;
+    app.progress_total = 100;
+    app.progress_summary = operations::InputSummary {
+        files: 2,
+        total_bytes: 100,
+        ..Default::default()
+    };
+    app.progress_started = Some(Instant::now() - Duration::from_secs(5));
     let texts = render_texts(&mut app, |app, ui| app.render_extract_here_dialog(ui));
     assert!(
         texts
@@ -2537,6 +2545,19 @@ fn standalone_operation_dialogs_render_progress_and_escape_states() {
         "{texts:?}"
     );
     assert!(texts.iter().any(|text| text == "Extracting files"));
+    assert!(texts.iter().any(|text| text == "Elapsed time:"));
+    assert!(texts.iter().any(|text| text == "Remaining time:"));
+    assert!(texts.iter().any(|text| text == "Files:"));
+    assert!(!texts.iter().any(|text| text == "Warnings:"));
+
+    app.warnings.push("Warning: incomplete archive data".into());
+    let texts = render_texts(&mut app, |app, ui| app.render_extract_here_dialog(ui));
+    assert!(texts.iter().any(|text| text == "Warnings:"));
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.contains("Warning: incomplete archive data"))
+    );
 
     app.progress_known = false;
     app.progress_message.clear();
@@ -2547,6 +2568,7 @@ fn standalone_operation_dialogs_render_progress_and_escape_states() {
     let texts = render_texts(&mut app, |app, ui| app.render_convert_to_zar_dialog(ui));
     assert!(texts.iter().any(|text| text == "Converting to ZAR..."));
     assert!(texts.iter().any(|text| text == "Done"));
+    assert!(texts.iter().any(|text| text == "Close"));
 
     let context = egui::Context::default();
     let mut escape = egui::RawInput::default();
@@ -2557,6 +2579,7 @@ fn standalone_operation_dialogs_render_progress_and_escape_states() {
         repeat: false,
         modifiers: egui::Modifiers::NONE,
     });
+
     context
         .run_ui(escape, |ui| app.render_standalone_extract_dialog(ui))
         .drop_without_applying_deltas();
@@ -2565,4 +2588,66 @@ fn standalone_operation_dialogs_render_progress_and_escape_states() {
 
     let texts = render_texts(&mut app, |app, ui| app.render_standalone_extract_dialog(ui));
     assert!(texts.iter().any(|text| text == "Destination:"));
+}
+
+#[test]
+fn standalone_progress_shows_finished_errors_in_the_warning_pane() {
+    let (events_tx, events_rx) = mpsc::channel();
+    let (answer_tx, _answer_rx) = mpsc::channel();
+    let mut app = ZargApp {
+        extract_here_mode: true,
+        archive: "archive.zip".into(),
+        ..Default::default()
+    };
+    app.begin_worker(events_rx, answer_tx, "Extracting...");
+    events_tx
+        .send(UiEvent::Finished(Err("archive data is corrupt".into())))
+        .unwrap();
+    app.poll_worker(&egui::Context::default());
+    assert_eq!(app.warnings, ["Error: archive data is corrupt".to_owned()]);
+
+    let context = egui::Context::default();
+    let output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 400.0),
+            )),
+            ..Default::default()
+        },
+        |ui| app.render_extract_here_dialog(ui),
+    );
+    let mut texts = Vec::new();
+    for shape in &output.shapes {
+        collect_text(&shape.shape, &mut texts);
+    }
+    output.drop_without_applying_deltas();
+    assert!(texts.iter().any(|text| text == "Warnings:"));
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.contains("Error: archive data is corrupt"))
+    );
+    assert!(texts.iter().any(|text| text == "Close"));
+}
+
+#[test]
+fn standalone_progress_keeps_successful_warnings_open() {
+    let (events_tx, events_rx) = mpsc::channel();
+    let (answer_tx, _answer_rx) = mpsc::channel();
+    let mut app = ZargApp {
+        extract_here_mode: true,
+        archive: "archive.zip".into(),
+        ..Default::default()
+    };
+    app.begin_worker(events_rx, answer_tx, "Extracting...");
+    events_tx
+        .send(UiEvent::Warning("Warning: archive has extra data".into()))
+        .unwrap();
+    events_tx
+        .send(UiEvent::Finished(Ok("Extraction completed.".into())))
+        .unwrap();
+    app.poll_worker(&egui::Context::default());
+    assert!(!app.exit_requested);
+    assert_eq!(app.warnings, ["Warning: archive has extra data".to_owned()]);
 }

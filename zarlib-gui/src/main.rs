@@ -65,11 +65,11 @@ fn main() -> eframe::Result {
         .into_rgba8();
     let (width, height) = icon.dimensions();
     let (window_title, viewport) = if app.is_convert_to_zar_mode() {
-        let size = [460.0, 160.0];
+        let size = [580.0, 360.0];
         let mut builder = eframe::egui::ViewportBuilder::default()
             .with_inner_size(size)
-            .with_min_inner_size([400.0, 140.0])
-            .with_resizable(false)
+            .with_min_inner_size([500.0, 300.0])
+            .with_resizable(true)
             .with_active(true)
             .with_app_id("zarg")
             .with_icon(eframe::egui::IconData {
@@ -99,15 +99,11 @@ fn main() -> eframe::Result {
         }
         ("Extract", builder)
     } else if app.is_extract_here_mode() {
-        let size = if app.has_encrypted_commits() {
-            [480.0, 200.0]
-        } else {
-            [460.0, 160.0]
-        };
+        let size = [580.0, 360.0];
         let mut builder = eframe::egui::ViewportBuilder::default()
             .with_inner_size(size)
-            .with_min_inner_size([400.0, 150.0])
-            .with_resizable(false)
+            .with_min_inner_size([500.0, 300.0])
+            .with_resizable(true)
             .with_active(true)
             .with_app_id("zarg")
             .with_icon(eframe::egui::IconData {
