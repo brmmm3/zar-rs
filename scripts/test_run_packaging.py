@@ -414,15 +414,17 @@ class PackagingDispatchTests(unittest.TestCase):
                 self.assertTrue(os.access(binary_dir / "zarmount", os.X_OK))
 
     @unittest.skipUnless(platform.system() == "Linux" and shutil.which("bash"), "requires Linux and bash")
-    def test_flatpak_reuses_draft_release_binaries_only_when_archive_is_complete(self):
+    def test_linux_packages_reuse_draft_release_binaries_only_when_required_files_exist(self):
         workflows = (
-            ("packaging.yml", "Try draft release binaries for Flatpak", "zar-rs-linux-x86_64"),
-            ("packaging-v3.yml", "Try draft release binaries for Flatpak", "zar-rs-linux-x86_64-v3"),
+            ("packaging.yml", "Try draft release binaries for Linux packages", "zar-rs-linux-x86_64", "flatpak"),
+            ("packaging.yml", "Try draft release binaries for Linux packages", "zar-rs-linux-x86_64", "deb"),
+            ("packaging.yml", "Try draft release binaries for Linux packages", "zar-rs-linux-x86_64", "rpm"),
+            ("packaging-v3.yml", "Try draft release binaries for Flatpak", "zar-rs-linux-x86_64-v3", "flatpak"),
         )
-        for workflow, step_name, archive_root in workflows:
+        for workflow, step_name, archive_root, package_format in workflows:
             download = workflow_step(workflow, step_name)
             for include_all in (True, False):
-                with self.subTest(workflow=workflow, include_all=include_all), tempfile.TemporaryDirectory() as temp:
+                with self.subTest(workflow=workflow, format=package_format, include_all=include_all), tempfile.TemporaryDirectory() as temp:
                     root = Path(temp)
                     tools = root / "tools"
                     tools.mkdir()
@@ -454,8 +456,13 @@ class PackagingDispatchTests(unittest.TestCase):
                     curl.chmod(0o755)
                     source = root / archive_root
                     source.mkdir()
-                    binaries = ("zarc", "zarg", "zarmount", "zarmcp")
-                    for binary in binaries if include_all else binaries[:-1]:
+                    required_binaries = (
+                        ("zarc", "zarg", "zarmount", "zarmcp")
+                        if package_format == "flatpak"
+                        else ("zarc", "zarg", "zarmount")
+                    )
+                    binaries = required_binaries if include_all else required_binaries[:-1]
+                    for binary in binaries:
                         path = source / binary
                         path.write_text(binary, encoding="utf-8")
                         path.chmod(0o755)
@@ -473,16 +480,42 @@ class PackagingDispatchTests(unittest.TestCase):
                         "REPO": "example/example",
                         "RELEASE_TAG": "1.0.0",
                         "RELEASE_ID": "11",
+                        "FORMAT": package_format,
                     }
                     subprocess.run(["bash", "-e", "-c", download], cwd=root, env=env, check=True)
                     self.assertIn(f"reused={str(include_all).lower()}", output.read_text())
                     if include_all:
-                        self.assertIn(
-                            f"FLATPAK_PREBUILT_DIR={root}/dist/reused/{archive_root}",
-                            github_env.read_text(),
-                        )
+                        if package_format == "flatpak":
+                            self.assertIn(
+                                f"FLATPAK_PREBUILT_DIR={root}/dist/reused/{archive_root}",
+                                github_env.read_text(),
+                            )
+                        else:
+                            self.assertIn(f"BIN_DIR={root}/dist/reused/{archive_root}", github_env.read_text())
+                            self.assertIn("SKIP_BUILD=1", github_env.read_text())
                     else:
                         self.assertFalse(github_env.exists())
+
+    def test_windows_installer_checks_draft_binaries_before_build_fallback(self):
+        workflow = (run_packaging.ROOT / ".github/workflows/packaging.yml").read_text(
+            encoding="utf-8"
+        )
+        draft = workflow_step("packaging.yml", "Try draft release Windows binaries")
+        self.assertIn("gh api --paginate", draft)
+        self.assertIn("curl.exe", draft)
+        self.assertIn("zarc.exe", draft)
+        self.assertIn("zarg.exe", draft)
+        self.assertIn("zcopy.exe", draft)
+        self.assertIn("has_zarmount=", draft)
+        draft_index = workflow.index("- name: Try draft release Windows binaries")
+        ci_index = workflow.index("- name: Download Windows binaries from successful same-commit CI run")
+        build_index = workflow.index("- name: Build binaries")
+        self.assertLess(draft_index, ci_index)
+        self.assertLess(ci_index, build_index)
+        build_step = workflow.split("- name: Build binaries\n", 1)[1].split(
+            "\n      - name:", 1
+        )[0]
+        self.assertIn("steps.draft-binaries.outputs.reused != 'true'", build_step)
 
     @unittest.skipUnless(platform.system() == "Linux" and shutil.which("bash"), "requires Linux and bash")
     def test_flatpak_stages_prebuilt_binaries_and_cleans_them_up(self):
