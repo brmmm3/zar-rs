@@ -1,6 +1,6 @@
 use super::archive_input::{
     ImportArchiveKind, extract_7z, extract_compressed_file, extract_iso, extract_rar, extract_tar,
-    extract_zip_parallel, import_archive_kind,
+    extract_tar_gzip, extract_zip_parallel, import_archive_kind,
 };
 use super::common::*;
 use super::filters::FilterSet;
@@ -1059,11 +1059,7 @@ fn extract_external_archive(
             &temporary_root,
             &progress,
         )?,
-        ImportArchiveKind::TarGz => extract_tar(
-            flate2::read::MultiGzDecoder::new(File::open(archive)?),
-            &temporary_root,
-            &progress,
-        )?,
+        ImportArchiveKind::TarGz => extract_tar_gzip(archive, &temporary_root, &progress)?,
         ImportArchiveKind::TarXz => extract_tar(
             lzma_rust2::XzReader::new(File::open(archive)?, true),
             &temporary_root,
