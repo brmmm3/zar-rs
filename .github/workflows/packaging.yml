@@ -314,6 +314,12 @@ jobs:
             [[ -f "$file" ]] || continue
             name=$(basename "$file")
             encoded_name=$(python3 -c 'import sys; from urllib.parse import quote; print(quote(sys.argv[1], safe=""))' "$name")
+            existing_asset=$(gh api --paginate "repos/$REPO/releases/$release/assets" \
+              --jq ".[] | select(.name == \"$name\") | .id" | head -n 1)
+            if [[ -n "$existing_asset" ]]; then
+              echo "Removing existing release asset $name"
+              gh api --method DELETE "repos/$REPO/releases/assets/$existing_asset" >/dev/null
+            fi
             echo "Uploading $name to release $RELEASE_TAG"
             curl --fail-with-body --silent --show-error \
               --request POST \
