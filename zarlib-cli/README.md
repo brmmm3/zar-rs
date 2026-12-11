@@ -284,6 +284,8 @@ files found inside folders are ignored. Without `--output-folder`, each ZAR
 file is placed alongside its source. With it, all outputs go to that folder.
 The source archive extension is replaced with `.zar`, so `backup.tar.gz`
 becomes `backup.zar`.
+For each source, the command prints its position in the batch and displays
+byte progress while creating the corresponding ZAR archive.
 
 Existing destination files are refused unless `--overwrite` is specified.
 When multiple selected source names map to the same output name, that collision

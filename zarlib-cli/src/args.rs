@@ -238,6 +238,7 @@ pub(crate) enum Command {
             supported archive files are selected. Output filenames use the source name with its \
             archive extension replaced by `.zar`. Without --output-folder, each output is placed \
             alongside its source file.\n\n\
+            The command reports the current source, step count, and byte progress while converting.\n\n\
             USAGE EXAMPLES:\n  \
               zarc convert downloads/\n  \
               zarc convert downloads/ --filter '*.zip'\n  \

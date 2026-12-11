@@ -367,6 +367,7 @@ struct CliProgress {
     enabled: bool,
     bar: std::sync::Mutex<Option<ProgressBar>>,
     total_bytes: std::sync::atomic::AtomicU64,
+    summary_action: &'static str,
 }
 
 impl CliProgress {
@@ -375,6 +376,18 @@ impl CliProgress {
             enabled,
             bar: std::sync::Mutex::new(enabled.then(|| Self::make_bar(false))),
             total_bytes: std::sync::atomic::AtomicU64::new(0),
+            summary_action: "Add",
+        }
+    }
+
+    fn new_labelled(prefix: &str) -> Self {
+        let progress = Self::make_bar(true);
+        progress.set_prefix(prefix.to_owned());
+        Self {
+            enabled: true,
+            bar: std::sync::Mutex::new(Some(progress)),
+            total_bytes: std::sync::atomic::AtomicU64::new(0),
+            summary_action: "Convert",
         }
     }
 
@@ -479,7 +492,7 @@ impl Progress for CliProgress {
     fn add_summary(&self, summary: &InputSummary) {
         self.total_bytes
             .store(summary.total_bytes, std::sync::atomic::Ordering::Relaxed);
-        self.print_summary("Add", summary);
+        self.print_summary(self.summary_action, summary);
     }
     fn extract_summary(&self, summary: &InputSummary) {
         self.print_summary("Extract", summary);
@@ -1192,12 +1205,13 @@ fn convert_archive_inputs(
     let mut converted = 0;
     let mut failures = 0;
     let mut warnings = false;
-    for (source, filename) in sources {
+    for (index, (source, filename)) in sources.into_iter().enumerate() {
+        let step = index + 1;
         let destination = conversion_destination(&source, output_folder.as_deref(), &filename)?;
         let destination_key = destination.to_string_lossy().to_lowercase();
         if output_counts[&destination_key] > 1 {
             eprintln!(
-                "cannot convert {}: multiple selected archives map to {}",
+                "cannot convert [{step}/{total}] {}: multiple selected archives map to {}",
                 source.display(),
                 destination.display()
             );
@@ -1207,6 +1221,17 @@ fn convert_archive_inputs(
         let archive = destination
             .to_str()
             .ok_or("output archive path must be valid UTF-8")?;
+        eprintln!(
+            "Converting archive [{step}/{total}]: {} -> {}",
+            source.display(),
+            destination.display()
+        );
+        let source_name = source
+            .file_name()
+            .map(|name| name.to_string_lossy())
+            .unwrap_or_else(|| source.as_os_str().to_string_lossy());
+        let progress_callback =
+            CliProgress::new_labelled(&format!("[{step}/{total}] {source_name}"));
         let paths = [source.clone()];
         match create_archive_with_password_progress_and_special_files(
             archive,
@@ -1214,7 +1239,7 @@ fn convert_archive_inputs(
             false,
             options,
             None,
-            None,
+            Some(&progress_callback as &dyn Progress),
             CreateInputOptions {
                 overwrite_existing: overwrite,
                 ..CreateInputOptions::default()
