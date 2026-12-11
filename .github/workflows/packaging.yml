@@ -94,7 +94,7 @@ jobs:
         if: matrix.format != 'flatpak' && steps.reuse.outcome != 'success'
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
         with:
-          toolchain: stable
+          toolchain: 1.100.1
       - name: Install packaging tools
         env:
           FORMAT: ${{ matrix.format }}
@@ -219,7 +219,7 @@ jobs:
         if: steps.reuse.outcome != 'success' || steps.prepare-windows.outputs.has_zarmount != 'true'
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
         with:
-          toolchain: stable
+          toolchain: 1.100.1
           targets: ${{ matrix.target }}
       - name: Build binaries
         if: steps.reuse.outcome != 'success'

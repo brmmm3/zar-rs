@@ -56,7 +56,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
         with:
-          toolchain: stable
+          toolchain: 1.100.1
           components: rustfmt
       - name: Check formatting
         run: cargo fmt --all --check
@@ -76,7 +76,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
         with:
-          toolchain: stable
+          toolchain: 1.100.1
           components: clippy
       - name: Run clippy
         run: cargo +stable clippy --workspace --all-targets -- -D warnings
@@ -99,7 +99,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
         with:
-          toolchain: stable
+          toolchain: 1.100.1
       - name: Run workspace tests
         run: cargo test --workspace
       - name: Run isolated X11 drag tests
@@ -124,7 +124,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
         with:
-          toolchain: stable
+          toolchain: 1.100.1
       - name: Build C library
         run: cargo build --locked -p czarlib
       - name: Cache native C library for C# tests
@@ -201,7 +201,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
         with:
-          toolchain: stable
+          toolchain: 1.100.1
       # Optimized but without fat LTO, which keeps the build fast. The full
       # platform matrix runs on demand in CoreZAR.yml.
       - name: Build czarlib static library
@@ -240,7 +240,7 @@ jobs:
       - name: Install WASI Preview 2 target
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
         with:
-          toolchain: stable
+          toolchain: 1.100.1
           targets: wasm32-wasip2
       - name: Install WASI C compiler
         run: sudo apt-get update && sudo apt-get install --yes clang wasi-libc
@@ -332,7 +332,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
         with:
-          toolchain: stable
+          toolchain: 1.100.1
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # 7.0.0
         with:
@@ -409,7 +409,7 @@ jobs:
         if: matrix.arch.name != 'x64'
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
         with:
-          toolchain: stable
+          toolchain: 1.100.1
           targets: ${{ matrix.arch.rust-target }}
       - name: Build native C library
         if: matrix.arch.name != 'x64'
@@ -461,7 +461,7 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
         with:
-          toolchain: stable
+          toolchain: 1.100.1
       - name: Build C library
         if: runner.os != 'Windows'
         run: cargo build --locked --manifest-path Cargo.toml --release -p czarlib
@@ -675,7 +675,7 @@ jobs:
         if: steps.reuse.outcome != 'success'
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
         with:
-          toolchain: stable
+          toolchain: 1.100.1
           targets: ${{ matrix.platform.target }}
       - name: Build workspace binaries
         if: steps.reuse.outcome != 'success'
@@ -760,7 +760,7 @@ jobs:
           CFLAGS: ${{ matrix.platform.target == 'x86_64' && '-march=x86-64' || '' }}
           CXXFLAGS: ${{ matrix.platform.target == 'x86_64' && '-march=x86-64' || '' }}
         with:
-          rust-toolchain: stable
+          rust-toolchain: 1.100.1
           target: ${{ matrix.platform.target }}
           args: --release --out dist --interpreter 3.11 3.12 3.13 3.14 3.15
           manylinux: ${{ matrix.platform.manylinux || 'auto' }}
@@ -788,7 +788,7 @@ jobs:
         with:
           command: sdist
           args: --out dist
-          rust-toolchain: stable
+          rust-toolchain: 1.100.1
           working-directory: bindings/pyzarlib
       - name: Upload source distribution
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # 7.0.1
