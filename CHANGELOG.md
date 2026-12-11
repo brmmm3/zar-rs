@@ -5,11 +5,6 @@ until a version is released.
 
 ## Unreleased
 
-### Added
-
-- Allow `zarc convert` to take external archive files directly, as well as
-  folders.
-
 ## 0.21.0 - 2026-12-??
 
 ### Added
@@ -17,6 +12,8 @@ until a version is released.
 - Added swift binding.
 - Added TAR.XZ/TXZ, TAR.BZ2/TBZ2, and TAR.ZST/TZST import support, along with
   standalone `.bz2`, `.xz`, and `.zst` file extraction and import.
+- Allow `zarc convert` to take external archive files directly, as well as
+  folders.
 
 ### Fixed
 
