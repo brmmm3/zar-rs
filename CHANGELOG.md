@@ -5,6 +5,11 @@ until a version is released.
 
 ## Unreleased
 
+### Added
+
+- Allow `zarc convert` to take external archive files directly, as well as
+  folders.
+
 ## 0.21.0 - 2026-12-??
 
 ### Added
