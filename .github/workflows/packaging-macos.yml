@@ -13,6 +13,12 @@ on:
         required: false
         type: string
         default: ""
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable source tag (x.y.z) with existing x86-64-v3 assets
+        required: true
+        type: string
 
 permissions:
   contents: read

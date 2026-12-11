@@ -1,6 +1,12 @@
 name: macOS x86-64-v3 packaging
 
 on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Stable source tag (x.y.z)
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       tag:
