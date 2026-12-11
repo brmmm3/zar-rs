@@ -72,7 +72,9 @@ pub(super) fn scan_input_paths_in_folder(
                 .tempdir_in(temporary_parent)?;
             let temporary_root = temporary_dir.path().canonicalize()?;
             match kind {
-                ImportArchiveKind::Zip => extract_zip(&source, &temporary_root, &progress)?,
+                ImportArchiveKind::Zip => {
+                    extract_zip_parallel(&source, &temporary_root, &progress)?
+                }
                 ImportArchiveKind::SevenZip => extract_7z(&source, &temporary_root, &progress)?,
                 ImportArchiveKind::Rar => extract_rar(&source, &temporary_root, &progress)?,
                 ImportArchiveKind::Iso => extract_iso(&source, &temporary_root, &progress)?,
@@ -84,11 +86,7 @@ pub(super) fn scan_input_paths_in_folder(
                     &temporary_root,
                     &progress,
                 )?,
-                ImportArchiveKind::TarGz => extract_tar(
-                    MultiGzDecoder::new(File::open(&source)?),
-                    &temporary_root,
-                    &progress,
-                )?,
+                ImportArchiveKind::TarGz => extract_tar_gzip(&source, &temporary_root, &progress)?,
                 ImportArchiveKind::TarXz => extract_tar(
                     lzma_rust2::XzReader::new(File::open(&source)?, true),
                     &temporary_root,
@@ -823,6 +821,40 @@ pub(super) fn extract_tar<R: Read>(
     Ok(())
 }
 
+pub(super) fn extract_tar_gzip(
+    source: &Path,
+    destination: &Path,
+    progress: &ProgressReporter<'_>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(not(target_os = "wasi"))]
+    {
+        let decoder = rapidgzip_core::Decoder::builder()
+            .decoder_threads(super::compression_worker_count(super::CREATE_BLOCK_SIZE))
+            .build()?;
+        let mut reader = decoder.open(source)?;
+        extract_tar(&mut reader, destination, progress)?;
+
+        let mut buffer = vec![0_u8; 64 * 1024];
+        loop {
+            progress.check_cancelled()?;
+            if reader.read(&mut buffer)? == 0 {
+                break;
+            }
+        }
+        reader.finish()?;
+        Ok(())
+    }
+
+    #[cfg(target_os = "wasi")]
+    {
+        extract_tar(
+            MultiGzDecoder::new(File::open(source)?),
+            destination,
+            progress,
+        )
+    }
+}
+
 fn ensure_tar_parent_directories(
     destination: &Path,
     entry_path: &Path,
@@ -973,6 +1005,48 @@ mod import_tests {
                 .iter()
                 .any(|entry| entry.archive_path.contains(".zarlib-archive-import-"))
         );
+    }
+
+    #[cfg(not(target_os = "wasi"))]
+    #[test]
+    fn parallel_tar_gzip_extraction_verifies_concatenated_members() {
+        use std::io::Write;
+
+        let directory = tempfile::tempdir().unwrap();
+        let mut tar_builder = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_gnu();
+        header.set_size(4);
+        header.set_mode(0o644);
+        tar_builder
+            .append_data(&mut header, "payload", &b"data"[..])
+            .unwrap();
+        let tar_bytes = tar_builder.into_inner().unwrap();
+
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(&tar_bytes).unwrap();
+        let mut gzip = encoder.finish().unwrap();
+        let empty_member =
+            flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default())
+                .finish()
+                .unwrap();
+        gzip.extend_from_slice(&empty_member);
+
+        let source = directory.path().join("archive.tar.gz");
+        std::fs::write(&source, &gzip).unwrap();
+        let output = directory.path().join("output");
+        std::fs::create_dir(&output).unwrap();
+        extract_tar_gzip(&source, &output, &ProgressReporter(None)).unwrap();
+        assert_eq!(std::fs::read(output.join("payload")).unwrap(), b"data");
+
+        let mut corrupted = gzip;
+        let crc_index = corrupted.len() - 8;
+        corrupted[crc_index] ^= 1;
+        std::fs::write(&source, corrupted).unwrap();
+        let corrupt_output = directory.path().join("corrupt-output");
+        std::fs::create_dir(&corrupt_output).unwrap();
+        let error =
+            extract_tar_gzip(&source, &corrupt_output, &ProgressReporter(None)).unwrap_err();
+        assert!(error.to_string().contains("CRC32"));
     }
 
     #[test]

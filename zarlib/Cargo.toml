@@ -60,6 +60,7 @@ sevenz-rust2 = { version = "0.27", default-features = false, features = [
 [target.'cfg(not(target_os = "wasi"))'.dependencies]
 crossbeam-channel = "0.5"
 memmap2 = "0.9"
+rapidgzip-core = "0.3.2"
 rayon.workspace = true
 rustls = { version = "0.23", default-features = false, features = [
     "aws_lc_rs",
