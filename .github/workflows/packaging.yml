@@ -34,6 +34,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       - name: Find successful CI run for this commit
         id: find
@@ -48,7 +49,7 @@ jobs:
             fi
             echo "run_id=$CI_RUN_ID" >> "$GITHUB_OUTPUT"
           else
-            bash .github/scripts/find-successful-ci-run.sh
+            CI_TARGET_SHA="$(git rev-parse HEAD)" bash .github/scripts/find-successful-ci-run.sh
           fi
 
   linux-packages:
@@ -66,11 +67,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       - name: Set source epoch
         shell: bash
         run: |
-          epoch="$(git show -s --format=%ct "$GITHUB_SHA")"
+          epoch="$(git show -s --format=%ct HEAD)"
           [[ "$epoch" =~ ^[0-9]+$ ]] || { echo "Invalid source commit timestamp" >&2; exit 1; }
           echo "SOURCE_DATE_EPOCH=$epoch" >> "$GITHUB_ENV"
       - name: Download Linux binaries from successful same-commit CI run
@@ -178,11 +180,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       - name: Set source epoch
         shell: pwsh
         run: |
-          $epoch = git show -s --format=%ct $env:GITHUB_SHA
+          $epoch = git show -s --format=%ct HEAD
           if ($LASTEXITCODE -ne 0 -or $epoch -notmatch '^\d+$') {
             throw "Invalid source commit timestamp"
           }
@@ -271,6 +274,7 @@ jobs:
     uses: ./.github/workflows/packaging-macos.yml
     with:
       ci_run_id: ${{ needs.find-reusable-ci-run.outputs.run_id }}
+      tag: ${{ inputs.tag || github.ref_name }}
 
   attach-to-release-draft:
     name: Upload packages to draft release
@@ -288,7 +292,7 @@ jobs:
       - name: Upload to GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
           REPO: ${{ github.repository }}
         shell: bash
         run: |
@@ -321,4 +325,4 @@ jobs:
       contents: write
     uses: ./.github/workflows/ci-v3.yml
     with:
-      tag: ${{ github.ref_name }}
+      tag: ${{ inputs.tag || github.ref_name }}
