@@ -28,6 +28,7 @@ jobs:
     outputs:
       tag: ${{ steps.validate.outputs.tag }}
       sha: ${{ steps.commit.outputs.sha }}
+      release_id: ${{ steps.commit.outputs.release_id }}
     steps:
       - name: Validate tag name
         id: validate
@@ -58,8 +59,14 @@ jobs:
             echo "Tag $SOURCE_TAG must match workspace ($workspace_version) and Python ($python_version) versions" >&2
             exit 1
           fi
-          gh release view "$SOURCE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+          release_id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq ".[] | select(.tag_name == \"$SOURCE_TAG\") | .id" | head -n 1)
+          if [[ -z "$release_id" ]]; then
+            echo "No GitHub release found for tag $SOURCE_TAG" >&2
+            exit 1
+          fi
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "release_id=$release_id" >> "$GITHUB_OUTPUT"
 
   binaries:
     name: Build x86-64-v3 binaries (${{ matrix.platform.name }})
@@ -277,10 +284,30 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+          REPO: ${{ github.repository }}
         shell: bash
         run: |
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
-          gh release upload "$RELEASE_TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          upload_url=$(gh api "repos/$REPO/releases/$RELEASE_ID" --jq '.upload_url | split("{")[0]')
+          for file in dist/*; do
+            [[ -f "$file" ]] || continue
+            name=$(basename "$file")
+            encoded_name=$(python3 -c 'import sys; from urllib.parse import quote; print(quote(sys.argv[1], safe=""))' "$name")
+            existing_asset=$(gh api --paginate "repos/$REPO/releases/$RELEASE_ID/assets" \
+              --jq ".[] | select(.name == \"$name\") | .id" | head -n 1)
+            if [[ -n "$existing_asset" ]]; then
+              echo "Removing existing release asset $name"
+              gh api --method DELETE "repos/$REPO/releases/assets/$existing_asset" >/dev/null
+            fi
+            echo "Uploading $name to release $RELEASE_TAG"
+            curl --fail-with-body --silent --show-error \
+              --request POST \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary "@$file" \
+              "$upload_url?name=$encoded_name"
+          done
 
   packages:
     name: Package x86-64-v3 release
