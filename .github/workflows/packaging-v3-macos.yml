@@ -24,6 +24,7 @@ jobs:
     outputs:
       tag: ${{ steps.validate.outputs.tag }}
       sha: ${{ steps.validate.outputs.sha }}
+      release_id: ${{ steps.validate.outputs.release_id }}
     steps:
       - name: Checkout tags
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,11 +57,14 @@ jobs:
           fi
           echo "tag=$SOURCE_TAG" >> "$GITHUB_OUTPUT"
           echo "sha=$source_sha" >> "$GITHUB_OUTPUT"
+          echo "release_id=$release_id" >> "$GITHUB_OUTPUT"
 
   macos-packages:
     name: macOS x86-64-v3 packages
     needs: prepare
     runs-on: macos-15-intel
+    permissions:
+      contents: write
     steps:
       - name: Checkout source commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,11 +83,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
         run: |
           mkdir -p reused
-          gh release download "$RELEASE_TAG" --repo "$REPO" \
-            --pattern 'zar-rs-macos-x86_64-v3.tar.gz' --dir reused
+          asset_id=$(gh api --paginate "repos/$REPO/releases/$RELEASE_ID/assets" \
+            --jq '.[] | select(.name == "zar-rs-macos-x86_64-v3.tar.gz") | .id' | head -n 1)
+          if [[ -z "$asset_id" ]]; then
+            echo "Missing macOS x86-64-v3 binary release asset" >&2
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error --location \
+            -H "Accept: application/octet-stream" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            --output reused/zar-rs-macos-x86_64-v3.tar.gz \
+            "https://api.github.com/repos/$REPO/releases/assets/$asset_id"
           mkdir -p dist/reused
           tar -xzf reused/zar-rs-macos-x86_64-v3.tar.gz -C dist/reused
           test -x dist/reused/zar-rs-macos-x86_64-v3/zarc

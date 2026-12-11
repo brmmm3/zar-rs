@@ -30,6 +30,7 @@ jobs:
     outputs:
       tag: ${{ steps.validate.outputs.tag }}
       sha: ${{ steps.validate.outputs.sha }}
+      release_id: ${{ steps.validate.outputs.release_id }}
     steps:
       - name: Checkout tags
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,11 +63,14 @@ jobs:
           fi
           echo "tag=$SOURCE_TAG" >> "$GITHUB_OUTPUT"
           echo "sha=$source_sha" >> "$GITHUB_OUTPUT"
+          echo "release_id=$release_id" >> "$GITHUB_OUTPUT"
 
   linux-packages:
     name: Linux x86-64-v3 package (${{ matrix.format }})
     needs: prepare
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -91,11 +95,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
         run: |
           mkdir -p reused
-          gh release download "$RELEASE_TAG" --repo "$REPO" \
-            --pattern 'zar-rs-linux-x86_64-v3.tar.gz' --dir reused
+          asset_id=$(gh api --paginate "repos/$REPO/releases/$RELEASE_ID/assets" \
+            --jq '.[] | select(.name == "zar-rs-linux-x86_64-v3.tar.gz") | .id' | head -n 1)
+          if [[ -z "$asset_id" ]]; then
+            echo "Missing Linux x86-64-v3 binary release asset" >&2
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error --location \
+            -H "Accept: application/octet-stream" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            --output reused/zar-rs-linux-x86_64-v3.tar.gz \
+            "https://api.github.com/repos/$REPO/releases/assets/$asset_id"
           mkdir -p dist/reused
           tar -xzf reused/zar-rs-linux-x86_64-v3.tar.gz -C dist/reused
           test -x dist/reused/zar-rs-linux-x86_64-v3/zarc
@@ -194,6 +207,8 @@ jobs:
     name: Windows x86-64-v3 installer
     needs: prepare
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout source commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -215,13 +230,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path reused | Out-Null
-          gh release download $env:RELEASE_TAG --repo $env:REPO --pattern 'zar-rs-windows-x86_64-v3.zip' --dir reused
+          $assetId = gh api --paginate "repos/$env:REPO/releases/$env:RELEASE_ID/assets" --jq '.[] | select(.name == "zar-rs-windows-x86_64-v3.zip") | .id'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Expand-Archive -LiteralPath 'reused/zar-rs-windows-x86_64-v3.zip' -DestinationPath reused/extracted
+          if ([string]::IsNullOrWhiteSpace($assetId)) { throw 'Missing Windows x86-64-v3 binary release asset' }
+          $archive = Join-Path $PWD 'reused/zar-rs-windows-x86_64-v3.zip'
+          curl.exe --fail-with-body --silent --show-error --location `
+            -H 'Accept: application/octet-stream' `
+            -H "Authorization: Bearer $env:GH_TOKEN" `
+            --output $archive `
+            "https://api.github.com/repos/$env:REPO/releases/assets/$assetId"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Expand-Archive -LiteralPath $archive -DestinationPath reused/extracted
           $binaryDir = Join-Path $PWD 'reused/extracted/zar-rs-windows-x86_64-v3'
           foreach ($binary in @('zarc.exe', 'zarg.exe')) {
             if (!(Test-Path (Join-Path $binaryDir $binary))) { throw "Missing $binary in $binaryDir" }
