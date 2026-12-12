@@ -55,12 +55,6 @@ jobs:
               Nuspec = 'packaging/windows/chocolatey/zar-rs/zarg.nuspec'
               Installer = 'packaging/windows/chocolatey/zar-rs/tools/chocolateyInstall.ps1'
               UrlSuffix = '.zip'
-            },
-            @{
-              Id = 'zar-rs-v3'
-              Nuspec = 'packaging/windows/chocolatey/zar-rs-v3/zarc.nuspec'
-              Installer = 'packaging/windows/chocolatey/zar-rs-v3/tools/chocolateyInstall.ps1'
-              UrlSuffix = '-v3.zip'
             }
           )
 
@@ -84,7 +78,6 @@ jobs:
           & gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY `
             --pattern 'zar-rs-windows-x86_64.zip' `
             --pattern 'zar-rs-windows-aarch64.zip' `
-            --pattern 'zar-rs-windows-x86_64-v3.zip' `
             --dir $assetDirectory
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -100,12 +93,6 @@ jobs:
               Installer = 'packaging/windows/chocolatey/zar-rs/tools/chocolateyInstall.ps1'
               Architecture = 'ARM64'
               ArchiveArchitecture = 'aarch64'
-            },
-            @{
-              Name = 'zar-rs-windows-x86_64-v3.zip'
-              Installer = 'packaging/windows/chocolatey/zar-rs-v3/tools/chocolateyInstall.ps1'
-              Architecture = 'AMD64'
-              ArchiveArchitecture = 'x86_64'
             }
           )
           $releaseJson = & gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json assets
@@ -157,8 +144,7 @@ jobs:
           New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
 
           $nuspecs = @(
-            'packaging/windows/chocolatey/zar-rs/zarg.nuspec',
-            'packaging/windows/chocolatey/zar-rs-v3/zarc.nuspec'
+            'packaging/windows/chocolatey/zar-rs/zarg.nuspec'
           )
           foreach ($nuspec in $nuspecs) {
             & choco pack $nuspec --outputdirectory $outputDirectory
@@ -166,8 +152,7 @@ jobs:
           }
 
           $packages = @(
-            (Join-Path $outputDirectory "zar-rs.$env:RELEASE_TAG.nupkg"),
-            (Join-Path $outputDirectory "zar-rs-v3.$env:RELEASE_TAG.nupkg")
+            (Join-Path $outputDirectory "zar-rs.$env:RELEASE_TAG.nupkg")
           )
           foreach ($package in $packages) {
             if (-not (Test-Path $package)) {
@@ -186,7 +171,7 @@ jobs:
           }
 
           $outputDirectory = Join-Path $env:RUNNER_TEMP 'chocolatey-packages'
-          foreach ($packageName in @("zar-rs.$env:RELEASE_TAG.nupkg", "zar-rs-v3.$env:RELEASE_TAG.nupkg")) {
+          foreach ($packageName in @("zar-rs.$env:RELEASE_TAG.nupkg") ) {
             $package = Join-Path $outputDirectory $packageName
             & choco push $package --source 'https://push.chocolatey.org/' -k $env:CHOCOLATEY_API_KEY
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

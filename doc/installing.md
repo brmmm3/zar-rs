@@ -86,31 +86,13 @@ and attach their assets to the same release. The tag must match the workspace
 and Python package versions. CI also runs for pull requests and supports
 manual dispatch.
 
-The normal workflows build baseline x86-64 (x86-64-v1) binaries, wheels, and
+The workflows build baseline x86-64 (x86-64-v1) binaries, wheels, and
 packages; they do not compile for the CPU running CI. Runtime CPU-feature
 detection in optimized dependencies can select accelerated implementations
 when the host supports them and use portable implementations otherwise. For
 example, XXH3 selects AVX-512 or AVX2 hashing at runtime when available, while
 Zstandard can use runtime BMI2 dispatch on supported build configurations.
 These optimizations do not raise the baseline CPU requirement.
-
-The separate v3 workflows target `x86-64-v3`, which requires AVX2 and other
-CPU features. These assets may contain v3 instructions outside
-runtime-dispatched dependency code, so dependency fallbacks do not make a v3
-binary compatible with older CPUs. Their binary archives and package
-filenames end in `-v3` before the extension. ARM assets are not affected by
-the x86-64 CPU target.
-
-The v3 Python wheels are grouped in `pyzarlib-wheels-*-v3.zip` assets; extract
-the ZIP before installing a wheel. Wheel filenames inside the ZIP use standard
-Python platform tags and do not identify CPU level. Linux v3 wheels use
-`manylinux_2_28_x86_64`. Operating-system, system-library, and Flatpak
-runtime requirements still apply to all assets.
-
-To rebuild v3 assets for an existing release, run
-`gh workflow run ci-v3.yml -f tag=0.21.0`. To rebuild just its packages, run
-`gh workflow run packaging-v3.yml -f tag=0.21.0` after the v3 binary assets
-have been published.
 
 To explicitly build locally for the baseline:
 

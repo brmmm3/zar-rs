@@ -23,7 +23,6 @@ from update_version import (
 ASSETS = {
     "x86_64": "zar-rs-windows-x86_64.zip",
     "aarch64": "zar-rs-windows-aarch64.zip",
-    "x86_64-v3": "zar-rs-windows-x86_64-v3.zip",
 }
 RELEASE = "https://github.com/brmmm3/zar-rs/releases"
 REPOSITORY = "https://github.com/brmmm3/zar-rs"
@@ -123,7 +122,6 @@ def plan_updates(
     updated: dict[Path, str] = {}
     for package, architectures in (
         ("zar-rs", {"64bit": "x86_64", "arm64": "aarch64"}),
-        ("zar-rs-v3", {"64bit": "x86_64-v3"}),
     ):
         scoop = root / f"packaging/windows/scoop/{package}.json"
         original = scoop.read_bytes().decode("utf-8")
@@ -139,8 +137,7 @@ def plan_updates(
 
         installer = root / f"packaging/windows/chocolatey/{package}/tools/chocolateyInstall.ps1"
         original = installer.read_bytes().decode("utf-8")
-        suffix = "-v3" if package.endswith("-v3") else ""
-        if f'{RELEASE}/download/{version}/zar-rs-windows-$arch{suffix}.zip' not in original:
+        if f'{RELEASE}/download/{version}/zar-rs-windows-$arch.zip' not in original:
             raise ValueError(f"{installer}: unexpected release URL")
         text = original
         for architecture, asset in architectures.items():

@@ -30,7 +30,9 @@ class VersionUpdateTests(unittest.TestCase):
         return result, stderr.getvalue()
 
     def snapshot(self):
-        return {path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}
+        return {
+            path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()
+        }
 
     def test_updates_packages_without_changing_dependencies_or_hashes(self):
         before = self.snapshot()
@@ -57,10 +59,14 @@ class VersionUpdateTests(unittest.TestCase):
                 self.assertEqual({**old, "version": "3.2.1"}, new)
             else:
                 self.assertEqual(old, new)
-        python = tomllib.loads((self.root / "bindings/pyzarlib/pyproject.toml").read_text())
+        python = tomllib.loads(
+            (self.root / "bindings/pyzarlib/pyproject.toml").read_text()
+        )
         self.assertEqual(python["project"]["version"], "3.2.1")
         for flavor in ("ffm", "jni"):
-            project = ET.parse(self.root / f"bindings/jzarlib-{flavor}/pom.xml").getroot()
+            project = ET.parse(
+                self.root / f"bindings/jzarlib-{flavor}/pom.xml"
+            ).getroot()
             self.assertEqual(
                 project.find("{http://maven.apache.org/POM/4.0.0}version").text, "3.2.1"
             )
@@ -75,17 +81,23 @@ class VersionUpdateTests(unittest.TestCase):
             if filename == "package-lock.json":
                 old["packages"][""]["version"] = "3.2.1"
             self.assertEqual(old, new)
-        for name, nuspec in (("zar-rs", "zarg.nuspec"), ("zar-rs-v3", "zarc.nuspec")):
+        for name, nuspec in (("zar-rs", "zarg.nuspec"),):
             path = self.root / f"packaging/windows/scoop/{name}.json"
             old = json.loads(before[path])
             new = json.loads(path.read_bytes())
             self.assertEqual(new["version"], "3.2.1")
             for architecture, values in new["architecture"].items():
                 self.assertIn("/download/3.2.1/", values["url"])
-                self.assertEqual(values["hash"], old["architecture"][architecture]["hash"])
+                self.assertEqual(
+                    values["hash"], old["architecture"][architecture]["hash"]
+                )
             package = self.root / "packaging/windows/chocolatey" / name
-            metadata = ET.parse(package / nuspec).getroot().find(
-                "{http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd}metadata"
+            metadata = (
+                ET.parse(package / nuspec)
+                .getroot()
+                .find(
+                    "{http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd}metadata"
+                )
             )
             self.assertEqual(
                 metadata.find(
@@ -119,7 +131,9 @@ class VersionUpdateTests(unittest.TestCase):
         for manifest in (version_manifest, installer_manifest, locale_manifest):
             self.assertIn("PackageVersion: 3.2.1", manifest)
         self.assertEqual(installer_manifest.count("/download/3.2.1/"), 2)
-        old_installer = before[old_winget_directory / "Brmmm3.ZarRs.installer.yaml"].decode()
+        old_installer = before[
+            old_winget_directory / "Brmmm3.ZarRs.installer.yaml"
+        ].decode()
         self.assertEqual(
             re.findall(r"InstallerSha256: (\w+)", installer_manifest),
             re.findall(r"InstallerSha256: (\w+)", old_installer),
@@ -150,18 +164,19 @@ class VersionUpdateTests(unittest.TestCase):
             self.root / "README.md",
             self.root / "bindings/wasizarlib/README.md",
             packaging_readme,
-            self.root / "deploy-nuget.sh",
+            self.root / "packaging/windows/deploy-nuget.sh",
             arch,
         }
-        self.assertTrue(targets.issubset(update_version.plan_updates(self.root, "3.2.1")))
+        self.assertTrue(
+            targets.issubset(update_version.plan_updates(self.root, "3.2.1"))
+        )
         self.assertEqual(self.run_update("3.2.1")[0], 0)
 
         root_readme = (self.root / "README.md").read_text(encoding="utf-8")
         self.assertIn("ci.yml/badge.svg?branch=3.2.1", root_readme)
-        self.assertIn("/DAppVersion=3.2.1", root_readme)
-        self.assertIn("ci-v3.yml -f tag=3.2.1", root_readme)
-        self.assertIn("packaging-v3.yml -f tag=3.2.1", root_readme)
-        wasi_readme = (self.root / "bindings/wasizarlib/README.md").read_text(encoding="utf-8")
+        wasi_readme = (self.root / "bindings/wasizarlib/README.md").read_text(
+            encoding="utf-8"
+        )
         self.assertIn("npm install ./zar-rs-wasizarlib-node-3.2.1.tgz", wasi_readme)
 
         updated_packaging = packaging_readme.read_text(encoding="utf-8")
@@ -175,7 +190,10 @@ class VersionUpdateTests(unittest.TestCase):
             if "development commit." in line:
                 self.assertIn(line, updated_packaging)
 
-        self.assertIn("-p:PackageVersion=3.2.1", (self.root / "deploy-nuget.sh").read_text())
+        self.assertIn(
+            "-p:PackageVersion=3.2.1",
+            (self.root / "packaging/windows/deploy-nuget.sh").read_text(),
+        )
         updated_arch = arch.read_text(encoding="utf-8")
         self.assertIn("\npkgver=3.2.1\n", updated_arch)
         for line in original_arch.splitlines():
@@ -183,7 +201,7 @@ class VersionUpdateTests(unittest.TestCase):
                 self.assertIn(line, updated_arch)
 
     def test_missing_release_example_aborts_before_writing(self):
-        path = self.root / "deploy-nuget.sh"
+        path = self.root / "packaging/windows/deploy-nuget.sh"
         path.write_text(path.read_text().replace("PackageVersion=", "OtherVersion="))
         before = self.snapshot()
         result, error = self.run_update("3.2.1")
@@ -206,15 +224,16 @@ class VersionUpdateTests(unittest.TestCase):
             self.root / "packaging/windows/scoop/zar-rs.json",
             self.root / "packaging/windows/chocolatey/zar-rs/zarg.nuspec",
             self.root / "packaging/windows/chocolatey/zar-rs/deploy-choco.ps1",
-            self.root / "packaging/windows/chocolatey/zar-rs-v3/deploy-choco.ps1",
             self.root / "README.md",
             self.root / "bindings/wasizarlib/README.md",
             self.root / "packaging/README.md",
-            self.root / "deploy-nuget.sh",
+            self.root / "packaging/windows/deploy-nuget.sh",
             self.root / "packaging/linux/arch/PKGBUILD",
         ]
         for path in windows_files:
-            path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+            path.write_bytes(
+                path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+            )
         historical = self.root / "packaging/windows/winget/Example/0.1.0/Example.yaml"
         historical.parent.mkdir(parents=True)
         historical.write_text("PackageVersion: 0.1.0\n", encoding="utf-8")
