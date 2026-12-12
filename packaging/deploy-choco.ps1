@@ -3,7 +3,7 @@ if (-not $env:CHOCOLATEY_API_KEY) {
     exit 1
 }
 
-foreach ($packageId in @('zar-rs', 'zar-rs-v3')) {
+foreach ($packageId in @('zar-rs')) {
     $packages = @(Get-ChildItem -Path . -Filter "$packageId.*.nupkg" -File)
     if ($packages.Count -ne 1) {
         Write-Error "Expected exactly one $packageId package in the current directory"

@@ -12,8 +12,8 @@ metadata-only commit. See the [CLI guide](../zarlib-cli/README.md#append-remove-
 
 Pushing a stable `x.y.z` tag on a `master` commit runs
 [CI](../.github/workflows/ci.yml), followed by
-[packaging](../.github/workflows/packaging.yml), v3 CI, and v3 packaging.
-Each attaches its assets to the `x.y.z` release. CI also runs on
+[packaging](../.github/workflows/packaging.yml), which attaches its assets to
+the `x.y.z` release. CI also runs on
 pull requests and supports manual dispatch; selecting a branch builds workflow
 artifacts without attaching them to a release.
 The desktop packages include third-party font license notices under
@@ -31,18 +31,6 @@ static builds retain that target. Windows archives contain all four installer
 executables. If a reused Windows archive lacks `zarmount`, packaging builds it
 from the same source. Baseline and ARM package filenames retain their usual names.
 
-The `x.y.z` release also includes x86-64-v3 packages built by
-`.github/workflows/packaging-v3.yml`. It reuses the matching v3 release
-binaries, including Linux `zarmount` and Windows `zcopy` and `zarmount`, and sets
-v3 compiler flags inside the Flatpak SDK. Older v3 archives missing these
-required executables are supported by building them during packaging. Package filenames carry a `-v3` suffix; their
-internal package versions are unchanged. OS, system
-library, and Flatpak runtime requirements still apply. The workflow runs after
-the v3 release workflow or can be dispatched manually with its source tag.
-The v1 and v3 packages use the same internal package version and identity, so they replace
-one another rather than installing side by side. These workflow changes do
-not rebuild assets already published in older releases.
-
 ## Local packaging runners
 
 Run `python3 scripts/run_packaging.py` for all baseline packages, or pass one or
@@ -50,11 +38,8 @@ more package formats to build only those outputs. Linux accepts `deb`, `rpm`,
 `appimage`, and `flatpak`; macOS accepts `dmg` and `pkg`; Windows accepts
 `exe`. For example, `python3 scripts/run_packaging.py deb appimage` builds only
 those Linux formats. The Linux runner installs prerequisites only for the
-selected formats. The v3 runner builds all x86-64-v3 packages, stages output
-separately, applies v3 flags inside Flatpak, and refuses to overwrite existing
-v3 packages. V3 packages require an x86-64-v3-compatible CPU. Both runners
-build from the current checkout rather than reusing release assets; Windows
-may install Rust and Inno Setup.
+selected formats. The runner builds from the current checkout rather than
+reusing release assets; Windows may install Rust and Inno Setup.
 
 ## Updating package versions
 
@@ -125,9 +110,8 @@ Update the version, URLs, and hashes for each release.
 
 ### Chocolatey
 
-The `zar-rs` and `zar-rs-v3` packages install portable copies of `zarc`,
-`zarg`, and `zcopy` with Chocolatey shims. Build and install the baseline
-package locally, for example:
+The `zar-rs` package installs portable copies of `zarc`, `zarg`, and `zcopy`
+with Chocolatey shims. Build and install it locally, for example:
 
 ```powershell
 Push-Location packaging\windows\chocolatey\zar-rs
@@ -136,13 +120,7 @@ Pop-Location
 choco install zar-rs --version 0.21.0 --source "$env:TEMP" -y
 ```
 
-For the x86-64-v3 package, pack
-`packaging\windows\chocolatey\zar-rs-v3\zarc.nuspec` and install `zar-rs-v3`.
-These portable packages do not register Explorer integration. The Chocolatey
-v3 package requires an x86-64-v3-compatible processor. Before downloading, it
-checks that Windows reports AVX2 support and fails if support cannot be
-confirmed. This check requires Windows 10 version 2004 or later and does not
-check every x86-64-v3 feature; AVX2 alone does not guarantee compatibility.
+The portable package does not register Explorer integration.
 
 ### Scoop
 
@@ -150,23 +128,13 @@ Install a local manifest, for example:
 
 ```powershell
 scoop install .\packaging\windows\scoop\zar-rs.json
-# On a compatible x86-64-v3 system:
-scoop install .\packaging\windows\scoop\zar-rs-v3.json
 ```
 
-Both Scoop manifests expose `zarc`, `zarg`, and `zcopy` and create a `zarg`
-Start menu shortcut. They do not register Explorer integration. The v3
-manifest checks that Windows reports AVX2 support; if it cannot confirm support,
-installation fails and the baseline package should be used instead. This check
-requires Windows 10 version 2004 or later and does not check every x86-64-v3
-feature, such as BMI2 and FMA. AVX2 alone does not guarantee v3 compatibility.
-Scoop may select the v3 x64 build under emulation on Windows ARM; use the
-baseline manifest for its native ARM64 build.
+The Scoop manifest exposes `zarc`, `zarg`, and `zcopy` and creates a `zarg`
+Start menu shortcut. It does not register Explorer integration.
 
-Avoid installing baseline and v3 packages together or combining package
-managers, as they expose the same commands. The Scoop and Chocolatey packages
-have not been published to their community repositories. Update versions,
-URLs, and checksums for each release.
+The Scoop and Chocolatey packages have not been published to their community
+repositories. Update versions, URLs, and checksums for each release.
 
 ## Linux
 

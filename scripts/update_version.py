@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 VERSION_PATTERN = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
-PACKAGE_NAMES = ("zar-rs", "zar-rs-v3")
+PACKAGE_NAMES = ("zar-rs",)
 WINGET_PACKAGE = Path("packaging/windows/winget/Brmmm3.ZarRs")
 WINGET_FILES = (
     "Brmmm3.ZarRs.yaml",
@@ -37,9 +37,8 @@ FIXED_FILES = (
     "packaging/linux/arch/PKGBUILD",
     *(f"packaging/windows/scoop/{name}.json" for name in PACKAGE_NAMES),
     *(
-        f"packaging/windows/chocolatey/{name}/{file}"
-        for name, nuspec in (("zar-rs", "zarg.nuspec"), ("zar-rs-v3", "zarc.nuspec"))
-        for file in (nuspec, "tools/chocolateyInstall.ps1", "deploy-choco.ps1")
+        f"packaging/windows/chocolatey/zar-rs/{file}"
+        for file in ("zarg.nuspec", "tools/chocolateyInstall.ps1", "deploy-choco.ps1")
     ),
 )
 
@@ -224,7 +223,7 @@ def plan_updates(root: Path, version: str) -> dict[Path, str]:
         version,
     )
 
-    for name, nuspec in (("zar-rs", "zarg.nuspec"), ("zar-rs-v3", "zarc.nuspec")):
+    for name, nuspec in (("zar-rs", "zarg.nuspec"),):
         path = root / f"packaging/windows/scoop/{name}.json"
         data = json.loads(original[path])
         data["version"] = version
@@ -269,15 +268,6 @@ def plan_updates(root: Path, version: str) -> dict[Path, str]:
     path = root / "README.md"
     updated[path] = replace_field(
         original[path], rf"(ci\.yml/badge\.svg\?branch=){VERSION_PATTERN}(\))", version
-    )
-    updated[path] = replace_field(
-        updated[path], rf"(/DAppVersion=){VERSION_PATTERN}([ \t])", version
-    )
-    updated[path] = replace_field(
-        updated[path],
-        rf"((?:ci-v3|packaging-v3)\.yml -f tag=){VERSION_PATTERN}(`)",
-        version,
-        expected=2,
     )
     path = root / "packaging/README.md"
     updated[path] = replace_field(

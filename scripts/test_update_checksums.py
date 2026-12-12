@@ -17,14 +17,14 @@ class ChecksumUpdateTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        for package in ("zar-rs", "zar-rs-v3"):
-            for relative in (
-                f"packaging/windows/scoop/{package}.json",
-                f"packaging/windows/chocolatey/{package}/tools/chocolateyInstall.ps1",
-            ):
-                target = self.root / relative
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(update_checksums.ROOT / relative, target)
+        package = "zar-rs"
+        for relative in (
+            f"packaging/windows/scoop/{package}.json",
+            f"packaging/windows/chocolatey/{package}/tools/chocolateyInstall.ps1",
+        ):
+            target = self.root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(update_checksums.ROOT / relative, target)
         arch = self.root / "packaging/linux/arch/PKGBUILD"
         arch.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(update_checksums.ROOT / arch.relative_to(self.root), arch)
@@ -33,7 +33,10 @@ class ChecksumUpdateTests(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
         self.version = json.loads((self.root / "packaging/windows/scoop/zar-rs.json").read_bytes())["version"]
-        self.checksums = {name: digit * 64 for name, digit in zip(update_checksums.ASSETS, "123", strict=True)}
+        self.checksums = {
+            name: digit * 64
+            for name, digit in zip(update_checksums.ASSETS, "12", strict=True)
+        }
         self.commit = "a" * 40
         self.pkgbuild_checksum = "f" * 64
 
@@ -58,14 +61,14 @@ class ChecksumUpdateTests(unittest.TestCase):
     def test_updates_package_checksums_and_arch_source_idempotently(self):
         self.assertEqual(self.run_update(self.version)[0], 0)
         baseline = json.loads((self.root / "packaging/windows/scoop/zar-rs.json").read_bytes())
-        optimized = json.loads((self.root / "packaging/windows/scoop/zar-rs-v3.json").read_bytes())
         self.assertEqual(baseline["architecture"]["64bit"]["hash"], self.checksums["x86_64"])
         self.assertEqual(baseline["architecture"]["arm64"]["hash"], self.checksums["aarch64"])
-        self.assertEqual(optimized["architecture"]["64bit"]["hash"], self.checksums["x86_64-v3"])
-        for package, assets in (("zar-rs", ("x86_64", "aarch64")), ("zar-rs-v3", ("x86_64-v3",))):
-            script = (self.root / f"packaging/windows/chocolatey/{package}/tools/chocolateyInstall.ps1").read_text()
-            for asset in assets:
-                self.assertIn(self.checksums[asset], script)
+        script = (
+            self.root
+            / "packaging/windows/chocolatey/zar-rs/tools/chocolateyInstall.ps1"
+        ).read_text()
+        for asset in ("x86_64", "aarch64"):
+            self.assertIn(self.checksums[asset], script)
         winget = update_version.winget_manifest_paths(self.root)[1].read_text()
         x64, arm64 = winget.split("- Architecture: arm64")
         self.assertIn(f"InstallerSha256: {self.checksums['x86_64']}", x64)
@@ -93,7 +96,7 @@ class ChecksumUpdateTests(unittest.TestCase):
         self.assertEqual(before, self.snapshot())
 
     def test_missing_asset_or_malformed_installer_aborts_before_writing(self):
-        path = self.root / "packaging/windows/chocolatey/zar-rs-v3/tools/chocolateyInstall.ps1"
+        path = self.root / "packaging/windows/chocolatey/zar-rs/tools/chocolateyInstall.ps1"
         path.write_text(path.read_text().replace("$checksum =", "$digest ="))
         before = self.snapshot()
         self.assertEqual(self.run_update()[0], 1)

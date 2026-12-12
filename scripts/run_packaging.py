@@ -11,8 +11,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Generator
-from contextlib import contextmanager
 from pathlib import Path
 
 import tomllib
@@ -80,39 +78,15 @@ def linux_elevation() -> list[str]:
     return [sudo]
 
 
-def compiler_environment(v3: bool = False) -> dict[str, str]:
+def compiler_environment() -> dict[str, str]:
     env = os.environ.copy()
     machine = platform.machine().lower()
     if machine in ("x86_64", "amd64", "x64"):
-        cpu = "x86-64-v3" if v3 else "x86-64"
-        env["RUSTFLAGS"] = f"-C target-cpu={cpu}"
+        env["RUSTFLAGS"] = "-C target-cpu=x86-64"
         if platform.system() != "Windows":
-            env["CFLAGS"] = f"-march={cpu}"
-            env["CXXFLAGS"] = f"-march={cpu}"
+            env["CFLAGS"] = "-march=x86-64"
+            env["CXXFLAGS"] = "-march=x86-64"
     return env
-
-
-@contextmanager
-def v3_flatpak_manifest() -> Generator[Path, None, None]:
-    original = ROOT / "packaging/linux/io.github.brmmm3.Zarg.yml"
-    text = original.read_text(encoding="utf-8")
-    marker = "    CARGO_HOME: /run/build/zar-rs/cargo\n"
-    if text.count(marker) != 1 or any(
-        f"    {name}:" in text for name in ("RUSTFLAGS", "CFLAGS", "CXXFLAGS")
-    ):
-        raise PackagingFailure("cannot safely apply v3 flags to Flatpak manifest")
-    flags = (
-        '    RUSTFLAGS: "-C target-cpu=x86-64-v3"\n'
-        '    CFLAGS: "-march=x86-64-v3"\n'
-        '    CXXFLAGS: "-march=x86-64-v3"\n'
-    )
-    with tempfile.NamedTemporaryFile(
-        mode="w", encoding="utf-8", suffix=".yml", dir=original.parent
-    ) as file:
-        path = Path(file.name)
-        file.write(text.replace(marker, marker + flags))
-        file.flush()
-        yield path
 
 
 def install_linux_tools(formats: tuple[str, ...] = LINUX_FORMATS) -> dict[str, str]:
@@ -165,24 +139,18 @@ def install_linux_tools(formats: tuple[str, ...] = LINUX_FORMATS) -> dict[str, s
 
 
 def build_linux_packages(
-    v3: bool = False,
     dist: Path | None = None,
     formats: tuple[str, ...] = LINUX_FORMATS,
 ) -> None:
     tools_env = install_linux_tools(formats)
-    env = packaging_environment(compiler_environment(v3))
+    env = packaging_environment(compiler_environment())
     env.update(tools_env)
     if dist is not None:
         env["DIST_DIR"] = str(dist)
         env.pop("BIN_DIR", None)
         env.pop("SKIP_BUILD", None)
     script = ROOT / "packaging" / "linux" / "build-packages.sh"
-    if v3:
-        with v3_flatpak_manifest() as manifest:
-            env["FLATPAK_MANIFEST"] = str(manifest)
-            command(["bash", str(script), *formats], env)
-    else:
-        command(["bash", str(script), *formats], env)
+    command(["bash", str(script), *formats], env)
 
 
 def workspace_version() -> str:
@@ -224,7 +192,7 @@ def inno_setup_compiler() -> str:
     return compiler
 
 
-def build_windows_installers(v3: bool = False, dist: Path | None = None) -> None:
+def build_windows_installers(dist: Path | None = None) -> None:
     rustup = require("rustup")
     cargo = require("cargo")
     command([rustup, "toolchain", "install", "stable", "--profile", "minimal"])
@@ -245,7 +213,7 @@ def build_windows_installers(v3: bool = False, dist: Path | None = None) -> None
             "--target",
             target,
         ],
-        env=packaging_environment(compiler_environment(v3)),
+        env=packaging_environment(compiler_environment()),
     )
     binary_directory = ROOT / "target" / target / "release"
     args = [
@@ -260,13 +228,12 @@ def build_windows_installers(v3: bool = False, dist: Path | None = None) -> None
 
 
 def build_macos_packages(
-    v3: bool = False,
     dist: Path | None = None,
     formats: tuple[str, ...] = MACOS_FORMATS,
 ) -> None:
     require("cargo")
     script = ROOT / "packaging" / "macos" / "build-packages.sh"
-    env = packaging_environment(compiler_environment(v3))
+    env = packaging_environment(compiler_environment())
     if dist is not None:
         env["DIST_DIR"] = str(dist)
         env.pop("BIN_DIR", None)

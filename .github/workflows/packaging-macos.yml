@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Stable source tag (x.y.z) with existing x86-64-v3 assets
+        description: Stable source tag (x.y.z) with existing x86-64 assets
         required: true
         type: string
 
@@ -123,12 +123,3 @@ jobs:
               --data-binary "@$file" \
               "$upload_url?name=$encoded_name"
           done
-
-  optimized:
-    name: Build x86-64-v3 release assets
-    needs: macos-packages
-    permissions:
-      contents: write
-    uses: ./.github/workflows/packaging-v3-macos.yml
-    with:
-      tag: ${{ inputs.tag || github.ref_name }}

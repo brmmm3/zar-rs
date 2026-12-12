@@ -27,6 +27,7 @@ until a version is released.
 ### Changed
 
 - Improve progress dialog in zarg.
+- Remove -v3 builds as main components select CPU optimized paths automatically.
 
 ### Performance
 
