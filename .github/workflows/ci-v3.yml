@@ -124,6 +124,10 @@ jobs:
           if [[ "$TARGET" == *-linux-* ]]; then
             bins+=(--bin zarmount)
           fi
+          # Flatpak reuses the GNU archive and also needs the MCP server.
+          if [[ "$TARGET" == x86_64-unknown-linux-gnu ]]; then
+            bins+=(--bin zarmcp)
+          fi
           cargo build --release --locked --target "$TARGET" --workspace "${bins[@]}"
       - name: Build Windows binaries
         if: runner.os == 'Windows'
@@ -159,6 +163,9 @@ jobs:
           cp "target/$TARGET/release/zarc" "target/$TARGET/release/zarg" "dist/zar-rs-$PLATFORM-v3/"
           if [[ "$TARGET" == *-linux-* ]]; then
             cp "target/$TARGET/release/zarmount" "dist/zar-rs-$PLATFORM-v3/"
+          fi
+          if [[ "$TARGET" == x86_64-unknown-linux-gnu ]]; then
+            cp "target/$TARGET/release/zarmcp" "dist/zar-rs-$PLATFORM-v3/"
           fi
           cp LICENSE-MIT LICENSE-APACHE "dist/zar-rs-$PLATFORM-v3/"
           mkdir -p "dist/zar-rs-$PLATFORM-v3/licenses/third-party"
