@@ -229,7 +229,7 @@ jobs:
           CFLAGS: ${{ startsWith(matrix.platform.target, 'x86_64-') && '-march=x86-64' || '' }}
           CXXFLAGS: ${{ startsWith(matrix.platform.target, 'x86_64-') && '-march=x86-64' || '' }}
           TARGET: ${{ matrix.platform.target }}
-        run: cargo +stable build --release --bins --locked --target "$TARGET"
+        run: cargo build --release --bins --locked --target "$TARGET"
       - name: Package binaries
         if: steps.reuse.outcome != 'success'
         shell: bash
@@ -341,11 +341,53 @@ jobs:
             echo "Expected two macOS binary archives and at least one wheel" >&2
             exit 1
           fi
-      - name: Upload assets to selected release
+      - name: Upload to GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
           REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        shell: bash
         run: |
-          gh release view "$RELEASE_TAG" --repo "$REPO" >/dev/null
-          gh release upload "$RELEASE_TAG" dist/* --repo "$REPO" --clobber
+          set -euo pipefail
+
+          release=$(gh api "repos/$REPO/releases" \
+            --jq ".[] | select(.tag_name == \"$RELEASE_TAG\" and .draft == true) | .id" \
+            | head -n 1)
+
+          if [[ -z "$release" ]]; then
+            echo "No draft release found for tag $RELEASE_TAG" >&2
+            exit 1
+          fi
+          echo "Found draft release $release for tag $RELEASE_TAG"
+          echo "Uploading packages to release $REPO/$release"
+          upload_url=$(gh api "repos/$REPO/releases/$release" --jq '.upload_url | split("{")[0]')
+
+          for file in packages/*; do
+            [[ -f "$file" ]] || continue
+            name=$(basename "$file")
+            encoded_name=$(python3 -c 'import sys; from urllib.parse import quote; print(quote(sys.argv[1], safe=""))' "$name")
+            existing_asset=$(gh api --paginate "repos/$REPO/releases/$release/assets" \
+              --jq ".[] | select(.name == \"$name\") | .id" | head -n 1)
+            if [[ -n "$existing_asset" ]]; then
+              echo "Removing existing release asset $name"
+              gh api --method DELETE "repos/$REPO/releases/assets/$existing_asset" >/dev/null
+            fi
+            echo "Uploading $name to release $RELEASE_TAG"
+            curl --fail-with-body --silent --show-error \
+              --request POST \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary "@$file" \
+              "$upload_url?name=$encoded_name"
+          done
+
+  packages:
+    name: Package release
+    needs: attach-to-release
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/packaging-macos.yml
+    with:
+      tag: ${{ needs.prepare.outputs.tag }}

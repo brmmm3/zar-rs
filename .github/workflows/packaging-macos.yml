@@ -83,11 +83,52 @@ jobs:
           CFLAGS: ${{ matrix.arch == 'x86_64' && '-march=x86-64' || '' }}
           CXXFLAGS: ${{ matrix.arch == 'x86_64' && '-march=x86-64' || '' }}
         run: packaging/macos/build-packages.sh all
-      - name: Upload packages
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: package-macos-${{ matrix.arch }}
-          path: |
-            dist/*.dmg
-            dist/*.pkg
-          if-no-files-found: error
+      - name: Upload to GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          release=$(gh api "repos/$REPO/releases" \
+            --jq ".[] | select(.tag_name == \"$RELEASE_TAG\" and .draft == true) | .id" \
+            | head -n 1)
+
+          if [[ -z "$release" ]]; then
+            echo "No draft release found for tag $RELEASE_TAG" >&2
+            exit 1
+          fi
+          echo "Found draft release $release for tag $RELEASE_TAG"
+          echo "Uploading packages to release $REPO/$release"
+          upload_url=$(gh api "repos/$REPO/releases/$release" --jq '.upload_url | split("{")[0]')
+
+          for file in packages/*; do
+            [[ -f "$file" ]] || continue
+            name=$(basename "$file")
+            encoded_name=$(python3 -c 'import sys; from urllib.parse import quote; print(quote(sys.argv[1], safe=""))' "$name")
+            existing_asset=$(gh api --paginate "repos/$REPO/releases/$release/assets" \
+              --jq ".[] | select(.name == \"$name\") | .id" | head -n 1)
+            if [[ -n "$existing_asset" ]]; then
+              echo "Removing existing release asset $name"
+              gh api --method DELETE "repos/$REPO/releases/assets/$existing_asset" >/dev/null
+            fi
+            echo "Uploading $name to release $RELEASE_TAG"
+            curl --fail-with-body --silent --show-error \
+              --request POST \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary "@$file" \
+              "$upload_url?name=$encoded_name"
+          done
+
+  optimized:
+    name: Build x86-64-v3 release assets
+    needs: macos-packages
+    permissions:
+      contents: write
+    uses: ./.github/workflows/packaging-v3-macos.yml
+    with:
+      tag: ${{ inputs.tag || github.ref_name }}

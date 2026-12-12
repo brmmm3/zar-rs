@@ -79,7 +79,7 @@ jobs:
           toolchain: 1.100.1
           components: clippy
       - name: Run clippy
-        run: cargo +stable clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
   cargo-test:
     name: Rust workspace tests
@@ -248,14 +248,14 @@ jobs:
         env:
           CFLAGS_wasm32_wasip2: -isystem /usr/include/wasm32-wasi
         run: |
-          cargo +stable build --release --locked -p wasizarlib --no-default-features --target wasm32-wasip2
+          cargo build --release --locked -p wasizarlib --no-default-features --target wasm32-wasip2
           cp target/wasm32-wasip2/release/wasizarlib.wasm target/wasm32-wasip2/release/wasizarlib-legacy.wasm
-          cargo +stable build --release --locked -p wasizarlib --no-default-features --features streaming --target wasm32-wasip2
+          cargo build --release --locked -p wasizarlib --no-default-features --features streaming --target wasm32-wasip2
           cp target/wasm32-wasip2/release/wasizarlib.wasm target/wasm32-wasip2/release/wasizarlib-streaming.wasm
-          cargo +stable build --release --locked -p wasizarlib --target wasm32-wasip2
+          cargo build --release --locked -p wasizarlib --target wasm32-wasip2
           cp target/wasm32-wasip2/release/wasizarlib.wasm target/wasm32-wasip2/release/wasizarlib-default.wasm
           cp target/wasm32-wasip2/release/wasizarlib.wasm target/wasm32-wasip2/release/wasizarlib-recovery.wasm
-          cargo +stable build --release --locked -p wasizarlib --features controls --target wasm32-wasip2
+          cargo build --release --locked -p wasizarlib --features controls --target wasm32-wasip2
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # zizmor: ignore[cache-poisoning]
         with:
@@ -685,7 +685,7 @@ jobs:
           CXXFLAGS: ${{ startsWith(matrix.platform.target, 'x86_64-') && runner.os != 'Windows' && '-march=x86-64' || '' }}
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: ${{ matrix.platform.linker-env == 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER' && matrix.platform.linker || '' }}
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: ${{ matrix.platform.linker-env == 'CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER' && matrix.platform.linker || '' }}
-        run: cargo +stable build --release --bins --locked --target ${{ matrix.platform.target }}
+        run: cargo build --release --bins --locked --target ${{ matrix.platform.target }}
       - name: Package binaries (Unix)
         if: runner.os != 'Windows' && steps.reuse.outcome != 'success'
         shell: bash
