@@ -382,7 +382,7 @@ jobs:
     needs: find-reusable-ci-run
     permissions:
       actions: read
-      contents: read
+      contents: write
     uses: ./.github/workflows/packaging-macos.yml
     with:
       ci_run_id: ${{ needs.find-reusable-ci-run.outputs.run_id }}

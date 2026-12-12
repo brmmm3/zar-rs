@@ -325,16 +325,21 @@ class FileManagerContextTests(unittest.TestCase):
 
 class PackagingDispatchTests(unittest.TestCase):
     @unittest.skipUnless(platform.system() == "Linux" and shutil.which("bash"), "requires Linux and bash")
-    def test_v3_unix_archives_include_zarmount_only_on_linux(self):
+    def test_v3_unix_archives_include_linux_tools_by_target(self):
         build = workflow_step("ci-v3.yml", "Build Unix binaries")
         package = workflow_step("ci-v3.yml", "Package binaries (Unix)")
-        for target, name, include_mount in (
-            ("x86_64-unknown-linux-gnu", "linux-x86_64", True),
-            ("x86_64-unknown-linux-musl", "linux-x86_64-static", True),
-            ("x86_64-apple-darwin", "macos-x86_64", False),
+        for target, name, include_mount, include_mcp in (
+            ("x86_64-unknown-linux-gnu", "linux-x86_64", True, True),
+            ("x86_64-unknown-linux-musl", "linux-x86_64-static", True, False),
+            ("x86_64-apple-darwin", "macos-x86_64", False, False),
         ):
             with self.subTest(target=target), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
+                for license_file in ("LICENSE-MIT", "LICENSE-APACHE"):
+                    (root / license_file).write_text("test license", encoding="utf-8")
+                font_licenses = root / "packaging/third-party-licenses/egui-default-fonts-0.38.0"
+                font_licenses.mkdir(parents=True)
+                (font_licenses / "README.md").write_text("test license", encoding="utf-8")
                 tools = root / "tools"
                 tools.mkdir()
                 cargo = tools / "cargo"
@@ -342,7 +347,12 @@ class PackagingDispatchTests(unittest.TestCase):
                 cargo.chmod(0o755)
                 binaries = root / "target" / target / "release"
                 binaries.mkdir(parents=True)
-                for binary in ("zarc", "zarg", "zarmount"):
+                binaries_to_create = ["zarc", "zarg"]
+                if include_mount:
+                    binaries_to_create.append("zarmount")
+                if include_mcp:
+                    binaries_to_create.append("zarmcp")
+                for binary in binaries_to_create:
                     (binaries / binary).write_text(binary, encoding="utf-8")
                 env = os.environ | {
                     "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
@@ -353,10 +363,12 @@ class PackagingDispatchTests(unittest.TestCase):
                 subprocess.run(["bash", "-e", "-c", build], cwd=root, env=env, check=True)
                 args = (root / "cargo-args").read_text(encoding="utf-8").splitlines()
                 self.assertEqual("zarmount" in args, include_mount)
+                self.assertEqual("zarmcp" in args, include_mcp)
                 subprocess.run(["bash", "-e", "-c", package], cwd=root, env=env, check=True)
                 with tarfile.open(root / f"dist/zar-rs-{name}-v3.tar.gz") as archive:
                     members = set(archive.getnames())
                 self.assertEqual(f"zar-rs-{name}-v3/zarmount" in members, include_mount)
+                self.assertEqual(f"zar-rs-{name}-v3/zarmcp" in members, include_mcp)
 
     @unittest.skipUnless(platform.system() == "Linux" and shutil.which("bash"), "requires Linux and bash")
     def test_v3_packaging_detects_and_builds_missing_linux_zarmount(self):
