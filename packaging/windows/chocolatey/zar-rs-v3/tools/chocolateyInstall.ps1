@@ -5,7 +5,7 @@ if (-not $architecture) { $architecture = $env:PROCESSOR_ARCHITECTURE }
 switch ($architecture) {
     'AMD64' {
         $arch = 'x86_64'
-        $checksum = '7241686f61aa87af4a301d9eca018a43c5e3b2f68039862d5f26146656224100'
+        $checksum = 'b7a11be556ccd69e453da0f0b4300f2ee79799e88fff78d0433e39ca9080fe3a'
     }
     default { throw "Unsupported Windows architecture: $architecture" }
 }
