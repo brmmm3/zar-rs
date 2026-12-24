@@ -73,7 +73,7 @@ retained when their corresponding timestamp options are enabled.
 Use `zarc convert FOLDER` to convert supported archive files directly inside a
 folder into separate `.zar` files. An optional fnmatch filename filter and a
 separate output folder are available; see
-[`zarc convert`](../zarlib-cli/README.md#convert-a-folder-of-archives).
+[`zarc convert`](../zarlib-cli/README.md#convert-external-archives).
 
 ## Archive history
 

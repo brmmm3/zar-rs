@@ -66,7 +66,6 @@ CoreZAR links a static library that you build from the Rust sources in the repos
 
 - [`CreateOptions`](#createoptions)
 - [`AddOptions`](#addoptions)
-- [`ExportOptions`](#exportoptions)
 - [`ExtractOptions`](#extractoptions)
 - [`MemoryExtractOptions`](#memoryextractoptions)
 - [`EncodingOptions`](#encodingoptions)
