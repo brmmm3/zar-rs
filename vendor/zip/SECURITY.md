@@ -27,7 +27,7 @@ to be secure, so full disclosure of vulnerabilities that are caught at that stag
 easier to develop a fix collaboratively.
 
 To report a vulnerability in a release that's published on crates.io, please go to 
-https://github.com/zip-rs/zip2/security/advisories/new. We'll attempt to:
+https://github.com/zip-rs/zip2/security. We'll attempt to:
 
 * Close the report within 7 days without publishing it if:
   * It's invalid.

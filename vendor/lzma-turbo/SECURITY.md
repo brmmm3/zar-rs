@@ -7,7 +7,7 @@ Only the latest published release of `lzma-turbo` receives fixes.
 ## Reporting a vulnerability
 
 Please do not open a public issue for security problems. Report privately
-through GitHub at <https://github.com/scryer-media/lzma-turbo/security/advisories/new>
+through GitHub at <https://github.com/scryer-media/lzma-turbo/security>
 (the Security tab, "Report a vulnerability"); private reporting is enabled on
 this repository. You will get an acknowledgement within a few days, and a
 fix ships as a new release of the crate, credited to you unless you ask

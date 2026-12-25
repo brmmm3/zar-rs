@@ -1,7 +1,7 @@
 # eframe: the [`egui`](https://github.com/emilk/egui) framework
 
 [![Latest version](https://img.shields.io/crates/v/eframe.svg)](https://crates.io/crates/eframe)
-[![Documentation](https://docs.rs/eframe/badge.svg)](https://docs.rs/eframe)
+[![Documentation](https://img.shields.io/docsrs/eframe/latest)](https://docs.rs/eframe/latest/eframe/)
 ![MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Apache](https://img.shields.io/badge/license-Apache-blue.svg)
 
@@ -12,7 +12,7 @@ To learn how to set up `eframe` for web and native, go to <https://github.com/em
 
 There is also a tutorial video at <https://www.youtube.com/watch?v=NtUkr_z7l84>.
 
-For how to use `egui`, see [the egui docs](https://docs.rs/egui).
+For how to use `egui`, see [the egui docs](https://docs.rs/egui/latest/egui/).
 
 ---
 
@@ -29,7 +29,7 @@ You need to either use `edition = "2024"`, or set `resolver = "2"` in the `[work
 You can opt-in to the using [`egui_glow`](https://github.com/emilk/egui/tree/main/crates/egui_glow) for rendering by enabling the `glow` feature and setting `NativeOptions::renderer` to `Renderer::Glow`.
 
 ## Alternatives
-`eframe` is not the only way to write an app using `egui`! You can also try [`egui-miniquad`](https://github.com/not-fl3/egui-miniquad), [`bevy_egui`](https://github.com/mvlabat/bevy_egui), [`egui_sdl2_gl`](https://github.com/ArjunNair/egui_sdl2_gl), and others.
+`eframe` is not the only way to write an app using `egui`! You can also try [`egui-miniquad`](https://github.com/not-fl3/egui-miniquad), [`bevy_egui`](https://github.com/vladbat00/bevy_egui), [`egui_sdl2_gl`](https://github.com/ArjunNair/egui_sdl2_gl), and others.
 
 You can also use `egui_glow` and [`winit`](https://github.com/rust-windowing/winit) to build your own app as demonstrated in <https://github.com/emilk/egui/blob/main/crates/egui_glow/examples/pure_glow.rs>.
 

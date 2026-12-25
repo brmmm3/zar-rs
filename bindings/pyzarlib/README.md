@@ -243,7 +243,7 @@ porting sections, and the
 
 ## Build and install
 
-Install [Maturin](https://maturin.rs) and build/install the package from this
+Install [Maturin](https://www.maturin.rs/) and build/install the package from this
 directory:
 
 ```sh

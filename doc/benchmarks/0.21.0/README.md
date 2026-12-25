@@ -415,10 +415,7 @@ For example, Linux 4.0.1 results on an Intel Core i7 are named
 | Linux 4.0.1 | Windows x86_64, Core Ultra 7 265HX (2026-11-20) | [Report](./benchmark-report-windows-x86_64-core-u7-linux-4.0.1.md) | [Chart](./benchmark-charts-windows-x86_64-core-u7-linux-4.0.1.svg) |
 | Linux 4.0.1 | Windows x86_64, GitHub-hosted, AMD EPYC 9V45 (2026-11-20) | [Report](./benchmark-report-windows-x86_64-gh-linux-4.0.1.md) | [Chart](./benchmark-charts-windows-x86_64-gh-linux-4.0.1.svg) |
 | Linux 6.1.1 precompiled | Linux ARM64, GitHub-hosted, CPU not reported (2026-11-20) | [Report](./benchmark-report-linux-arm64-gh-linux-6.1.1.md) | [Chart](./benchmark-charts-linux-arm64-gh-linux-6.1.1.svg) |
-| Linux 6.1.1 precompiled | Linux x86_64, Core i7-10700 (2026-11-20) | [Report](./benchmark-report-linux-x86_64-core-i7-linux-6.1.1.md) | [Chart](./benchmark-charts-linux-x86_64-core-i7-linux-6.1.1.svg) |
 | Linux 6.1.1 precompiled | Linux x86_64, GitHub-hosted, Intel Xeon Platinum 8573C (2026-11-20) | [Report](./benchmark-report-linux-x86_64-gh-linux-6.1.1.md) | [Chart](./benchmark-charts-linux-x86_64-gh-linux-6.1.1.svg) |
-| Linux 6.1.1 precompiled | Linux x86_64, Ryzen 5 2400G (2026-11-20) | [Report](./benchmark-report-linux-x86_64-ryzen5-linux-6.1.1.md) | [Chart](./benchmark-charts-linux-x86_64-ryzen5-linux-6.1.1.svg) |
-| Linux 6.1.1 precompiled | Windows x86_64, Core Ultra 7 265HX (2026-11-20) | [Report](./benchmark-report-windows-x86_64-core-u7-linux-6.1.1.md) | [Chart](./benchmark-charts-windows-x86_64-core-u7-linux-6.1.1.svg) |
 | Linux 6.1.1 precompiled | Windows x86_64, GitHub-hosted, AMD EPYC 9V45 (2026-11-20) | [Report](./benchmark-report-windows-x86_64-gh-linux-6.1.1.md) | [Chart](./benchmark-charts-windows-x86_64-gh-linux-6.1.1.svg) |
 | Linux 6.6.1 compiled kernel | Linux x86_64, Core i7-10700 (2026-11-19) | [Report](./benchmark-report-linux-x86_64-core-i7-compiled.md) | [Chart](./benchmark-charts-linux-x86_64-core-i7-compiled.svg) |
 | Duplicate icons | Linux ARM64, GitHub-hosted, CPU not reported (2026-11-20) | [Report](./benchmark-report-linux-arm64-gh-duplicates.md) | [Chart](./benchmark-charts-linux-arm64-gh-duplicates.svg) |

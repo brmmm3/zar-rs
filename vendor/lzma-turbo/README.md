@@ -2,7 +2,7 @@
 
 [![ci](https://github.com/scryer-media/lzma-turbo/actions/workflows/ci.yml/badge.svg)](https://github.com/scryer-media/lzma-turbo/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/lzma-turbo.svg)](https://crates.io/crates/lzma-turbo)
-[![docs.rs](https://docs.rs/lzma-turbo/badge.svg)](https://docs.rs/lzma-turbo)
+[![docs.rs](https://img.shields.io/docsrs/lzma-turbo/latest)](https://docs.rs/lzma-turbo/latest/lzma_turbo/)
 
 Fast LZMA, LZMA2 and `.xz` compression for Rust. It is a port of the code
 inside 7-Zip, Igor Pavlov's LZMA SDK, hand-written assembly included, so it
