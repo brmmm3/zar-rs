@@ -610,12 +610,18 @@ For a release build using mimalloc, run `cargo build --release -p zarlib-gui --f
 
 The installer file-manager actions use the same startup interface as
 `zarg --context ACTION -- PATH...`, where `ACTION` is `create`, `add`,
-`create-named`, `open`, `extract-here`, `extract-to`, `extract-to-folder`, or
-`test`. The `extract-to-folder` action extracts `foo.zar` into a sibling
-directory named `foo` (the archive filename without `.zar`). The normal
-no-argument launch opens the main window with a new, empty, unsaved archive
-using the configured defaults. Opening a `.zar` file directly opens that
-archive in the manager instead.
+`create-named`, `open`, `extract-here`, `extract-to`, `extract-to-folder`,
+`test`, or `convert-to-zar`. The `extract-to-folder` action extracts `foo.zar`
+into a sibling directory named `foo` (the archive filename without `.zar`).
+The `create-zip`, `create-7z`, `create-tar-gz`, `create-tar-xz`, and
+`create-rar` actions create those formats directly from all supplied paths,
+without an intermediate ZAR archive. The corresponding `export-zip`,
+`export-7z`, `export-tar-gz`, `export-tar-xz`, and `export-rar` actions export
+one selected ZAR archive. These actions show a cancellable progress dialog,
+ask for commit passwords when exporting an encrypted archive, and fail rather
+than overwrite an existing destination. The normal no-argument launch opens
+the main window with a new, empty, unsaved archive using the configured
+defaults. Opening a `.zar` file directly opens that archive in the manager instead.
 `zarg --context compress-to-zar -- PATH...` starts a new unsaved archive and
 opens Add to archive with the specified paths selected; save the archive after
 adding the files. This action is not currently registered by the installer.

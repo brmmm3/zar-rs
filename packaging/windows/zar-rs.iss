@@ -108,13 +108,20 @@ Root: HKCU; Subkey: "Environment"; \
 ;
 ; The top-level "ZAR" entry uses Explorer's SubCommands registry pattern to
 ; produce a cascading menu. Create uses a COM drop target to receive the full
-; selection; the other legacy commands operate on individual paths.
+; selection; direct external creation uses format-specific drop targets, while
+; the other legacy commands operate on individual paths.
 ;
 ; When the "allusers" task is selected the entries go under HKLM (machine-wide);
 ; otherwise they go under HKCU (current user only, no elevation needed).
 ; ---------------------------------------------------------------------------
 #define ClassesRoot "Software\Classes"
 #define CreateVerbClsid "{{B3C0CE8E-5F37-43C2-A0B8-3CC65CD40939}"
+#define CreateZipVerbClsid "{{B3C0CE8E-5F37-43C2-A0B8-3CC65CD40940}"
+#define Create7zVerbClsid "{{B3C0CE8E-5F37-43C2-A0B8-3CC65CD40941}"
+#define CreateTarGzVerbClsid "{{B3C0CE8E-5F37-43C2-A0B8-3CC65CD40942}"
+#define CreateTarXzVerbClsid "{{B3C0CE8E-5F37-43C2-A0B8-3CC65CD40943}"
+#define CreateRarVerbClsid "{{B3C0CE8E-5F37-43C2-A0B8-3CC65CD40944}"
+#define ZarArchiveAppliesTo "System.FileExtension:=.zar"
 
 Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR"; \
   ValueType: string; ValueName: "MUIVerb"; ValueData: "ZAR"; \
@@ -245,7 +252,7 @@ Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\03extra
   ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --context extract-to -- ""%1"""; \
   Flags: uninsdeletekey; Check: not IsAllUsers
 
-; --- Create Archive... ---
+; --- Create ZAR Archive... ---
 Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create"; \
   ValueType: dword; ValueName: "CommandFlags"; ValueData: "$20"; \
   Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
@@ -253,7 +260,7 @@ Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05creat
   ValueType: dword; ValueName: "CommandFlags"; ValueData: "$20"; \
   Flags: uninsdeletekey; Check: not IsAllUsers
 Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create"; \
-  ValueType: string; ValueName: "MUIVerb"; ValueData: "Create Archive..."; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "Create ZAR Archive..."; \
   Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
 Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create"; \
   ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
@@ -265,12 +272,12 @@ Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05creat
   ValueType: string; ValueName: "Clsid"; ValueData: "{#CreateVerbClsid}"; \
   Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
 Root: HKLM; Subkey: "{#ClassesRoot}\CLSID\{#CreateVerbClsid}\LocalServer32"; \
-  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --shell-create-server"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --shell-create-server --context create"; \
   Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
 Root: HKLM; Subkey: "{#ClassesRoot}\CLSID\{#CreateVerbClsid}"; \
   Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
 Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create"; \
-  ValueType: string; ValueName: "MUIVerb"; ValueData: "Create Archive..."; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "Create ZAR Archive..."; \
   Flags: uninsdeletekey; Check: not IsAllUsers
 Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create"; \
   ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
@@ -281,9 +288,189 @@ Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05creat
   ValueType: string; ValueName: "Clsid"; ValueData: "{#CreateVerbClsid}"; \
   Flags: uninsdeletekey; Check: not IsAllUsers
 Root: HKCU; Subkey: "{#ClassesRoot}\CLSID\{#CreateVerbClsid}\LocalServer32"; \
-  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --shell-create-server"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --shell-create-server --context create"; \
   Flags: uninsdeletekey; Check: not IsAllUsers
 Root: HKCU; Subkey: "{#ClassesRoot}\CLSID\{#CreateVerbClsid}"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+
+; --- Create zip Archive ---
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-zip"; \
+  ValueType: dword; ValueName: "CommandFlags"; ValueData: "$20"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-zip"; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "Create zip Archive"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-zip"; \
+  ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-zip\DropTarget"; \
+  ValueType: string; ValueName: "Clsid"; ValueData: "{#CreateZipVerbClsid}"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\CLSID\{#CreateZipVerbClsid}\LocalServer32"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --shell-create-server --context create-zip"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\CLSID\{#CreateZipVerbClsid}"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-zip"; \
+  ValueType: dword; ValueName: "CommandFlags"; ValueData: "$20"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-zip"; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "Create zip Archive"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-zip"; \
+  ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-zip\DropTarget"; \
+  ValueType: string; ValueName: "Clsid"; ValueData: "{#CreateZipVerbClsid}"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\CLSID\{#CreateZipVerbClsid}\LocalServer32"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --shell-create-server --context create-zip"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\CLSID\{#CreateZipVerbClsid}"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+
+; --- Create 7z Archive ---
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-7z"; \
+  ValueType: dword; ValueName: "CommandFlags"; ValueData: "$20"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-7z"; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "Create 7z Archive"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-7z"; \
+  ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-7z\DropTarget"; \
+  ValueType: string; ValueName: "Clsid"; ValueData: "{#Create7zVerbClsid}"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\CLSID\{#Create7zVerbClsid}\LocalServer32"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --shell-create-server --context create-7z"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\CLSID\{#Create7zVerbClsid}"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-7z"; \
+  ValueType: dword; ValueName: "CommandFlags"; ValueData: "$20"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-7z"; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "Create 7z Archive"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-7z"; \
+  ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-7z\DropTarget"; \
+  ValueType: string; ValueName: "Clsid"; ValueData: "{#Create7zVerbClsid}"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\CLSID\{#Create7zVerbClsid}\LocalServer32"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --shell-create-server --context create-7z"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\CLSID\{#Create7zVerbClsid}"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+
+; --- Create tar.gz Archive ---
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-tar-gz"; \
+  ValueType: dword; ValueName: "CommandFlags"; ValueData: "$20"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-tar-gz"; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "Create tar.gz Archive"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-tar-gz"; \
+  ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-tar-gz\DropTarget"; \
+  ValueType: string; ValueName: "Clsid"; ValueData: "{#CreateTarGzVerbClsid}"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\CLSID\{#CreateTarGzVerbClsid}\LocalServer32"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --shell-create-server --context create-tar-gz"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\CLSID\{#CreateTarGzVerbClsid}"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-tar-gz"; \
+  ValueType: dword; ValueName: "CommandFlags"; ValueData: "$20"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-tar-gz"; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "Create tar.gz Archive"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-tar-gz"; \
+  ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-tar-gz\DropTarget"; \
+  ValueType: string; ValueName: "Clsid"; ValueData: "{#CreateTarGzVerbClsid}"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\CLSID\{#CreateTarGzVerbClsid}\LocalServer32"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --shell-create-server --context create-tar-gz"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\CLSID\{#CreateTarGzVerbClsid}"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+
+; --- Create tar.xz Archive ---
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-tar-xz"; \
+  ValueType: dword; ValueName: "CommandFlags"; ValueData: "$20"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-tar-xz"; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "Create tar.xz Archive"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-tar-xz"; \
+  ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-tar-xz\DropTarget"; \
+  ValueType: string; ValueName: "Clsid"; ValueData: "{#CreateTarXzVerbClsid}"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\CLSID\{#CreateTarXzVerbClsid}\LocalServer32"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --shell-create-server --context create-tar-xz"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\CLSID\{#CreateTarXzVerbClsid}"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-tar-xz"; \
+  ValueType: dword; ValueName: "CommandFlags"; ValueData: "$20"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-tar-xz"; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "Create tar.xz Archive"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-tar-xz"; \
+  ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-tar-xz\DropTarget"; \
+  ValueType: string; ValueName: "Clsid"; ValueData: "{#CreateTarXzVerbClsid}"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\CLSID\{#CreateTarXzVerbClsid}\LocalServer32"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --shell-create-server --context create-tar-xz"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\CLSID\{#CreateTarXzVerbClsid}"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+
+; --- Create rar Archive ---
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-rar"; \
+  ValueType: dword; ValueName: "CommandFlags"; ValueData: "$20"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-rar"; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "Create rar Archive"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-rar"; \
+  ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-rar\DropTarget"; \
+  ValueType: string; ValueName: "Clsid"; ValueData: "{#CreateRarVerbClsid}"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\CLSID\{#CreateRarVerbClsid}\LocalServer32"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --shell-create-server --context create-rar"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\CLSID\{#CreateRarVerbClsid}"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-rar"; \
+  ValueType: dword; ValueName: "CommandFlags"; ValueData: "$20"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-rar"; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "Create rar Archive"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-rar"; \
+  ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\05create-rar\DropTarget"; \
+  ValueType: string; ValueName: "Clsid"; ValueData: "{#CreateRarVerbClsid}"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\CLSID\{#CreateRarVerbClsid}\LocalServer32"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --shell-create-server --context create-rar"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\CLSID\{#CreateRarVerbClsid}"; \
   Flags: uninsdeletekey; Check: not IsAllUsers
 
 ; --- Convert to ZAR ---
@@ -310,6 +497,162 @@ Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06conve
   Flags: uninsdeletekey; Check: not IsAllUsers
 Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert\command"; \
   ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --context convert-to-zar -- ""%1"""; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+
+; --- Convert to (ZAR archives only) ---
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to"; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "Convert to"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to"; \
+  ValueType: string; ValueName: "AppliesTo"; ValueData: "{#ZarArchiveAppliesTo}"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to"; \
+  ValueType: string; ValueName: "SubCommands"; ValueData: ""; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to"; \
+  ValueType: string; ValueName: "ExtendedSubCommandsKey"; ValueData: ""; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to"; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "Convert to"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to"; \
+  ValueType: string; ValueName: "AppliesTo"; ValueData: "{#ZarArchiveAppliesTo}"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to"; \
+  ValueType: string; ValueName: "SubCommands"; ValueData: ""; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to"; \
+  ValueType: string; ValueName: "ExtendedSubCommandsKey"; ValueData: ""; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+
+; --- Convert to zip Archive ---
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\01zip"; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "zip Archive"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\01zip"; \
+  ValueType: string; ValueName: "AppliesTo"; ValueData: "{#ZarArchiveAppliesTo}"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\01zip"; \
+  ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\01zip\command"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --context export-zip -- ""%1"""; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\01zip"; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "zip Archive"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\01zip"; \
+  ValueType: string; ValueName: "AppliesTo"; ValueData: "{#ZarArchiveAppliesTo}"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\01zip"; \
+  ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\01zip\command"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --context export-zip -- ""%1"""; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+
+; --- Convert to 7z Archive ---
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\02-7z"; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "7z Archive"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\02-7z"; \
+  ValueType: string; ValueName: "AppliesTo"; ValueData: "{#ZarArchiveAppliesTo}"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\02-7z"; \
+  ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\02-7z\command"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --context export-7z -- ""%1"""; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\02-7z"; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "7z Archive"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\02-7z"; \
+  ValueType: string; ValueName: "AppliesTo"; ValueData: "{#ZarArchiveAppliesTo}"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\02-7z"; \
+  ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\02-7z\command"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --context export-7z -- ""%1"""; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+
+; --- Convert to tar.gz Archive ---
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\03-tar-gz"; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "tar.gz Archive"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\03-tar-gz"; \
+  ValueType: string; ValueName: "AppliesTo"; ValueData: "{#ZarArchiveAppliesTo}"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\03-tar-gz"; \
+  ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\03-tar-gz\command"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --context export-tar-gz -- ""%1"""; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\03-tar-gz"; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "tar.gz Archive"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\03-tar-gz"; \
+  ValueType: string; ValueName: "AppliesTo"; ValueData: "{#ZarArchiveAppliesTo}"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\03-tar-gz"; \
+  ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\03-tar-gz\command"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --context export-tar-gz -- ""%1"""; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+
+; --- Convert to tar.xz Archive ---
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\04-tar-xz"; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "tar.xz Archive"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\04-tar-xz"; \
+  ValueType: string; ValueName: "AppliesTo"; ValueData: "{#ZarArchiveAppliesTo}"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\04-tar-xz"; \
+  ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\04-tar-xz\command"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --context export-tar-xz -- ""%1"""; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\04-tar-xz"; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "tar.xz Archive"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\04-tar-xz"; \
+  ValueType: string; ValueName: "AppliesTo"; ValueData: "{#ZarArchiveAppliesTo}"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\04-tar-xz"; \
+  ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\04-tar-xz\command"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --context export-tar-xz -- ""%1"""; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+
+; --- Convert to rar Archive ---
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\05-rar"; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "rar Archive"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\05-rar"; \
+  ValueType: string; ValueName: "AppliesTo"; ValueData: "{#ZarArchiveAppliesTo}"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\05-rar"; \
+  ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKLM; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\05-rar\command"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --context export-rar -- ""%1"""; \
+  Flags: uninsdeletekey; Tasks: allusers; Check: IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\05-rar"; \
+  ValueType: string; ValueName: "MUIVerb"; ValueData: "rar Archive"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\05-rar"; \
+  ValueType: string; ValueName: "AppliesTo"; ValueData: "{#ZarArchiveAppliesTo}"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\05-rar"; \
+  ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; \
+  Flags: uninsdeletekey; Check: not IsAllUsers
+Root: HKCU; Subkey: "{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell\06convert-to\shell\05-rar\command"; \
+  ValueType: string; ValueName: ""; ValueData: """{app}\zarg.exe"" --context export-rar -- ""%1"""; \
   Flags: uninsdeletekey; Check: not IsAllUsers
 
 ; --- Mount Archive ---

@@ -77,7 +77,7 @@ impl ExportDialog {
     }
 }
 
-fn path_with_format(
+pub(in crate::ui) fn path_with_format(
     path: &Path,
     format: operations::ExportFormat,
     method: operations::ExportCompressionMethod,

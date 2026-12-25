@@ -30,7 +30,28 @@ fn main() -> eframe::Result {
     #[cfg(windows)]
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--shell-create-server"))
     {
-        if let Err(error) = windows_shell::run() {
+        let action = match parse_context_args(std::env::args_os().skip(2)) {
+            Ok(Some((action, paths)))
+                if paths.is_empty()
+                    && matches!(
+                        action,
+                        ui::ContextAction::Create | ui::ContextAction::CreateExternal(_)
+                    ) =>
+            {
+                action
+            }
+            Ok(_) => {
+                windows_shell::show_error(
+                    "Invalid shell create server arguments; expected --context create or create-FORMAT",
+                );
+                std::process::exit(2);
+            }
+            Err(error) => {
+                windows_shell::show_error(&error);
+                std::process::exit(2);
+            }
+        };
+        if let Err(error) = windows_shell::run(action) {
             windows_shell::show_error(&error.to_string());
             std::process::exit(1);
         }
@@ -64,7 +85,7 @@ fn main() -> eframe::Result {
         .expect("embedded app icon must be a valid PNG")
         .into_rgba8();
     let (width, height) = icon.dimensions();
-    let (window_title, viewport) = if app.is_convert_to_zar_mode() {
+    let (window_title, viewport) = if app.is_standalone_progress_mode() {
         let size = [580.0, 360.0];
         let mut builder = eframe::egui::ViewportBuilder::default()
             .with_inner_size(size)
@@ -80,7 +101,7 @@ fn main() -> eframe::Result {
         if let Some(position) = centered_extract_here_position(size, saved.ui_scale) {
             builder = builder.with_position(position);
         }
-        ("Convert to ZAR", builder)
+        (app.standalone_window_title(), builder)
     } else if app.is_extract_to_mode() {
         let size = [520.0, 300.0];
         let mut builder = eframe::egui::ViewportBuilder::default()
@@ -232,6 +253,16 @@ fn parse_context_args(
     let action = match action.as_str() {
         "create" | "create-archive" => ui::ContextAction::Create,
         "convert-to-zar" => ui::ContextAction::ConvertToZar,
+        "create-zip" => ui::ContextAction::CreateExternal(ui::ContextArchiveFormat::Zip),
+        "create-7z" => ui::ContextAction::CreateExternal(ui::ContextArchiveFormat::SevenZip),
+        "create-tar-gz" => ui::ContextAction::CreateExternal(ui::ContextArchiveFormat::TarGz),
+        "create-tar-xz" => ui::ContextAction::CreateExternal(ui::ContextArchiveFormat::TarXz),
+        "create-rar" => ui::ContextAction::CreateExternal(ui::ContextArchiveFormat::Rar),
+        "export-zip" => ui::ContextAction::ExportExternal(ui::ContextArchiveFormat::Zip),
+        "export-7z" => ui::ContextAction::ExportExternal(ui::ContextArchiveFormat::SevenZip),
+        "export-tar-gz" => ui::ContextAction::ExportExternal(ui::ContextArchiveFormat::TarGz),
+        "export-tar-xz" => ui::ContextAction::ExportExternal(ui::ContextArchiveFormat::TarXz),
+        "export-rar" => ui::ContextAction::ExportExternal(ui::ContextArchiveFormat::Rar),
         "add" => ui::ContextAction::Add,
         "create-named" => ui::ContextAction::CreateNamed,
         "compress-to-zar" => ui::ContextAction::CompressToZar,
@@ -346,6 +377,57 @@ mod tests {
                 ]
             ))
         );
+    }
+
+    #[test]
+    fn external_archive_context_actions_are_recognized() {
+        for (name, action) in [
+            (
+                "create-zip",
+                ui::ContextAction::CreateExternal(ui::ContextArchiveFormat::Zip),
+            ),
+            (
+                "create-7z",
+                ui::ContextAction::CreateExternal(ui::ContextArchiveFormat::SevenZip),
+            ),
+            (
+                "create-tar-gz",
+                ui::ContextAction::CreateExternal(ui::ContextArchiveFormat::TarGz),
+            ),
+            (
+                "create-tar-xz",
+                ui::ContextAction::CreateExternal(ui::ContextArchiveFormat::TarXz),
+            ),
+            (
+                "create-rar",
+                ui::ContextAction::CreateExternal(ui::ContextArchiveFormat::Rar),
+            ),
+            (
+                "export-zip",
+                ui::ContextAction::ExportExternal(ui::ContextArchiveFormat::Zip),
+            ),
+            (
+                "export-7z",
+                ui::ContextAction::ExportExternal(ui::ContextArchiveFormat::SevenZip),
+            ),
+            (
+                "export-tar-gz",
+                ui::ContextAction::ExportExternal(ui::ContextArchiveFormat::TarGz),
+            ),
+            (
+                "export-tar-xz",
+                ui::ContextAction::ExportExternal(ui::ContextArchiveFormat::TarXz),
+            ),
+            (
+                "export-rar",
+                ui::ContextAction::ExportExternal(ui::ContextArchiveFormat::Rar),
+            ),
+        ] {
+            assert_eq!(
+                parse_context_args(os_args(&["--context", name, "--", "/tmp/input file"])).unwrap(),
+                Some((action, vec![PathBuf::from("/tmp/input file")]))
+            );
+        }
     }
 
     #[test]

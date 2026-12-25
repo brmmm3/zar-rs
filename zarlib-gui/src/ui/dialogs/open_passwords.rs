@@ -480,14 +480,17 @@ impl ZargApp {
                     Ok(passwords) => {
                         self.remember_commit_passwords(&passwords);
                         self.extract_here_password = None;
-                        ui.ctx()
-                            .send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
-                                460.0, 160.0,
-                            )));
-                        let mut form =
-                            self.new_operation_form(OperationKind::ExtractArchive, &self.archive);
-                        form.archive_passwords = passwords;
-                        self.start_operation(form);
+                        if let Some(pending) = self.pending_context_export.take() {
+                            self.start_context_export(pending);
+                        } else {
+                            ui.ctx().send_viewport_cmd(egui::ViewportCommand::InnerSize(
+                                egui::vec2(460.0, 160.0),
+                            ));
+                            let mut form = self
+                                .new_operation_form(OperationKind::ExtractArchive, &self.archive);
+                            form.archive_passwords = passwords;
+                            self.start_operation(form);
+                        }
                         return;
                     }
                     Err(error) => state.error = Some(error),
@@ -512,6 +515,7 @@ impl ZargApp {
                 .is_some_and(|s| s.rows.iter().any(|r| r.encrypted && !r.password.is_empty()));
         let mut cancel = false;
         let mut submit = false;
+        let context_export = self.pending_context_export.is_some();
 
         egui::Panel::bottom("extract-here-password-actions")
             .frame(egui::Frame::new().inner_margin(3))
@@ -522,8 +526,9 @@ impl ZargApp {
                     let cancel_btn = icon_button(ui, &self.icons, UiIcon::Cancel, "Cancel", !busy);
                     cancel |= close_or_cancel(cancel_btn, true)
                         || ui.input(|i| i.key_pressed(egui::Key::Escape));
+                    let action_label = if context_export { "Export" } else { "Extract" };
                     let extract_btn =
-                        icon_button(ui, &self.icons, UiIcon::Unlock, "Extract", can_submit);
+                        icon_button(ui, &self.icons, UiIcon::Unlock, action_label, can_submit);
                     submit |= extract_btn.clicked()
                         || (!busy && can_submit && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                 });
@@ -548,7 +553,11 @@ impl ZargApp {
                         };
                         ui.heading(heading_text);
                         ui.add_space(4.0);
-                        ui.label("Enter password to extract:");
+                        ui.label(if context_export {
+                            "Enter password to export:"
+                        } else {
+                            "Enter password to extract:"
+                        });
                         ui.add_space(6.0);
 
                         let Some(state) = &mut self.extract_here_password else {
@@ -607,6 +616,7 @@ impl ZargApp {
 
         if cancel {
             self.extract_here_password = None;
+            self.pending_context_export = None;
             self.exit_requested = true;
         } else if submit {
             let Some(state) = &mut self.extract_here_password else {

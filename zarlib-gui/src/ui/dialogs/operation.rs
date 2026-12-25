@@ -2500,11 +2500,14 @@ impl ZargApp {
             });
     }
 
-    pub(in crate::ui) fn render_convert_to_zar_dialog(&mut self, ui: &mut egui::Ui) {
+    pub(in crate::ui) fn render_standalone_progress_dialog(&mut self, ui: &mut egui::Ui) {
+        let operation = self
+            .standalone_operation
+            .unwrap_or(StandaloneOperation::ConvertToZar);
         ui.painter()
             .rect_filled(ui.max_rect(), 0.0, ui.visuals().window_fill().to_opaque());
 
-        egui::Panel::bottom("convert-actions")
+        egui::Panel::bottom("standalone-progress-actions")
             .frame(egui::Frame::new().inner_margin(3))
             .show_separator_line(false)
             .show(ui, |ui| {
@@ -2537,14 +2540,22 @@ impl ZargApp {
             .frame(egui::Frame::new().inner_margin(12))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    let icon = icon_texture(ui.ctx(), &self.icons, UiIcon::ZarArchive);
+                    let icon_kind = match operation {
+                        StandaloneOperation::CreateExternal(_) => UiIcon::NewArchive,
+                        _ => UiIcon::ZarArchive,
+                    };
+                    let icon = icon_texture(ui.ctx(), &self.icons, icon_kind);
                     ui.add(egui::Image::new(&icon).fit_to_exact_size(egui::vec2(48.0, 48.0)));
                     ui.add_space(8.0);
                     ui.vertical(|ui| {
-                        ui.heading("Converting to ZAR...");
+                        ui.heading(operation.heading());
                         ui.add_space(4.0);
                         let message = if self.progress_message.is_empty() {
-                            if self.busy { "Converting..." } else { "Done" }
+                            if self.busy {
+                                operation.busy_message()
+                            } else {
+                                "Done"
+                            }
                         } else {
                             &self.progress_message
                         };
@@ -2561,11 +2572,13 @@ impl ZargApp {
                     self.progress_started,
                 );
                 ui.add_space(6.0);
-                ui.add(
-                    egui::ProgressBar::new(self.progress)
-                        .desired_width(ui.available_width())
-                        .show_percentage(),
-                );
+                let progress_bar =
+                    egui::ProgressBar::new(self.progress).desired_width(ui.available_width());
+                if self.progress_known {
+                    ui.add(progress_bar.show_percentage());
+                } else {
+                    ui.add(progress_bar);
+                }
                 render_progress_warnings(ui, &self.warnings);
             });
     }

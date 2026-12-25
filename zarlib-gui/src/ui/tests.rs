@@ -9154,7 +9154,7 @@ fn test_convert_to_zar_converts_multiple_files_directly() {
 #[test]
 fn test_convert_to_zar_dialog_renders_and_cancel_requests_exit() {
     let mut app = ZargApp {
-        convert_to_zar_mode: true,
+        standalone_operation: Some(StandaloneOperation::ConvertToZar),
         busy: true,
         progress: 0.5,
         progress_message: "archive.zip".to_owned(),
@@ -9178,10 +9178,225 @@ fn test_convert_to_zar_dialog_renders_and_cancel_requests_exit() {
             ..Default::default()
         },
         |ui| {
-            app.render_convert_to_zar_dialog(ui);
+            app.render_standalone_progress_dialog(ui);
         },
     );
     output.drop_without_applying_deltas();
+    assert!(token.load(Ordering::Relaxed));
+    assert!(app.exit_requested);
+}
+
+#[test]
+fn external_context_actions_create_and_export_every_format() {
+    let directory = tempfile::tempdir().unwrap();
+    let first = directory.path().join("first file.txt");
+    let second = directory.path().join("second.txt");
+    std::fs::write(&first, b"first").unwrap();
+    std::fs::write(&second, b"second").unwrap();
+    let formats = [
+        (ContextArchiveFormat::Zip, "zip"),
+        (ContextArchiveFormat::SevenZip, "7z"),
+        (ContextArchiveFormat::TarGz, "tar.gz"),
+        (ContextArchiveFormat::TarXz, "tar.xz"),
+        (ContextArchiveFormat::Rar, "rar"),
+    ];
+    let assert_signature = |path: &Path, format: ContextArchiveFormat| {
+        let bytes = std::fs::read(path).unwrap();
+        let valid = match format {
+            ContextArchiveFormat::Zip => bytes.starts_with(b"PK"),
+            ContextArchiveFormat::SevenZip => bytes.starts_with(b"7z\xbc\xaf\x27\x1c"),
+            ContextArchiveFormat::TarGz => bytes.starts_with(b"\x1f\x8b"),
+            ContextArchiveFormat::TarXz => bytes.starts_with(b"\xfd7zXZ\x00"),
+            ContextArchiveFormat::Rar => bytes.starts_with(b"Rar!\x1a\x07"),
+        };
+        assert!(
+            valid,
+            "invalid {:?} signature in {}",
+            format,
+            path.display()
+        );
+    };
+
+    for (format, suffix) in formats {
+        let output = directory.path().join(format!("first file.{suffix}"));
+        let mut app = ZargApp::from_context_action(
+            ContextAction::CreateExternal(format),
+            vec![first.clone(), second.clone()],
+            &crate::settings::Settings::default(),
+        )
+        .unwrap();
+        wait_for_worker(&mut app);
+        assert!(app.report.is_none(), "{:?}", app.report);
+        assert!(output.is_file(), "missing {}", output.display());
+        assert_signature(&output, format);
+        assert!(!directory.path().join("first file.zar").exists());
+    }
+
+    let source = directory.path().join("source.zar");
+    operations::create_archive(&source.to_string_lossy(), &[first.clone(), second.clone()])
+        .unwrap();
+    for (format, suffix) in formats {
+        let output = directory.path().join(format!("source.{suffix}"));
+        let mut app = ZargApp::from_context_action(
+            ContextAction::ExportExternal(format),
+            vec![source.clone()],
+            &crate::settings::Settings::default(),
+        )
+        .unwrap();
+        wait_for_worker(&mut app);
+        assert!(app.report.is_none(), "{:?}", app.report);
+        assert!(output.is_file(), "missing {}", output.display());
+        assert_signature(&output, format);
+    }
+
+    let mut app = ZargApp::from_context_action(
+        ContextAction::CreateExternal(ContextArchiveFormat::Zip),
+        vec![first.clone(), second.clone()],
+        &crate::settings::Settings::default(),
+    )
+    .unwrap();
+    wait_for_worker(&mut app);
+    assert!(
+        app.report
+            .as_deref()
+            .unwrap()
+            .contains("Cannot create archive")
+    );
+
+    let mut app = ZargApp::from_context_action(
+        ContextAction::ExportExternal(ContextArchiveFormat::Zip),
+        vec![source],
+        &crate::settings::Settings::default(),
+    )
+    .unwrap();
+    wait_for_worker(&mut app);
+    assert!(
+        app.report
+            .as_deref()
+            .unwrap()
+            .contains("Cannot export archive")
+    );
+}
+
+#[test]
+fn encrypted_export_context_requests_password_and_exports() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("secret.txt");
+    let archive = directory.path().join("encrypted.zar");
+    std::fs::write(&input, b"secret contents").unwrap();
+    operations::create_archive_with_password(
+        &archive.to_string_lossy(),
+        &[input],
+        false,
+        EncodingOptions::default(),
+        Some(b"secret".as_slice()),
+    )
+    .unwrap();
+
+    let mut app = ZargApp::from_context_action(
+        ContextAction::ExportExternal(ContextArchiveFormat::Zip),
+        vec![archive],
+        &crate::settings::Settings::default(),
+    )
+    .unwrap();
+    assert!(app.extract_here_password.is_some());
+    assert!(!app.busy);
+    assert_eq!(app.standalone_window_title(), "Password Required");
+    for row in &mut app.extract_here_password.as_mut().unwrap().rows {
+        if row.encrypted {
+            row.password = "secret".to_owned();
+        }
+    }
+
+    let context = egui::Context::default();
+    let output = context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 600.0),
+            )),
+            events: vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::default(),
+            }],
+            ..Default::default()
+        },
+        |ui| app.render_extract_here_password_dialog(ui),
+    );
+    let mut texts = Vec::new();
+    for shape in &output.shapes {
+        collect_text(&shape.shape, &mut texts);
+    }
+    output.drop_without_applying_deltas();
+    assert!(texts.iter().any(|text| text == "Enter password to export:"));
+
+    for _ in 0..12_000 {
+        if app.extract_here_password.is_none() && !app.busy {
+            break;
+        }
+        context
+            .run_ui(egui::RawInput::default(), |ui| {
+                if app.extract_here_password.is_some() {
+                    app.render_extract_here_password_dialog(ui);
+                }
+            })
+            .drop_without_applying_deltas();
+        app.poll_worker(&context);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+
+    assert!(app.extract_here_password.is_none());
+    assert!(!app.busy, "export did not finish: {:?}", app.report);
+    assert!(app.report.is_none(), "{:?}", app.report);
+    let output = directory.path().join("encrypted.zip");
+    assert!(std::fs::read(output).unwrap().starts_with(b"PK"));
+}
+
+#[test]
+fn external_create_progress_has_format_heading_and_cancellation() {
+    let mut app = ZargApp {
+        standalone_operation: Some(StandaloneOperation::CreateExternal(
+            ContextArchiveFormat::Zip,
+        )),
+        busy: true,
+        progress: 0.5,
+        progress_known: true,
+        progress_message: "first file.txt".to_owned(),
+        ..Default::default()
+    };
+    let token = Arc::new(AtomicBool::new(false));
+    let (_events_tx, events_rx) = mpsc::channel();
+    let (answers_tx, _answers_rx) = mpsc::channel();
+    app.begin_worker_with_cancellation(
+        events_rx,
+        answers_tx,
+        "Creating zip Archive...",
+        Some(token.clone()),
+    );
+
+    let context = egui::Context::default();
+    let output = context.run_ui(
+        egui::RawInput {
+            events: vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::default(),
+            }],
+            ..Default::default()
+        },
+        |ui| app.render_standalone_progress_dialog(ui),
+    );
+    let mut texts = Vec::new();
+    for shape in &output.shapes {
+        collect_text(&shape.shape, &mut texts);
+    }
+    output.drop_without_applying_deltas();
+    assert!(texts.iter().any(|text| text == "Creating zip Archive..."));
     assert!(token.load(Ordering::Relaxed));
     assert!(app.exit_requested);
 }
