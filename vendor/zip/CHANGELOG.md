@@ -194,7 +194,7 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 
 ### <!-- 0 -->🚀 Features
 
-- *(extra_fields)* support 0xd935 Android ZIP alignment extra field ([#928](https://github.com/zip-rs/zip2/pull/928)) ([#1198](https://github.com/zip-rs/zip2/pull/1198))
+- *(extra_fields)* support 0xd935 Android ZIP alignment extra field ([#928](https://github.com/zip-rs/zip2/issues/928)) ([#1198](https://github.com/zip-rs/zip2/pull/1198))
 
 ### <!-- 1 -->🐛 Bug Fixes
 
@@ -250,12 +250,12 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 - *(read)* avoid full-file forward scans and redundant allocations in central directory ([#1142](https://github.com/zip-rs/zip2/pull/1142))
 - don't enable typed-path's default std feature ([#1112](https://github.com/zip-rs/zip2/pull/1112))
 - ZIP64 size fields were being deep-copied incorrectly (via Copilot gpt-6-luna) ([#1107](https://github.com/zip-rs/zip2/pull/1107))
-- resolve decoded CP437 member names ([#1080](https://github.com/zip-rs/zip2/pull/1080)) ([#1085](https://github.com/zip-rs/zip2/pull/1085))
+- resolve decoded CP437 member names ([#1080](https://github.com/zip-rs/zip2/issues/1080)) ([#1085](https://github.com/zip-rs/zip2/pull/1085))
 - Debug assertion doesn't account for length of archive comment ([#1097](https://github.com/zip-rs/zip2/pull/1097))
 
 ### <!-- 2 -->🚜 Refactor
 
-- Lazy instantiation for all decompressors ([#1046](https://github.com/zip-rs/zip2/pull/1046)) ([#1047](https://github.com/zip-rs/zip2/pull/1047))
+- Lazy instantiation for all decompressors ([#1046](https://github.com/zip-rs/zip2/issues/1046)) ([#1047](https://github.com/zip-rs/zip2/pull/1047))
 
 ### <!-- 4 -->⚡ Performance
 
@@ -294,13 +294,13 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 - Revert impl Copy for Zip64CentralDirectoryEndLocator due to failing semver check, fix CI where most Miri tests weren't running, and other fixes so other PRs can pass CI ([#1065](https://github.com/zip-rs/zip2/pull/1065))
 - update lzma-rust2 and ppmd-rust dependencies ([#1060](https://github.com/zip-rs/zip2/pull/1060))
 
-## [9.0.3](https://github.com/zip-rs/zip2/compare/v9.0.2...v9.0.3) - 2026-10-13
+## [9.0.3](https://github.com/zip-rs/zip2/compare/9.0.2...v9.0.3) - 2026-10-13
 
 ### <!-- 1 -->🐛 Bug Fixes
 
 - Preserve directories' read-only status when extracting on non-Unix systems ([#1054](https://github.com/zip-rs/zip2/pull/1054))
 
-## [9.0.2](https://github.com/zip-rs/zip2/compare/v9.0.1...v9.0.2) - 2026-10-11
+## [9.0.2](https://github.com/zip-rs/zip2/compare/v9.0.1...9.0.2) - 2026-10-11
 
 ### <!-- 1 -->🐛 Bug Fixes
 
@@ -342,7 +342,7 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 - parse the central header of the extended timestamp ([#1002](https://github.com/zip-rs/zip2/pull/1002))
 - don't pre-allocate the declared size in the legacy decoders ([#991](https://github.com/zip-rs/zip2/pull/991))
 - Symlink with very large declared size could lead to out-of-memory panic ([#984](https://github.com/zip-rs/zip2/pull/984))
-- copy extra fields in raw_copy_file ([#955](https://github.com/zip-rs/zip2/pull/955)) ([#982](https://github.com/zip-rs/zip2/pull/982))
+- copy extra fields in raw_copy_file ([#955](https://github.com/zip-rs/zip2/issues/955)) ([#982](https://github.com/zip-rs/zip2/pull/982))
 - add unix_mode when copy_raw_file ([#981](https://github.com/zip-rs/zip2/pull/981))
 - rewrite documentation of add_symlink_from_path ([#979](https://github.com/zip-rs/zip2/pull/979))
 - ignore a ZIP64 extra field that no sentinel asked for ([#962](https://github.com/zip-rs/zip2/pull/962))
@@ -402,7 +402,7 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 
 - tag PRs with size labels ([#882](https://github.com/zip-rs/zip2/pull/882))
 
-## [9.0.0-pre2](https://github.com/zip-rs/zip2/compare/v9.0.0-pre1...v9.0.0-pre1.1) - 2026-05-11
+## [9.0.0-pre2](https://github.com/zip-rs/zip2/compare/v9.0.0-pre1...v9.0.0-pre2) - 2026-05-11
 
 ### <!-- 2 -->🚜 Refactor
 
@@ -517,7 +517,7 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 
 ### <!-- 1 -->🐛 Bug Fixes
 
-- Malformed ZIP64 file output ([#715](https://github.com/zip-rs/zip2/pull/715)) ([#717](https://github.com/zip-rs/zip2/pull/717))
+- Malformed ZIP64 file output ([#715](https://github.com/zip-rs/zip2/issues/715)) ([#717](https://github.com/zip-rs/zip2/pull/717))
 
 ### <!-- 2 -->🚜 Refactor
 
@@ -621,9 +621,9 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 ### <!-- 1 -->🐛 Bug Fixes
 
 - Need to include zip64 extra field in central directory (fix #353) ([#360](https://github.com/zip-rs/zip2/pull/360))
-- Fails to extract file which might or might not be malformed ([#376](https://github.com/zip-rs/zip2/pull/376)) ([#426](https://github.com/zip-rs/zip2/pull/426))
+- Fails to extract file which might or might not be malformed ([#376](https://github.com/zip-rs/zip2/issues/376)) ([#426](https://github.com/zip-rs/zip2/pull/426))
 - *(aes)* Allow AES encryption while streaming ([#463](https://github.com/zip-rs/zip2/pull/463))
-- Default "platform" field in zip files should be set to the local platform, rather than always "Unix" ([#470](https://github.com/zip-rs/zip2/pull/470)) ([#471](https://github.com/zip-rs/zip2/pull/471))
+- Default "platform" field in zip files should be set to the local platform, rather than always "Unix" ([#470](https://github.com/zip-rs/zip2/issues/470)) ([#471](https://github.com/zip-rs/zip2/pull/471))
 
 ### <!-- 2 -->🚜 Refactor
 
@@ -662,7 +662,7 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 ### <!-- 9 -->⚠️ Breaking Changes
 
 - Removed the following features: `getrandom`, `hmac`, `pbkdf2`, `sha1`, `zeroize`.
-- Removed `lzma-static` and `xz-static` feature flags, which were deprecated synonyms of `lzma` and `xz`. ([#405](https://github.com/zip-rs/zip2/pull/405), [#425](https://github.com/zip-rs/zip2/pull/425))
+- Removed `lzma-static` and `xz-static` feature flags, which were deprecated synonyms of `lzma` and `xz`. ([#405](https://github.com/zip-rs/zip2/pull/405), [#425](https://github.com/zip-rs/zip2/issues/425))
 
 ### <!-- 0 -->🚀 Features
 
@@ -701,7 +701,7 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 
 ### <!-- 1 -->🐛 Bug Fixes
 
-- panic when reading empty extended-timestamp field ([#404](https://github.com/zip-rs/zip2/pull/404)) ([#422](https://github.com/zip-rs/zip2/pull/422))
+- panic when reading empty extended-timestamp field ([#404](https://github.com/zip-rs/zip2/issues/404)) ([#422](https://github.com/zip-rs/zip2/pull/422))
 - Restore original file timestamp when unzipping with `chrono` ([#46](https://github.com/zip-rs/zip2/pull/46))
 
 ### <!-- 7 -->⚙️ Miscellaneous Tasks
@@ -746,7 +746,7 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 
 ### <!-- 0 -->🚀 Features
 
-- Allow reading ZIP files where the central directory comes *before* the files ([#384](https://github.com/zip-rs/zip2/pull/384)) ([#396](https://github.com/zip-rs/zip2/pull/396))
+- Allow reading ZIP files where the central directory comes *before* the files ([#384](https://github.com/zip-rs/zip2/issues/384)) ([#396](https://github.com/zip-rs/zip2/pull/396))
 
 ## [4.4.0](https://github.com/zip-rs/zip2/compare/v4.3.0...v4.4.0) - 2025-08-21
 
@@ -827,7 +827,7 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 
 ### <!-- 1 -->🐛 Bug Fixes
 
-- `deep_copy_file` produced a mangled file header on big-endian platforms ([#309](https://github.com/zip-rs/zip2/pull/309))
+- `deep_copy_file` produced a mangled file header on big-endian platforms ([#309](https://github.com/zip-rs/zip2/issues/309))
 
 ## [2.4.1](https://github.com/zip-rs/zip2/compare/v2.4.0...v2.4.1) - 2025-03-17
 
@@ -836,7 +836,7 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 - type issue in test
 - double as_ref().canonicalize()?
 - CI failures
-- Create directory for extraction if necessary ([#314](https://github.com/zip-rs/zip2/pull/314))
+- Create directory for extraction if necessary ([#314](https://github.com/zip-rs/zip2/issues/314))
 
 ## [2.4.0](https://github.com/zip-rs/zip2/compare/v2.3.0...v2.4.0) - 2025-03-17
 
@@ -903,7 +903,7 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 ## [2.1.6](https://github.com/zip-rs/zip2/compare/v2.1.5...v2.1.6) - 2024-07-29
 
 ### <!-- 1 -->🐛 Bug Fixes
-- ([#33](https://github.com/zip-rs/zip2/pull/33)) Rare combination of settings could lead to writing a corrupt archive with overlength extra data, and data_start locations when reading the archive back were also wrong ([#221](https://github.com/zip-rs/zip2/pull/221))
+- ([#33](https://github.com/zip-rs/zip2/issues/33)) Rare combination of settings could lead to writing a corrupt archive with overlength extra data, and data_start locations when reading the archive back were also wrong ([#221](https://github.com/zip-rs/zip2/pull/221))
 
 ### <!-- 2 -->🚜 Refactor
 - Eliminate some magic numbers and unnecessary path prefixes ([#225](https://github.com/zip-rs/zip2/pull/225))
@@ -916,9 +916,9 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 ## [2.1.4](https://github.com/zip-rs/zip2/compare/v2.1.3...v2.1.4) - 2024-07-18
 
 ### <!-- 1 -->🐛 Bug Fixes
-- fix([#215](https://github.com/zip-rs/zip2/pull/215)): Upgrade to deflate64 0.1.9
+- fix([#215](https://github.com/zip-rs/zip2/issues/215)): Upgrade to deflate64 0.1.9
 - Panic when reading a file truncated in the middle of an XZ block header
-- Some archives with over u16::MAX files were handled incorrectly or slowly ([#189](https://github.com/zip-rs/zip2/pull/189))
+- Some archives with over u16::MAX files were handled incorrectly or slowly ([#189](https://github.com/zip-rs/zip2/issues/189))
 - Check number of files when deciding whether a CDE is the real one
 - Could still select a fake CDE over a real one in some cases
 - May have to consider multiple CDEs before filtering for validity
@@ -943,7 +943,7 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 - `finish_into_readable()` would corrupt the archive if the central directory had moved
 
 ### <!-- 2 -->🚜 Refactor
-- Verify with debug assertions that no FixedSizeBlock expects a multi-byte alignment ([#198](https://github.com/zip-rs/zip2/pull/198))
+- Verify with debug assertions that no FixedSizeBlock expects a multi-byte alignment ([#198](https://github.com/zip-rs/zip2/issues/198))
 - Use new do_or_abort_file method
 
 ### <!-- 4 -->⚡ Performance
@@ -955,7 +955,7 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 - Simplify validation of empty extra-data fields
 - Validate automatic extra-data fields only once, even if several are present
 - Remove redundant `validate_extra_data()` call
-- Skip searching for the ZIP32 header if a valid ZIP64 header is present ([#189](https://github.com/zip-rs/zip2/pull/189))
+- Skip searching for the ZIP32 header if a valid ZIP64 header is present ([#189](https://github.com/zip-rs/zip2/issues/189))
 
 ### <!-- 7 -->⚙️ Miscellaneous Tasks
 - Fix a bug introduced by c934c824
@@ -985,10 +985,10 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 
 ### <!-- 1 -->🐛 Bug Fixes
 - Some date/time filters were previously unreliable (i.e. later-pass filters had no earliest-pass or latest-fail, and vice-versa)
-- Decode Zip-Info UTF8 name and comment fields ([#159](https://github.com/zip-rs/zip2/pull/159))
+- Decode Zip-Info UTF8 name and comment fields ([#159](https://github.com/zip-rs/zip2/issues/159))
 
 ### <!-- 2 -->🚜 Refactor
-- Return extended timestamp fields copied rather than borrowed ([#183](https://github.com/zip-rs/zip2/pull/183))
+- Return extended timestamp fields copied rather than borrowed ([#183](https://github.com/zip-rs/zip2/issues/183))
 
 ### <!-- 7 -->⚙️ Miscellaneous Tasks
 - Fix a new Clippy warning
@@ -1018,8 +1018,8 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 - Support mutual conversion between `DateTime` and MS-DOS pair
 
 ### <!-- 1 -->🐛 Bug Fixes
-- version-needed-to-extract was incorrect in central header, and version-made-by could be lower than that ([#100](https://github.com/zip-rs/zip2/pull/100))
-- version-needed-to-extract was incorrect in central header, and version-made-by could be lower than that ([#100](https://github.com/zip-rs/zip2/pull/100))
+- version-needed-to-extract was incorrect in central header, and version-made-by could be lower than that ([#100](https://github.com/zip-rs/zip2/issues/100))
+- version-needed-to-extract was incorrect in central header, and version-made-by could be lower than that ([#100](https://github.com/zip-rs/zip2/issues/100))
 
 ### <!-- 7 -->⚙️ Miscellaneous Tasks
 - Another tweak to ensure `version_needed` is applied
@@ -1033,7 +1033,7 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 
 ### <!-- 2 -->🚜 Refactor
 - Change type of `last_modified_time` to `Option<DateTime>`
-- [**breaking**] Rename `from_msdos` to `from_msdos_unchecked`, make it unsafe, and add `try_from_msdos` ([#145](https://github.com/zip-rs/zip2/pull/145))
+- [**breaking**] Rename `from_msdos` to `from_msdos_unchecked`, make it unsafe, and add `try_from_msdos` ([#145](https://github.com/zip-rs/zip2/issues/145))
 
 ### <!-- 7 -->⚙️ Miscellaneous Tasks
 - Continue to accept archives with invalid DateTime, and use `now_utc()` as default only when writing, not reading
@@ -1045,14 +1045,14 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 - Merge the hidden deflate-flate2 flag into the public one
 - Rename _deflate-non-zopfli to _deflate-flate2
 - Reject encrypted and using_data_descriptor files slightly faster in read_zipfile_from_stream
-- Convert `impl TryInto<NaiveDateTime> for DateTime` to `impl TryFrom<DateTime> for NaiveDateTime` ([#136](https://github.com/zip-rs/zip2/pull/136))
+- Convert `impl TryInto<NaiveDateTime> for DateTime` to `impl TryFrom<DateTime> for NaiveDateTime` ([#136](https://github.com/zip-rs/zip2/issues/136))
 
 ### <!-- 4 -->⚡ Performance
 - Change default compression implementation to `flate2/zlib-ng`
 
 ### <!-- 7 -->⚙️ Miscellaneous Tasks
-- chore([#132](https://github.com/zip-rs/zip2/pull/132)): Attribution for some copied test data
-- chore([#133](https://github.com/zip-rs/zip2/pull/133)): chmod -x src/result.rs
+- chore([#132](https://github.com/zip-rs/zip2/issues/132)): Attribution for some copied test data
+- chore([#133](https://github.com/zip-rs/zip2/issues/133)): chmod -x src/result.rs
 
 ## [1.3.0](https://github.com/zip-rs/zip2/compare/v1.2.3...v1.3.0) - 2024-05-17
 
@@ -1092,7 +1092,7 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 
 ### <!-- 1 -->🐛 Bug Fixes
 - Remove a window when an extracted directory might be unexpectedly listable and/or `cd`able by non-owners
-- Extract directory contents on Unix even if the directory doesn't have write permission (https://github.com/zip-rs/zip-old/issues/423)
+- Extract directory contents on Unix even if the directory doesn't have write permission (https://github.com/zip-rs/zip2/issues/161)
 
 ### <!-- 7 -->⚙️ Miscellaneous Tasks
 - More conditionally-unused imports
@@ -1112,8 +1112,8 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 - Prevent panic when trying to read a file with an unsupported compression method
 - Prevent panic after reading an invalid LZMA file
 - Make `Stored` the default compression method if `Deflated` isn't available, so that zip files are readable by as much software as possible
-- version_needed was wrong when e.g. cfg(bzip2) but current file wasn't bzip2 ([#100](https://github.com/zip-rs/zip2/pull/100))
-- file paths shouldn't start with slashes ([#102](https://github.com/zip-rs/zip2/pull/102))
+- version_needed was wrong when e.g. cfg(bzip2) but current file wasn't bzip2 ([#100](https://github.com/zip-rs/zip2/issues/100))
+- file paths shouldn't start with slashes ([#102](https://github.com/zip-rs/zip2/issues/102))
 
 ### <!-- 2 -->🚜 Refactor
 - Overhaul `impl Arbitrary for FileOptions`
@@ -1160,13 +1160,13 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 ### <!-- 1 -->🐛 Bug Fixes
 - Rare bug where find_and_parse would give up prematurely on detecting a false end-of-CDR header
 
-## [1.1.2](https://github.com/zip-rs/zip2/compare/v1.1.1...v1.1.2) - 2024-04-28
+## [1.1.2](https://github.com/zip-rs/zip2/compare/1.1.1...v1.1.2) - 2024-04-28
 
 ### <!-- 1 -->🐛 Bug Fixes
-- Alignment was previously handled incorrectly ([#33](https://github.com/Pr0methean/zip/pull/33))
+- Alignment was previously handled incorrectly ([#33](https://github.com/zip-rs/zip2/issues/33))
 
 ### <!-- 2 -->🚜 Refactor
-- deprecate `deflate-miniz` feature since it's now equivalent to `deflate` ([#35](https://github.com/Pr0methean/zip/pull/35))
+- deprecate `deflate-miniz` feature since it's now equivalent to `deflate` ([#35](https://github.com/zip-rs/zip2/issues/35))
 
 ## [1.1.1]
 
@@ -1436,7 +1436,7 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 
 ### Changed
 
-- Updated `aes` dependency to `0.8.2` (https://github.com/zip-rs/zip/pull/354)
+- Updated `aes` dependency to `0.8.2` (https://github.com/zip-rs/zip-old/pull/354)
 - Updated other dependency versions.
 
 ## [0.6.5]
@@ -1453,5 +1453,5 @@ supported by ZAR-RS. See `ZAR_CHANGES.md` for additional patch notes.
 
 ### Changed
 
-- [#333](https://github.com/zip-rs/zip/pull/333): disabled the default features of the `time` dependency, and also `formatting` and `macros`, as they were enabled by mistake.
-- Deprecated [`DateTime::from_time`](https://docs.rs/zip/0.6/zip/struct.DateTime.html#method.from_time) in favor of [`DateTime::try_from`](https://docs.rs/zip/0.6/zip/struct.DateTime.html#impl-TryFrom-for-DateTime)
+- [#333](https://github.com/zip-rs/zip-old/pull/333): disabled the default features of the `time` dependency, and also `formatting` and `macros`, as they were enabled by mistake.
+- Deprecated [`DateTime::from_time`](https://docs.rs/zip/0.6.6/zip/struct.DateTime.html#method.from_time) in favor of [`DateTime::try_from`](https://docs.rs/zip/0.6.6/zip/struct.DateTime.html#impl-TryFrom-for-DateTime)

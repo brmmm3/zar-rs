@@ -43,7 +43,7 @@ The [packaging](../packaging) directory contains installer definitions for
 the `zarc` CLI and `zarg` GUI. The Windows suite installer also includes
 `zcopy`.
 
-- **Windows:** an [Inno Setup](https://jrsoftware.org/isinfo.php) script
+- **Windows:** an [Inno Setup](https://jrsoftware.org/inno-setup) script
   (`packaging/windows/zar-rs.iss`) can add `zarc` and `zcopy` to `PATH`.
   Local winget, Chocolatey, and Scoop package definitions are also provided;
   see the [packaging guide](../packaging/README.md) for their installation

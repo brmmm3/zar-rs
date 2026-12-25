@@ -1,6 +1,6 @@
 # zarmcp
 
-`zarmcp` is a local [Model Context Protocol](https://modelcontextprotocol.io/)
+`zarmcp` is a local [Model Context Protocol](https://modelcontextprotocol.io/docs/2026-07-28/getting-started/intro)
 server that lets an MCP client inspect and manage ZAR archives through
 `zarlib`. It communicates using stdio; it does not start a network service.
 

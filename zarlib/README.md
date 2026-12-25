@@ -152,7 +152,7 @@ count.
 supported platforms. `WorkerOverrides` can override either setting for new
 worker pools without changing the environment.
 
-- [API documentation](https://docs.rs/zarlib)
+- [API documentation](https://docs.rs/zarlib/latest/zarlib/)
 - [Developer guide](https://github.com/brmmm3/zar-rs/blob/master/doc/zarlib-developer-guide.md),
   including encryption, streaming, progress callbacks, and configuration
 - [Bindings overview](../doc/bindings.md) for shared runtime and portability notes

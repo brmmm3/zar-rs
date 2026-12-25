@@ -4,7 +4,7 @@
 [![PyPI](https://img.shields.io/pypi/v/pyzarlib?style=flat-square&logo=pypi&logoColor=white&cacheSeconds=60)](https://pypi.org/project/pyzarlib/)
 [![Downloads](https://img.shields.io/github/downloads/brmmm3/zar-rs/total?style=flat-square&logo=github)](https://github.com/brmmm3/zar-rs/releases)
 [![CI](https://github.com/brmmm3/zar-rs/actions/workflows/ci.yml/badge.svg?branch=0.22.0)](https://github.com/brmmm3/zar-rs/actions/workflows/ci.yml)
-[![docs.rs](https://img.shields.io/badge/docs.rs-zarlib-4c8bfd?logo=docs.rs&style=flat-square)](https://docs.rs/zarlib)
+[![docs.rs](https://img.shields.io/badge/docs.rs-zarlib-4c8bfd?logo=docs.rs&style=flat-square)](https://docs.rs/zarlib/latest/zarlib/)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square)](LICENSE-MIT)
 
 <a href="https://www.emerged.app/p/zar?ref=badge" target="_blank" rel="noopener"><img src="https://www.emerged.app/api/badge/zar" alt="ZAR — Featured on Emerged" width="232" height="52"></a>
