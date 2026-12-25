@@ -57,7 +57,7 @@ zeroize.workspace = true
 rayon.workspace = true
 fancy-regex = "0.22.0"
 bzip2 = { version = "0.6.1", optional = true }
-lzma-turbo = { version = "0.12.4", default-features = false, optional = true, features = [
+lzma-turbo = { path = "../vendor/lzma-turbo", version = "0.12.4", default-features = false, optional = true, features = [
     "std",
     "asm",
     "xz",

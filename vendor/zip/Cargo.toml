@@ -237,6 +237,7 @@ optional = true
 package = "jiff"
 
 [dependencies.lzma-turbo]
+path = "../lzma-turbo"
 version = "0.12.4"
 features = [
     "std",
@@ -246,9 +247,6 @@ features = [
 ]
 optional = true
 default-features = false
-
-[patch.crates-io]
-lzma-turbo = { path = "../lzma-turbo" }
 
 [dependencies.memchr]
 version = "2.7"
