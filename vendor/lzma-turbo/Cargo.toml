@@ -16,6 +16,8 @@ name = "lzma-turbo"
 version = "0.12.4"
 build = false
 exclude = [
+    ".cargo_vcs_info.json",
+    "Cargo.toml.orig",
     ".github/",
     ".githooks/",
     ".gitleaks.toml",
