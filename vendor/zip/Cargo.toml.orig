@@ -43,7 +43,7 @@ zeroize = { version = "1.9", features = ["derive"] }
 zstd = { version = "^0.14.4", optional = true, default-features = false }
 zopfli = { version = "^0.8.3", optional = true }
 deflate64 = { version = "^0.1.10", optional = true }
-lzma-turbo = { version = "0.12.4", optional = true, default-features = false, features = ["std", "asm", "enc", "xz"] }
+lzma-turbo = { path = "../lzma-turbo", version = "0.12.4", optional = true, default-features = false, features = ["std", "asm", "enc", "xz"] }
 bitstream-io = { version = "4.9", optional = true }
 # Only the path parsing is used, which doesn't need std.
 typed-path = { version = "0.13", default-features = false }
@@ -208,8 +208,4 @@ required-features = ["aes-crypto"]
 name = "extract"
 harness = false
 required-features = ["rayon"]
-
-
-[patch.crates-io]
-lzma-turbo = { path = "../lzma-turbo" }
 
