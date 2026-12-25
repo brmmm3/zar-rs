@@ -37,6 +37,56 @@ class FileManagerContextTests(unittest.TestCase):
         self.assertIn("System.FileExtension:=.zip", filter_line)
         self.assertNotIn("System.ItemType:=directory", filter_line)
 
+    def test_windows_external_archive_context_actions(self):
+        installer = (
+            run_packaging.ROOT / "packaging/windows/zar-rs.iss"
+        ).read_text(encoding="utf-8")
+        self.assertEqual(installer.count('ValueData: "Create ZAR Archive..."'), 2)
+        self.assertNotIn('ValueData: "Create Archive..."', installer)
+        self.assertEqual(installer.count('ValueData: "Convert to";'), 2)
+        self.assertEqual(
+            installer.count('--shell-create-server --context create"'), 2
+        )
+
+        formats = [
+            ("zip", "zip", "CreateZipVerbClsid", "01zip"),
+            ("7z", "7z", "Create7zVerbClsid", "02-7z"),
+            ("tar.gz", "tar-gz", "CreateTarGzVerbClsid", "03-tar-gz"),
+            ("tar.xz", "tar-xz", "CreateTarXzVerbClsid", "04-tar-xz"),
+            ("rar", "rar", "CreateRarVerbClsid", "05-rar"),
+        ]
+        for label, action, clsid, key in formats:
+            with self.subTest(format=label):
+                self.assertEqual(
+                    installer.count(f'ValueData: "Create {label} Archive"'), 2
+                )
+                self.assertEqual(installer.count(f'ValueData: "{label} Archive"'), 2)
+                self.assertEqual(
+                    installer.count(f"05create-{action}\\DropTarget"), 2
+                )
+                self.assertEqual(
+                    installer.count(
+                        f"--shell-create-server --context create-{action}"
+                    ),
+                    2,
+                )
+                self.assertEqual(installer.count(f"--context export-{action}"), 2)
+                self.assertEqual(installer.count(f"#define {clsid} "), 1)
+                self.assertIn(f"06convert-to\\shell\\{key}", installer)
+
+        convert_entries = [
+            entry for entry in installer.split("Root: ")
+            if "06convert-to\\shell\\" in entry.splitlines()[0]
+            and 'ValueName: "MUIVerb"' in entry
+        ]
+        self.assertEqual(len(convert_entries), 10)
+        self.assertEqual(
+            installer.count(
+                'ValueName: "AppliesTo"; ValueData: "{#ZarArchiveAppliesTo}"'
+            ),
+            12,
+        )
+
     def test_context_dispatch_preserves_selection_and_reports_failure(self):
         helper = run_packaging.ROOT / "packaging/context-action.sh"
         with tempfile.TemporaryDirectory() as temp:

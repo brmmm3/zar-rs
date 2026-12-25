@@ -33,6 +33,10 @@
   - Extracts the archive into a sibling folder named after the archive.
 - `--context test -- <archive.zar>`:
   - Opens the test archive dialog directly.
+- `--context create-zip|create-7z|create-tar-gz|create-tar-xz|create-rar -- <paths...>`:
+  - Creates the selected external format directly from all paths, without an intermediate ZAR archive, in a standalone cancellable progress window.
+- `--context export-zip|export-7z|export-tar-gz|export-tar-xz|export-rar -- <archive.zar>`:
+  - Exports one ZAR archive to the selected external format with a progress window; encrypted inputs use the password dialog first.
 
 ## Architecture & Code Structure
 - **App State**: `ZargApp` (`ui.rs`) implements `eframe::App` and manages the main window, background worker thread channels (`mpsc`), selection, and staging caches.

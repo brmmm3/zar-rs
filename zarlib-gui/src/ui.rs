@@ -300,6 +300,104 @@ struct ArchiveSelectionBand {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContextArchiveFormat {
+    Zip,
+    SevenZip,
+    TarGz,
+    TarXz,
+    Rar,
+}
+
+impl ContextArchiveFormat {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Zip => "zip",
+            Self::SevenZip => "7z",
+            Self::TarGz => "tar.gz",
+            Self::TarXz => "tar.xz",
+            Self::Rar => "rar",
+        }
+    }
+
+    #[cfg(windows)]
+    pub const fn create_action(self) -> &'static str {
+        match self {
+            Self::Zip => "create-zip",
+            Self::SevenZip => "create-7z",
+            Self::TarGz => "create-tar-gz",
+            Self::TarXz => "create-tar-xz",
+            Self::Rar => "create-rar",
+        }
+    }
+
+    const fn export_format(self) -> operations::ExportFormat {
+        match self {
+            Self::Zip => operations::ExportFormat::Zip,
+            Self::SevenZip => operations::ExportFormat::SevenZip,
+            Self::TarGz | Self::TarXz => operations::ExportFormat::Tar,
+            Self::Rar => operations::ExportFormat::Rar,
+        }
+    }
+
+    const fn compression_method(self) -> operations::ExportCompressionMethod {
+        match self {
+            Self::Zip => operations::ExportCompressionMethod::Deflate,
+            Self::SevenZip => operations::ExportCompressionMethod::Lzma2,
+            Self::TarGz => operations::ExportCompressionMethod::Gzip,
+            Self::TarXz => operations::ExportCompressionMethod::Xz,
+            Self::Rar => operations::ExportCompressionMethod::Rar,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StandaloneOperation {
+    ConvertToZar,
+    CreateExternal(ContextArchiveFormat),
+    ExportExternal(ContextArchiveFormat),
+}
+
+impl StandaloneOperation {
+    const fn window_title(self) -> &'static str {
+        match self {
+            Self::ConvertToZar => "Convert to ZAR",
+            Self::CreateExternal(ContextArchiveFormat::Zip) => "Create zip Archive",
+            Self::CreateExternal(ContextArchiveFormat::SevenZip) => "Create 7z Archive",
+            Self::CreateExternal(ContextArchiveFormat::TarGz) => "Create tar.gz Archive",
+            Self::CreateExternal(ContextArchiveFormat::TarXz) => "Create tar.xz Archive",
+            Self::CreateExternal(ContextArchiveFormat::Rar) => "Create rar Archive",
+            Self::ExportExternal(ContextArchiveFormat::Zip) => "Convert to zip Archive",
+            Self::ExportExternal(ContextArchiveFormat::SevenZip) => "Convert to 7z Archive",
+            Self::ExportExternal(ContextArchiveFormat::TarGz) => "Convert to tar.gz Archive",
+            Self::ExportExternal(ContextArchiveFormat::TarXz) => "Convert to tar.xz Archive",
+            Self::ExportExternal(ContextArchiveFormat::Rar) => "Convert to rar Archive",
+        }
+    }
+
+    fn heading(self) -> String {
+        match self {
+            Self::ConvertToZar => "Converting to ZAR...".to_owned(),
+            Self::CreateExternal(format) => format!("Creating {} Archive...", format.label()),
+            Self::ExportExternal(format) => {
+                format!("Converting to {} Archive...", format.label())
+            }
+        }
+    }
+
+    const fn busy_message(self) -> &'static str {
+        match self {
+            Self::ConvertToZar | Self::ExportExternal(_) => "Converting...",
+            Self::CreateExternal(_) => "Creating...",
+        }
+    }
+}
+
+struct ContextExport {
+    output: PathBuf,
+    format: ContextArchiveFormat,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContextAction {
     Create,
     Add,
@@ -311,6 +409,8 @@ pub enum ContextAction {
     ExtractToFolder,
     Test,
     ConvertToZar,
+    CreateExternal(ContextArchiveFormat),
+    ExportExternal(ContextArchiveFormat),
 }
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
@@ -1291,6 +1391,28 @@ fn password_set(passwords: &BTreeMap<[u8; 4], String>, default: Option<&str>) ->
     result
 }
 
+fn open_password_rows(
+    commits: Vec<operations::CommitInfo>,
+    default_password: &str,
+) -> Vec<OpenPasswordRow> {
+    commits
+        .into_iter()
+        .map(|commit| {
+            let encrypted = commit.header_encrypted || commit.data_encrypted;
+            OpenPasswordRow {
+                id: commit.id,
+                name: commit.name,
+                encrypted,
+                password: if encrypted {
+                    default_password.to_owned()
+                } else {
+                    String::new()
+                },
+            }
+        })
+        .collect()
+}
+
 fn commit_field_update<'a>(original: Option<&str>, edited: &'a str) -> operations::CommitField<'a> {
     if original.unwrap_or_default() == edited {
         operations::CommitField::Unchanged
@@ -1813,7 +1935,8 @@ pub struct ZargApp {
     exit_requested: bool,
     extract_here_mode: bool,
     extract_to_mode: bool,
-    convert_to_zar_mode: bool,
+    standalone_operation: Option<StandaloneOperation>,
+    pending_context_export: Option<ContextExport>,
     centered_extract_here: bool,
     extract_here_password: Option<ExtractHerePasswordState>,
     report: Option<String>,
@@ -1965,7 +2088,8 @@ impl Default for ZargApp {
             exit_requested: false,
             extract_here_mode: false,
             extract_to_mode: false,
-            convert_to_zar_mode: false,
+            standalone_operation: None,
+            pending_context_export: None,
             centered_extract_here: false,
             extract_here_password: None,
             report: None,
@@ -2167,9 +2291,25 @@ impl ZargApp {
         self.extract_to_mode
     }
 
+    #[cfg(test)]
     #[must_use]
     pub fn is_convert_to_zar_mode(&self) -> bool {
-        self.convert_to_zar_mode
+        self.standalone_operation == Some(StandaloneOperation::ConvertToZar)
+    }
+
+    #[must_use]
+    pub fn is_standalone_progress_mode(&self) -> bool {
+        self.standalone_operation.is_some()
+    }
+
+    #[must_use]
+    pub fn standalone_window_title(&self) -> &'static str {
+        if self.extract_here_password.is_some() && self.pending_context_export.is_some() {
+            "Password Required"
+        } else {
+            self.standalone_operation
+                .map_or(crate::WINDOW_TITLE, StandaloneOperation::window_title)
+        }
     }
 
     #[must_use]
@@ -2211,8 +2351,59 @@ impl ZargApp {
             if candidates.is_empty() {
                 return Err("No supported archives found to convert.".to_owned());
             }
-            app.convert_to_zar_mode = true;
+            app.standalone_operation = Some(StandaloneOperation::ConvertToZar);
             app.start_convert_to_zar(candidates);
+            return Ok(app);
+        }
+        if let ContextAction::CreateExternal(format) = action {
+            if paths.is_empty() {
+                return Err("Select one or more files or folders first.".to_owned());
+            }
+            if let Some(path) = paths.iter().find(|path| !path.exists()) {
+                return Err(format!("Selected path does not exist: {}", path.display()));
+            }
+            let output = named_external_archive_path(&paths[0], format)?;
+            app.standalone_operation = Some(StandaloneOperation::CreateExternal(format));
+            app.start_create_external(output, paths, format);
+            return Ok(app);
+        }
+        if let ContextAction::ExportExternal(format) = action {
+            if paths.len() != 1 {
+                return Err("Select one ZAR archive first.".to_owned());
+            }
+            let archive = &paths[0];
+            if !archive.is_file()
+                || !archive
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("zar"))
+            {
+                return Err("Select a valid ZAR archive file first.".to_owned());
+            }
+            let archive = archive.to_string_lossy().into_owned();
+            let output = dialogs::export::path_with_format(
+                Path::new(&archive),
+                format.export_format(),
+                format.compression_method(),
+            );
+            app.archive = archive.clone();
+            app.read_archive = archive.clone();
+            app.standalone_operation = Some(StandaloneOperation::ExportExternal(format));
+            let commits = operations::info_archive(&archive, false)
+                .map_err(|error| format!("Cannot inspect archive commits: {error}"))?;
+            if commits
+                .iter()
+                .any(|commit| commit.header_encrypted || commit.data_encrypted)
+            {
+                app.extract_here_password = Some(ExtractHerePasswordState {
+                    rows: open_password_rows(commits, &app.default_password),
+                    result: None,
+                    error: None,
+                    busy: false,
+                });
+                app.pending_context_export = Some(ContextExport { output, format });
+            } else {
+                app.start_context_export(ContextExport { output, format });
+            }
             return Ok(app);
         }
         match action {
@@ -2369,12 +2560,14 @@ impl ZargApp {
                     | ContextAction::Add
                     | ContextAction::CreateNamed
                     | ContextAction::CompressToZar
-                    | ContextAction::ConvertToZar => {
-                        unreachable!()
-                    }
+                    | ContextAction::ConvertToZar
+                    | ContextAction::CreateExternal(_)
+                    | ContextAction::ExportExternal(_) => unreachable!(),
                 }
             }
-            ContextAction::ConvertToZar => unreachable!(),
+            ContextAction::ConvertToZar
+            | ContextAction::CreateExternal(_)
+            | ContextAction::ExportExternal(_) => unreachable!(),
         }
         Ok(app)
     }
@@ -2439,6 +2632,94 @@ impl ZargApp {
             let _ = events_tx.send(UiEvent::Finished(Ok(format!(
                 "Successfully converted {total} archive(s)."
             ))));
+        });
+    }
+
+    fn start_create_external(
+        &mut self,
+        output: PathBuf,
+        paths: Vec<PathBuf>,
+        format: ContextArchiveFormat,
+    ) {
+        let cancellation = Arc::new(AtomicBool::new(false));
+        let (events_tx, events_rx) = mpsc::channel();
+        let (answers_tx, _answers_rx) = mpsc::channel();
+        self.begin_worker_with_cancellation(
+            events_rx,
+            answers_tx,
+            &format!("Creating {} Archive...", format.label()),
+            Some(cancellation.clone()),
+        );
+        let target = output.display().to_string();
+        std::thread::spawn(move || {
+            let progress = ConvertProgress {
+                events: events_tx.clone(),
+                cancellation: cancellation.clone(),
+                last_status_update: Mutex::new(Some(Instant::now())),
+            };
+            let outcome = operations::create_external_archive_with_progress(
+                &output,
+                &paths,
+                operations::ExternalCreateOptions {
+                    compression_level: 6,
+                    compression_method: Some(format.compression_method()),
+                    seven_zip_filter: None,
+                    password: None,
+                    overwrite: false,
+                },
+                Some(&progress),
+                &FilterSet::default(),
+            )
+            .map(|()| format!("Created archive {target}"))
+            .map_err(|error| format!("Cannot create archive: {error}"));
+            finish_with_events(events_tx, outcome);
+        });
+    }
+
+    fn start_context_export(&mut self, pending: ContextExport) {
+        let ContextExport { output, format } = pending;
+        let archive = self.archive.clone();
+        let passwords = password_set(&self.archive_passwords, self.archive_password.as_deref());
+        let cancellation = Arc::new(AtomicBool::new(false));
+        let (events_tx, events_rx) = mpsc::channel();
+        let (answers_tx, _answers_rx) = mpsc::channel();
+        self.begin_worker_with_cancellation(
+            events_rx,
+            answers_tx,
+            &format!("Converting to {} Archive...", format.label()),
+            Some(cancellation.clone()),
+        );
+        let target = output.display().to_string();
+        std::thread::spawn(move || {
+            let progress = ConvertProgress {
+                events: events_tx.clone(),
+                cancellation: cancellation.clone(),
+                last_status_update: Mutex::new(Some(Instant::now())),
+            };
+            let outcome = operations::export_archive_with_progress_outcome(
+                &archive,
+                &output,
+                operations::ExportOptions {
+                    to: None,
+                    compression_level: 6,
+                    compression_method: Some(format.compression_method()),
+                    seven_zip_filter: None,
+                    password: None,
+                    overwrite: false,
+                    collision_policy: CollisionPolicy::Error,
+                    existing_policy: ExistingPolicy::Error,
+                },
+                &passwords,
+                Some(&progress),
+            )
+            .map(|outcome| match outcome {
+                operations::ExportOutcome::Exported => format!("Exported archive to {target}"),
+                operations::ExportOutcome::Skipped => {
+                    format!("Export skipped; destination exists: {target}")
+                }
+            })
+            .map_err(|error| format!("Cannot export archive: {error}"));
+            finish_with_events(events_tx, outcome);
         });
     }
 
@@ -2859,8 +3140,8 @@ impl ZargApp {
     }
 
     fn update_window_title(&mut self, context: &egui::Context) {
-        let title = if self.convert_to_zar_mode {
-            "Convert to ZAR".to_owned()
+        let title = if self.standalone_operation.is_some() {
+            self.standalone_window_title().to_owned()
         } else if self.extract_to_mode {
             let archive_name = Path::new(&self.archive)
                 .file_name()
@@ -2933,7 +3214,7 @@ impl ZargApp {
         self.progress_started = Some(Instant::now());
         self.progress_summary = operations::InputSummary::default();
         self.last_progress_message_update =
-            (self.extract_here_mode || self.convert_to_zar_mode).then(Instant::now);
+            (self.extract_here_mode || self.standalone_operation.is_some()).then(Instant::now);
         self.pending_progress_message = None;
         self.warnings.clear();
         self.worker = Some(WorkerChannels {
@@ -2944,7 +3225,7 @@ impl ZargApp {
     }
 
     fn update_progress_message(&mut self, message: String) {
-        if !self.extract_here_mode && !self.convert_to_zar_mode {
+        if !self.extract_here_mode && self.standalone_operation.is_none() {
             self.progress_message = message;
             return;
         }
@@ -5760,7 +6041,8 @@ impl ZargApp {
                             }
                             if self.extract_to_mode {
                                 self.exit_requested = true;
-                            } else if self.extract_here_mode || self.convert_to_zar_mode {
+                            } else if self.extract_here_mode || self.standalone_operation.is_some()
+                            {
                                 self.exit_requested = self.warnings.is_empty();
                             }
                         }
@@ -5776,7 +6058,7 @@ impl ZargApp {
                                 self.report = None;
                                 if self.extract_here_mode
                                     || self.extract_to_mode
-                                    || self.convert_to_zar_mode
+                                    || self.standalone_operation.is_some()
                                 {
                                     self.exit_requested = true;
                                 }
@@ -8421,7 +8703,7 @@ impl eframe::App for ZargApp {
             }
         } else if !self.extract_here_mode
             && !self.extract_to_mode
-            && !self.convert_to_zar_mode
+            && self.standalone_operation.is_none()
             && let Err(error) = self.current_settings().save()
         {
             eprintln!("zarg: could not save settings: {error}");
@@ -8441,7 +8723,7 @@ impl eframe::App for ZargApp {
         let window_rect = ui.max_rect();
         self.drop_target = None;
 
-        if self.convert_to_zar_mode {
+        if self.standalone_operation.is_some() {
             self.center_extract_here_window(&context);
             if context.input(|input| input.viewport().close_requested()) {
                 if let Some(worker) = &self.worker
@@ -8452,16 +8734,21 @@ impl eframe::App for ZargApp {
                 self.exit_requested = true;
             }
             self.apply_control_size(&context);
-            self.poll_worker(&context);
-            if self.busy {
-                context.request_repaint_after(Duration::from_millis(16));
+            self.poll_default_password();
+            if self.extract_here_password.is_some() {
+                self.render_extract_here_password_dialog(ui);
+            } else {
+                self.poll_worker(&context);
+                if self.busy {
+                    context.request_repaint_after(Duration::from_millis(16));
+                }
+                self.render_standalone_progress_dialog(ui);
             }
-            self.render_convert_to_zar_dialog(ui);
             self.render_operation_error_dialog(&context);
             #[cfg(windows)]
             crate::windows_move::install_viewports(_frame);
             self.update_window_title(&context);
-            if !self.busy && self.report.is_none() {
+            if !self.busy && self.report.is_none() && self.extract_here_password.is_none() {
                 self.exit_requested = true;
             }
             if self.exit_requested {
@@ -9324,6 +9611,18 @@ fn named_archive_path(input: &std::path::Path) -> Result<PathBuf, String> {
         .to_path_buf();
     archive.push(format!("{}.zar", name.to_string_lossy()));
     Ok(archive)
+}
+
+fn named_external_archive_path(
+    input: &Path,
+    format: ContextArchiveFormat,
+) -> Result<PathBuf, String> {
+    let archive = named_archive_path(input)?;
+    Ok(dialogs::export::path_with_format(
+        &archive,
+        format.export_format(),
+        format.compression_method(),
+    ))
 }
 
 fn archive_folder_destination(archive: &std::path::Path) -> Result<PathBuf, String> {

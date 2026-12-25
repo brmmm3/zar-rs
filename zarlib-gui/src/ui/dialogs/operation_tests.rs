@@ -2696,7 +2696,9 @@ fn standalone_operation_dialogs_render_progress_and_escape_states() {
     let texts = render_texts(&mut app, |app, ui| app.render_extract_here_dialog(ui));
     assert!(texts.iter().any(|text| text == "Done"));
 
-    let texts = render_texts(&mut app, |app, ui| app.render_convert_to_zar_dialog(ui));
+    let texts = render_texts(&mut app, |app, ui| {
+        app.render_standalone_progress_dialog(ui)
+    });
     assert!(texts.iter().any(|text| text == "Converting to ZAR..."));
     assert!(texts.iter().any(|text| text == "Done"));
     assert!(texts.iter().any(|text| text == "Close"));

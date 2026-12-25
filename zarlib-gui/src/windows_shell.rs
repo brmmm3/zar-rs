@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::ui::{ContextAction, ContextArchiveFormat};
 use windows::Win32::Foundation::{
     CLASS_E_NOAGGREGATION, E_FAIL, E_INVALIDARG, E_POINTER, E_UNEXPECTED, POINTL,
 };
@@ -25,7 +26,24 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{self as windows_core, GUID, IUnknown, Interface, PCWSTR, Ref, implement, w};
 
 const CREATE_VERB_CLSID: GUID = GUID::from_u128(0xb3c0ce8e_5f37_43c2_a0b8_3cc65cd40939);
+const CREATE_ZIP_VERB_CLSID: GUID = GUID::from_u128(0xb3c0ce8e_5f37_43c2_a0b8_3cc65cd40940);
+const CREATE_7Z_VERB_CLSID: GUID = GUID::from_u128(0xb3c0ce8e_5f37_43c2_a0b8_3cc65cd40941);
+const CREATE_TAR_GZ_VERB_CLSID: GUID = GUID::from_u128(0xb3c0ce8e_5f37_43c2_a0b8_3cc65cd40942);
+const CREATE_TAR_XZ_VERB_CLSID: GUID = GUID::from_u128(0xb3c0ce8e_5f37_43c2_a0b8_3cc65cd40943);
+const CREATE_RAR_VERB_CLSID: GUID = GUID::from_u128(0xb3c0ce8e_5f37_43c2_a0b8_3cc65cd40944);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+
+fn create_clsid(action: ContextAction) -> windows_core::Result<GUID> {
+    match action {
+        ContextAction::Create => Ok(CREATE_VERB_CLSID),
+        ContextAction::CreateExternal(ContextArchiveFormat::Zip) => Ok(CREATE_ZIP_VERB_CLSID),
+        ContextAction::CreateExternal(ContextArchiveFormat::SevenZip) => Ok(CREATE_7Z_VERB_CLSID),
+        ContextAction::CreateExternal(ContextArchiveFormat::TarGz) => Ok(CREATE_TAR_GZ_VERB_CLSID),
+        ContextAction::CreateExternal(ContextArchiveFormat::TarXz) => Ok(CREATE_TAR_XZ_VERB_CLSID),
+        ContextAction::CreateExternal(ContextArchiveFormat::Rar) => Ok(CREATE_RAR_VERB_CLSID),
+        _ => Err(E_INVALIDARG.into()),
+    }
+}
 
 struct ServerState {
     objects: AtomicUsize,
@@ -62,6 +80,7 @@ impl ServerState {
 #[implement(IClassFactory)]
 struct CreateFactory {
     state: Arc<ServerState>,
+    action: ContextAction,
 }
 
 impl IClassFactory_Impl for CreateFactory_Impl {
@@ -82,6 +101,7 @@ impl IClassFactory_Impl for CreateFactory_Impl {
         self.state.objects.fetch_add(1, Ordering::SeqCst);
         let target: IDropTarget = CreateTarget {
             state: self.state.clone(),
+            action: self.action,
         }
         .into();
         unsafe { target.query(iid, result).ok() }
@@ -109,6 +129,7 @@ impl IClassFactory_Impl for CreateFactory_Impl {
 #[implement(IDropTarget)]
 struct CreateTarget {
     state: Arc<ServerState>,
+    action: ContextAction,
 }
 
 impl Drop for CreateTarget {
@@ -159,7 +180,7 @@ impl IDropTarget_Impl for CreateTarget_Impl {
         }
         unsafe { *effect = DROPEFFECT(0) };
         self.state.touch();
-        let result = create_from_selection(data);
+        let result = create_from_selection(data, self.action);
         match result {
             Ok(()) => {
                 unsafe { *effect = DROPEFFECT_COPY };
@@ -173,11 +194,14 @@ impl IDropTarget_Impl for CreateTarget_Impl {
     }
 }
 
-fn create_from_selection(data: Ref<IDataObject>) -> windows_core::Result<()> {
+fn create_from_selection(
+    data: Ref<IDataObject>,
+    action: ContextAction,
+) -> windows_core::Result<()> {
     let paths = selection_paths(data)?;
     let executable = std::env::current_exe()
         .map_err(|error| windows_core::Error::new(E_FAIL, error.to_string()))?;
-    create_command(executable, &paths)
+    create_command(executable, &paths, action)?
         .spawn()
         .map_err(|error| windows_core::Error::new(E_FAIL, error.to_string()))?;
     Ok(())
@@ -207,10 +231,19 @@ fn paths_from_items(items: &IShellItemArray) -> windows_core::Result<Vec<PathBuf
     Ok(paths)
 }
 
-fn create_command(executable: PathBuf, paths: &[PathBuf]) -> std::process::Command {
+fn create_command(
+    executable: PathBuf,
+    paths: &[PathBuf],
+    action: ContextAction,
+) -> windows_core::Result<std::process::Command> {
+    let action = match action {
+        ContextAction::Create => "create",
+        ContextAction::CreateExternal(format) => format.create_action(),
+        _ => return Err(E_INVALIDARG.into()),
+    };
     let mut command = std::process::Command::new(executable);
-    command.args(["--context", "create", "--"]).args(paths);
-    command
+    command.args(["--context", action, "--"]).args(paths);
+    Ok(command)
 }
 
 pub fn show_error(message: &str) {
@@ -225,14 +258,14 @@ pub fn show_error(message: &str) {
     }
 }
 
-pub fn run() -> windows_core::Result<()> {
+pub fn run(action: ContextAction) -> windows_core::Result<()> {
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
-    let result = run_initialized();
+    let result = run_initialized(action);
     unsafe { CoUninitialize() };
     result
 }
 
-fn run_initialized() -> windows_core::Result<()> {
+fn run_initialized(action: ContextAction) -> windows_core::Result<()> {
     let state = Arc::new(ServerState {
         objects: AtomicUsize::new(0),
         locks: AtomicUsize::new(0),
@@ -240,15 +273,12 @@ fn run_initialized() -> windows_core::Result<()> {
     });
     let factory: IClassFactory = CreateFactory {
         state: state.clone(),
+        action,
     }
     .into();
+    let clsid = create_clsid(action)?;
     let registration = unsafe {
-        CoRegisterClassObject(
-            &CREATE_VERB_CLSID,
-            &factory,
-            CLSCTX_LOCAL_SERVER,
-            REGCLS_MULTIPLEUSE,
-        )?
+        CoRegisterClassObject(&clsid, &factory, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE)?
     };
     let timer = unsafe { SetTimer(None, 0, 1000, None) };
     let result = if timer == 0 {
@@ -330,7 +360,7 @@ mod tests {
         let paths = paths_from_items(&array)?;
         assert_eq!(paths, expected);
 
-        let command = create_command(PathBuf::from("zarg.exe"), &paths);
+        let command = create_command(PathBuf::from("zarg.exe"), &paths, ContextAction::Create)?;
         let args: Vec<_> = command.get_args().collect();
         assert_eq!(&args[..3], ["--context", "create", "--"]);
         assert_eq!(
@@ -346,6 +376,48 @@ mod tests {
     }
 
     #[test]
+    fn shell_create_commands_select_the_requested_format() -> windows_core::Result<()> {
+        let paths = [PathBuf::from("selected file")];
+        for (action, name, clsid) in [
+            (ContextAction::Create, "create", CREATE_VERB_CLSID),
+            (
+                ContextAction::CreateExternal(ContextArchiveFormat::Zip),
+                "create-zip",
+                CREATE_ZIP_VERB_CLSID,
+            ),
+            (
+                ContextAction::CreateExternal(ContextArchiveFormat::SevenZip),
+                "create-7z",
+                CREATE_7Z_VERB_CLSID,
+            ),
+            (
+                ContextAction::CreateExternal(ContextArchiveFormat::TarGz),
+                "create-tar-gz",
+                CREATE_TAR_GZ_VERB_CLSID,
+            ),
+            (
+                ContextAction::CreateExternal(ContextArchiveFormat::TarXz),
+                "create-tar-xz",
+                CREATE_TAR_XZ_VERB_CLSID,
+            ),
+            (
+                ContextAction::CreateExternal(ContextArchiveFormat::Rar),
+                "create-rar",
+                CREATE_RAR_VERB_CLSID,
+            ),
+        ] {
+            let command = create_command(PathBuf::from("zarg.exe"), &paths, action)?;
+            let args: Vec<_> = command.get_args().collect();
+            assert_eq!(&args[..3], ["--context", name, "--"]);
+            assert_eq!(args[3], paths[0].as_os_str());
+            assert_eq!(create_clsid(action)?, clsid);
+        }
+        assert!(create_command(PathBuf::from("zarg.exe"), &paths, ContextAction::Open).is_err());
+        assert!(create_clsid(ContextAction::Open).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn drop_target_reports_copy_effect_and_rejects_null_outputs() -> windows_core::Result<()> {
         let state = Arc::new(ServerState {
             objects: AtomicUsize::new(0),
@@ -354,6 +426,7 @@ mod tests {
         });
         let factory: IClassFactory = CreateFactory {
             state: state.clone(),
+            action: ContextAction::Create,
         }
         .into();
         let target: IDropTarget = unsafe { factory.CreateInstance(None::<&IUnknown>)? };
@@ -437,6 +510,7 @@ mod tests {
         });
         let factory: IClassFactory = CreateFactory {
             state: state.clone(),
+            action: ContextAction::Create,
         }
         .into();
         let target: IDropTarget = unsafe { factory.CreateInstance(None::<&IUnknown>)? };

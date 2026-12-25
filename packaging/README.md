@@ -92,10 +92,17 @@ Use `/DSourceDir=target\<triple>\release` when building with `--target`, and
 `/DArch=arm64` for Windows on ARM. The installer can add `zarc` to the system
 `PATH` along with `zcopy`, create Start menu and desktop shortcuts, and register Explorer verbs
 for files, folders and `.zar` archives. Explorer passes multiple selections to
-the create actions. Verbs for opening and extracting archives appear only for supported archive formats
+the create actions. **Create ZAR Archive...** opens the new-archive dialog.
+**Create zip Archive**, **Create 7z Archive**, **Create tar.gz Archive**,
+**Create tar.xz Archive**, and **Create rar Archive** write those formats directly
+without an intermediate ZAR archive and show a cancellable progress dialog.
+Verbs for opening and extracting archives appear only for supported archive formats
 (`.zar`, `.zip`, `.7z`, `.rar`, `.iso`, `.tar`, `.tgz`, `.gz`, `.tbz2`, `.bz2`, `.txz`, `.xz`, `.tzst`, `.zst`), **Mount Archive** appears only for `.zar` archives,
 and **Convert to ZAR** converts selected archives into `.zar` archives beside the originals (appearing only for convertible archive formats: `.zip`, `.7z`, `.rar`, `.iso`, `.tar`, `.tgz`, `.gz`, `.tbz2`, `.bz2`, `.txz`, `.xz`, `.tzst`, `.zst`, and hidden for folders, `.zar`, and unsupported files).
-**Extract to archive folder** extracts `foo.zar` into a sibling folder named `foo`.
+For `.zar` files, the **Convert to** submenu exports to zip, 7z, tar.gz, tar.xz,
+or rar with a progress dialog; encrypted archives ask for their commit passwords first.
+Direct creation and conversion use compression level 6 and fail rather than overwrite an
+existing destination. **Extract to archive folder** extracts `foo.zar` into a sibling folder named `foo`.
 The `.zar` file icon is generated from the PNG MIME icon.
 
 ### Windows Package Manager
