@@ -1,4 +1,4 @@
-name: Packaging Linux Windows
+name: Packaging Deb Rpm Windows
 
 on:
   workflow_call:
@@ -66,40 +66,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        format: [deb, rpm, appimage, flatpak]
+        format: [deb, rpm]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
-      - name: Synchronize Flatpak source tag
-        if: matrix.format == 'flatpak'
-        env:
-          SOURCE_TAG: ${{ inputs.tag || github.ref_name }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ ! "$SOURCE_TAG" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo "Flatpak packaging requires a stable x.y.z source tag, got: $SOURCE_TAG" >&2
-            exit 1
-          fi
-          git fetch --no-tags origin "+refs/tags/${SOURCE_TAG}:refs/tags/${SOURCE_TAG}"
-          commit="$(git rev-parse --verify "${SOURCE_TAG}^{commit}")"
-          manifest=packaging/linux/io.github.brmmm3.Zarg.yml
-          sed -i -E \
-            -e "s/^(        tag: ).*/\\1${SOURCE_TAG}/" \
-            -e "s/^(        commit: ).*/\\1${commit}/" \
-            "$manifest"
-          [[ $(grep -c '^        tag: ' "$manifest") -eq 1 ]]
-          [[ $(grep -c '^        commit: ' "$manifest") -eq 1 ]]
-          manifest_tag="$(sed -n 's/^        tag: //p' "$manifest")"
-          manifest_commit="$(sed -n 's/^        commit: //p' "$manifest")"
-          if [[ "$manifest_tag" != "$SOURCE_TAG" || "$manifest_commit" != "$commit" ]]; then
-            echo "Flatpak source mismatch: $manifest_tag $manifest_commit != $SOURCE_TAG $commit" >&2
-            exit 1
-          fi
-          echo "Flatpak source $manifest_tag resolves to $manifest_commit"
       - name: Set source epoch
         shell: bash
         run: |
@@ -108,7 +81,7 @@ jobs:
           echo "SOURCE_DATE_EPOCH=$epoch" >> "$GITHUB_ENV"
       - name: Try draft release binaries for Linux packages
         id: draft-binaries
-        if: matrix.format == 'flatpak' || matrix.format == 'deb' || matrix.format == 'rpm'
+        if: matrix.format == 'deb' || matrix.format == 'rpm'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -140,7 +113,7 @@ jobs:
           tar -xzf reused/draft-release/zar-rs-linux-x86_64.tar.gz -C dist/reused
           binary_dir="$PWD/dist/reused/zar-rs-linux-x86_64"
           for binary in zarc zarg zarmount zarmcp; do
-            if [[ "$FORMAT" != flatpak && "$binary" == zarmcp ]]; then
+            if [[ "$binary" == zarmcp ]]; then
               continue
             fi
             if [[ ! -x "$binary_dir/$binary" ]]; then
@@ -150,12 +123,8 @@ jobs:
               exit 0
             fi
           done
-          if [[ "$FORMAT" == flatpak ]]; then
-            echo "FLATPAK_PREBUILT_DIR=$binary_dir" >> "$GITHUB_ENV"
-          else
-            echo "BIN_DIR=$binary_dir" >> "$GITHUB_ENV"
-            echo "SKIP_BUILD=1" >> "$GITHUB_ENV"
-          fi
+          echo "BIN_DIR=$binary_dir" >> "$GITHUB_ENV"
+          echo "SKIP_BUILD=1" >> "$GITHUB_ENV"
           echo "reused=true" >> "$GITHUB_OUTPUT"
           echo "Using draft release $RELEASE_TAG binaries for $FORMAT"
       - name: Download Linux binaries from successful same-commit CI run
@@ -176,20 +145,16 @@ jobs:
           mkdir -p dist/reused
           tar -xzf reused/zar-rs-linux-x86_64.tar.gz -C dist/reused
           binary_dir="$PWD/dist/reused/zar-rs-linux-x86_64"
-          if [[ "$FORMAT" == flatpak ]]; then
-            for binary in zarc zarg zarmount zarmcp; do
-              if [[ ! -x "$binary_dir/$binary" ]]; then
-                echo "Same-commit CI archive is missing executable $binary; Flatpak will compile from source"
-                exit 0
-              fi
-            done
-            echo "FLATPAK_PREBUILT_DIR=$binary_dir" >> "$GITHUB_ENV"
-          else
-            echo "BIN_DIR=$binary_dir" >> "$GITHUB_ENV"
-            echo "SKIP_BUILD=1" >> "$GITHUB_ENV"
-          fi
+          for binary in zarc zarg zarmount zarmcp; do
+            if [[ ! -x "$binary_dir/$binary" ]]; then
+              echo "Same-commit CI archive is missing executable $binary; will compile from source"
+              exit 0
+            fi
+          done
+          echo "BIN_DIR=$binary_dir" >> "$GITHUB_ENV"
+          echo "SKIP_BUILD=1" >> "$GITHUB_ENV"
       - name: Install Rust toolchain
-        if: matrix.format != 'flatpak' && steps.draft-binaries.outputs.reused != 'true' && steps.reuse.outcome != 'success'
+        if: steps.draft-binaries.outputs.reused != 'true' && steps.reuse.outcome != 'success'
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
         with:
           toolchain: 1.100.1
@@ -201,35 +166,7 @@ jobs:
           case "$FORMAT" in
             deb) sudo apt-get install -y libxcb1-dev ;;
             rpm) sudo apt-get install -y libxcb1-dev rpm ;;
-            appimage)
-              sudo apt-get install -y libxcb1-dev
-              sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2
-              curl -fsSL -o /tmp/appimagetool \
-                https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-              chmod +x /tmp/appimagetool
-              echo "APPIMAGETOOL=/tmp/appimagetool" >> "$GITHUB_ENV"
-              echo "APPIMAGE_EXTRACT_AND_RUN=1" >> "$GITHUB_ENV"
-              ;;
-            flatpak)
-              sudo apt-get install -y flatpak flatpak-builder
-              flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-              flatpak install --user -y flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 \
-                org.freedesktop.Sdk.Extension.rust-stable//26.08
-              ;;
           esac
-      - name: Set Flatpak baseline compiler flags
-        if: matrix.format == 'flatpak'
-        run: |
-          manifest=packaging/linux/io.github.brmmm3.Zarg.yml
-          if [[ $(grep -c '^    CARGO_HOME:' "$manifest") -ne 1 ]]; then
-            echo "Cannot locate the Flatpak build environment in $manifest" >&2
-            exit 1
-          fi
-          if grep -Eq '^    (RUSTFLAGS|CFLAGS|CXXFLAGS):' "$manifest"; then
-            echo "Flatpak manifest already defines compiler flags; review the baseline override" >&2
-            exit 1
-          fi
-          sed -i '/^    CARGO_HOME:/a\    RUSTFLAGS: "-C target-cpu=x86-64"\n    CFLAGS: "-march=x86-64"\n    CXXFLAGS: "-march=x86-64"' "$manifest"
       - name: Build package
         env:
           FORMAT: ${{ matrix.format }}
@@ -239,7 +176,7 @@ jobs:
         run: |
           packaging/linux/build-packages.sh "$FORMAT"
           shopt -s nullglob
-          packages=(dist/*.deb dist/*.rpm dist/*.AppImage dist/*.flatpak)
+          packages=(dist/*.deb dist/*.rpm)
           if [[ ${#packages[@]} -ne 1 ]]; then
             echo "Expected exactly one $FORMAT package" >&2
             exit 1
@@ -251,8 +188,6 @@ jobs:
           path: |
             dist/*.deb
             dist/*.rpm
-            dist/*.AppImage
-            dist/*.flatpak
           if-no-files-found: error
 
   windows-installer:
