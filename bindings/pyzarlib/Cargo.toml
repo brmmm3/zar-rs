@@ -1,5 +1,9 @@
 [package]
 name = "pyzarlib"
+description = "Python bindings for the ZAR archive library"
+documentation = "https://github.com/brmmm3/zar-rs/blob/master/bindings/pyzarlib/README.md"
+homepage = "https://brmmm3.github.io/zar-rs"
+repository = "https://github.com/brmmm3/zar-rs"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
