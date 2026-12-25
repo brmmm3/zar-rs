@@ -1004,9 +1004,9 @@ class PackagingDispatchTests(unittest.TestCase):
     @unittest.skipUnless(platform.system() == "Linux" and shutil.which("bash"), "requires Linux and bash")
     def test_linux_packages_reuse_draft_release_binaries_only_when_required_files_exist(self):
         workflows = (
-            ("packaging.yml", "Try draft release binaries for Linux packages", "zar-rs-linux-x86_64", "flatpak"),
-            ("packaging.yml", "Try draft release binaries for Linux packages", "zar-rs-linux-x86_64", "deb"),
-            ("packaging.yml", "Try draft release binaries for Linux packages", "zar-rs-linux-x86_64", "rpm"),
+            ("packaging-appimage-flatpak.yml", "Try draft release binaries for Linux packages", "zar-rs-linux-x86_64", "flatpak"),
+            ("packaging-deb-rpm-win.yml", "Try draft release binaries for Linux packages", "zar-rs-linux-x86_64", "deb"),
+            ("packaging-deb-rpm-win.yml", "Try draft release binaries for Linux packages", "zar-rs-linux-x86_64", "rpm"),
         )
         for workflow, step_name, archive_root, package_format in workflows:
             download = workflow_step(workflow, step_name)
@@ -1084,10 +1084,12 @@ class PackagingDispatchTests(unittest.TestCase):
                         self.assertFalse(github_env.exists())
 
     def test_windows_installer_checks_draft_binaries_before_build_fallback(self):
-        workflow = (run_packaging.ROOT / ".github/workflows/packaging.yml").read_text(
-            encoding="utf-8"
+        workflow = (
+            run_packaging.ROOT / ".github/workflows/packaging-deb-rpm-win.yml"
+        ).read_text(encoding="utf-8")
+        draft = workflow_step(
+            "packaging-deb-rpm-win.yml", "Try draft release Windows binaries"
         )
-        draft = workflow_step("packaging.yml", "Try draft release Windows binaries")
         self.assertIn("gh api --paginate", draft)
         self.assertIn("curl.exe", draft)
         self.assertIn("zarc.exe", draft)
@@ -1270,17 +1272,45 @@ class PackagingDispatchTests(unittest.TestCase):
                 {"PATH": "/tools", "SOURCE_DATE_EPOCH": "today"}
             )
 
-    def test_packaging_workflows_set_epoch_from_checked_out_commit(self):
+    def test_packaging_workflow_calls_all_platform_workflows(self):
         text = (
             run_packaging.ROOT / ".github/workflows/packaging.yml"
         ).read_text(encoding="utf-8")
-        self.assertEqual(text.count("- name: Set source epoch"), 2)
-        self.assertEqual(text.count('epoch="$(git show -s --format=%ct HEAD)"'), 1)
+        workflows = (
+            "packaging-deb-rpm-win.yml",
+            "packaging-macos.yml",
+            "packaging-appimage-flatpak.yml",
+        )
+        self.assertEqual(text.count("uses: ./.github/workflows/"), len(workflows))
+        for workflow in workflows:
+            self.assertIn(f"uses: ./.github/workflows/{workflow}", text)
+        self.assertEqual(text.count("tag: ${{ inputs.tag }}"), len(workflows))
+        self.assertEqual(
+            text.count("ci_run_id: ${{ inputs.ci_run_id }}"), len(workflows)
+        )
+        self.assertIn("needs: deb-rpm-win", text)
+        self.assertIn("actions: read", text)
+        self.assertIn("contents: write", text)
+
+    def test_packaging_workflows_set_epoch_from_checked_out_commit(self):
+        workflows = (
+            "packaging-deb-rpm-win.yml",
+            "packaging-macos.yml",
+            "packaging-appimage-flatpak.yml",
+        )
+        text = "\n".join(
+            (run_packaging.ROOT / ".github/workflows" / workflow).read_text(
+                encoding="utf-8"
+            )
+            for workflow in workflows
+        )
+        self.assertEqual(text.count("- name: Set source epoch"), 4)
+        self.assertEqual(text.count('epoch="$(git show -s --format=%ct HEAD)"'), 3)
         self.assertEqual(text.count("$epoch = git show -s --format=%ct HEAD"), 1)
         self.assertEqual(
             text.count('echo "SOURCE_DATE_EPOCH=$epoch" >> "$GITHUB_ENV"')
             + text.count('"SOURCE_DATE_EPOCH=$epoch" >> $env:GITHUB_ENV'),
-            2,
+            4,
         )
 
     def test_runs_only_the_current_operating_system_branch(self):

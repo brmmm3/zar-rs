@@ -1,0 +1,58 @@
+name: Packaging
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Stable source tag (x.y.z) with existing x86-64 assets
+        required: false
+        type: string
+        default: ""
+      ci_run_id:
+        description: Run containing same-commit CI binaries
+        required: false
+        type: string
+        default: ""
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable source tag (x.y.z) with existing x86-64 assets
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  deb-rpm-win:
+    name: Deb, RPM and Windows packages
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/packaging-deb-rpm-win.yml
+    with:
+      tag: ${{ inputs.tag }}
+      ci_run_id: ${{ inputs.ci_run_id }}
+
+  macos:
+    name: macOS packages
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/packaging-macos.yml
+    with:
+      tag: ${{ inputs.tag }}
+      ci_run_id: ${{ inputs.ci_run_id }}
+
+  appimage-flatpak:
+    name: AppImage and Flatpak packages
+    # Avoid overlapping caller-based concurrency groups and package-* artifacts.
+    needs: deb-rpm-win
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/packaging-appimage-flatpak.yml
+    with:
+      tag: ${{ inputs.tag }}
+      ci_run_id: ${{ inputs.ci_run_id }}

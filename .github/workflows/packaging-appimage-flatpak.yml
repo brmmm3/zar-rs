@@ -1,4 +1,4 @@
-name: Packaging Linux Windows
+name: Packaging AppImage Flatpak
 
 on:
   workflow_call:
@@ -66,7 +66,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        format: [deb, rpm, appimage, flatpak]
+        format: [appimage, flatpak]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -108,7 +108,7 @@ jobs:
           echo "SOURCE_DATE_EPOCH=$epoch" >> "$GITHUB_ENV"
       - name: Try draft release binaries for Linux packages
         id: draft-binaries
-        if: matrix.format == 'flatpak' || matrix.format == 'deb' || matrix.format == 'rpm'
+        if: matrix.format == 'flatpak'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -199,8 +199,6 @@ jobs:
         run: |
           sudo apt-get update
           case "$FORMAT" in
-            deb) sudo apt-get install -y libxcb1-dev ;;
-            rpm) sudo apt-get install -y libxcb1-dev rpm ;;
             appimage)
               sudo apt-get install -y libxcb1-dev
               sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2
@@ -239,7 +237,7 @@ jobs:
         run: |
           packaging/linux/build-packages.sh "$FORMAT"
           shopt -s nullglob
-          packages=(dist/*.deb dist/*.rpm dist/*.AppImage dist/*.flatpak)
+          packages=(dist/*.AppImage dist/*.flatpak)
           if [[ ${#packages[@]} -ne 1 ]]; then
             echo "Expected exactly one $FORMAT package" >&2
             exit 1
@@ -249,8 +247,6 @@ jobs:
         with:
           name: package-${{ matrix.format }}
           path: |
-            dist/*.deb
-            dist/*.rpm
             dist/*.AppImage
             dist/*.flatpak
           if-no-files-found: error
