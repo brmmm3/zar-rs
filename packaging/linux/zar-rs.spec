@@ -43,6 +43,7 @@ cp -a %{stage_dir}/. %{buildroot}/
 /usr/share/kio/servicemenus/zarg-archives.desktop
 /usr/share/kio/servicemenus/zarg-zar.desktop
 /usr/share/kio/servicemenus/zarg-convert.desktop
+/usr/share/kio/servicemenus/zarg-export.desktop
 /usr/share/mime/packages/zar-rs.xml
 /usr/libexec/zar-rs/nautilus-script
 /usr/libexec/zar-rs/zar-rs-limit-nofile

@@ -7,7 +7,12 @@ case "$(basename "$0")" in
     "ZAR - Extract to...") action=extract-to ;;
     "ZAR - Extract to archive folder") action=extract-to-folder ;;
     "ZAR - Test Archive") action=test ;;
-    "ZAR - Create Archive...") action=create ;;
+    "ZAR - Create ZAR Archive...") action=create ;;
+    "ZAR - Create zip Archive") action=create-zip ;;
+    "ZAR - Create 7z Archive") action=create-7z ;;
+    "ZAR - Create tar.gz Archive") action=create-tar-gz ;;
+    "ZAR - Create tar.xz Archive") action=create-tar-xz ;;
+    "ZAR - Create rar Archive") action=create-rar ;;
     "ZAR - Convert to ZAR") action=convert-to-zar ;;
     "ZAR - Mount Archive") action=mount ;;
     *) echo "Unknown ZAR Nautilus action." >&2; exit 2 ;;

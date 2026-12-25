@@ -116,8 +116,20 @@ class FileManagerContextTests(unittest.TestCase):
                 (root / "Grüße.zar.log").read_text().splitlines(),
                 ["--context", "create", "--", *paths],
             )
+            for action in ("create-zip", "create-7z", "create-tar-gz",
+                           "create-tar-xz", "create-rar"):
+                with self.subTest(action=action):
+                    subprocess.run(
+                        ["sh", str(helper), str(fake), str(fake), action, *paths],
+                        env=env, check=True,
+                    )
+                    self.assertEqual(
+                        (root / "Grüße.zar.log").read_text().splitlines(),
+                        ["--context", action, "--", *paths],
+                    )
             for action in ("open", "extract-here", "extract-to", "extract-to-folder",
-                           "test", "convert-to-zar", "mount"):
+                           "test", "convert-to-zar", "export-zip", "export-7z",
+                           "export-tar-gz", "export-tar-xz", "export-rar", "mount"):
                 with self.subTest(action=action):
                     subprocess.run(
                         ["sh", str(helper), str(fake), str(fake), action, *paths],
@@ -224,19 +236,24 @@ class FileManagerContextTests(unittest.TestCase):
             helper = root / "zarg-context"
             shutil.copyfile(run_packaging.ROOT / "packaging/context-action.sh", helper)
             helper.chmod(0o755)
-            action = root / "ZAR - Create Archive..."
-            action.symlink_to(source)
             paths = ["/tmp/first file", "/tmp/Grüße folder"]
             env = os.environ | {
                 "PATH": f"{root}:{os.environ['PATH']}",
                 "TEST_LOG": str(root),
                 "NAUTILUS_SCRIPT_SELECTED_FILE_PATHS": "\n".join(paths),
             }
-            subprocess.run(["sh", str(action)], env=env, check=True)
-            self.assertEqual(
-                (root / "Grüße folder.log").read_text().splitlines(),
-                ["--context", "create", "--", *paths],
-            )
+            for name, action_name in (
+                ("ZAR - Create ZAR Archive...", "create"),
+                ("ZAR - Create zip Archive", "create-zip"),
+            ):
+                with self.subTest(action=action_name):
+                    action = root / name
+                    action.symlink_to(source)
+                    subprocess.run(["sh", str(action)], env=env, check=True)
+                    self.assertEqual(
+                        (root / "Grüße folder.log").read_text().splitlines(),
+                        ["--context", action_name, "--", *paths],
+                    )
 
     @unittest.skipUnless(shutil.which("dpkg-deb"), "requires dpkg-deb")
     def test_deb_contains_context_menus_and_dispatcher(self):
@@ -276,13 +293,35 @@ class FileManagerContextTests(unittest.TestCase):
             subprocess.run(["dpkg-deb", "-e", str(package), str(control)], check=True)
             postinst = (control / "postinst").read_text(encoding="utf-8")
             self.assertIn("/usr/libexec/zar-rs/zar-rs-limit-nofile", postinst)
-            for name in ("files", "archives", "zar", "convert"):
+            for name in ("files", "archives", "zar", "convert", "export"):
                 self.assertTrue(
                     (extracted / f"usr/share/kio/servicemenus/zarg-{name}.desktop").is_file()
                 )
-            for title in ("Extract to archive folder", "Test Archive"):
+            for title in (
+                "Create ZAR Archive...",
+                "Create zip Archive",
+                "Create 7z Archive",
+                "Create tar.gz Archive",
+                "Create tar.xz Archive",
+                "Create rar Archive",
+                "Extract to archive folder",
+                "Test Archive",
+            ):
                 self.assertTrue(
                     (extracted / f"usr/share/nautilus/scripts/ZAR - {title}").is_symlink()
+                )
+            self.assertFalse(
+                (extracted / "usr/share/nautilus/scripts/ZAR - Create Archive...").exists()
+            )
+            for title in (
+                "Convert to - zip Archive",
+                "Convert to - 7z Archive",
+                "Convert to - tar.gz Archive",
+                "Convert to - tar.xz Archive",
+                "Convert to - rar Archive",
+            ):
+                self.assertFalse(
+                    (extracted / f"usr/share/nautilus/scripts/ZAR - {title}").exists()
                 )
             self.assertFalse(
                 (extracted / "usr/share/nautilus/scripts/ZAR - Convert to ZAR").exists()
@@ -296,9 +335,10 @@ class FileManagerContextTests(unittest.TestCase):
             def __init__(self, **kwargs):
                 self.kwargs = kwargs
 
-            def connect(self, _signal, callback, paths):
+            def connect(self, _signal, callback, paths, *args):
                 self.callback = callback
                 self.paths = paths
+                self.extra_args = args
 
         class FakeFile:
             def __init__(self, path, is_directory=False):
@@ -356,6 +396,36 @@ class FileManagerContextTests(unittest.TestCase):
             ],
             start_new_session=True,
         )
+        self.assertEqual(
+            provider.get_file_items(
+                [FakeFile("/tmp/archive.zar"), FakeFile("/tmp/archive.zip")]
+            ),
+            [],
+        )
+        items = provider.get_file_items(
+            [FakeFile("/tmp/archive.ZAR"), FakeFile("/tmp/backup.zar")]
+        )
+        self.assertEqual(
+            [item.kwargs["label"] for item in items],
+            [label for _, label, _, _ in module.EXPORT_ACTIONS],
+        )
+        for item, (_, _, _, action) in zip(items, module.EXPORT_ACTIONS):
+            self.assertEqual(item.extra_args, (action,))
+        with mock.patch.object(module.subprocess, "Popen") as popen:
+            items[0].callback(None, items[0].paths, *items[0].extra_args)
+        self.assertEqual(popen.call_count, 2)
+        popen.assert_has_calls(
+            [
+                mock.call(
+                    ["zarg", "--context", "export-zip", "--", "/tmp/archive.ZAR"],
+                    start_new_session=True,
+                ),
+                mock.call(
+                    ["zarg", "--context", "export-zip", "--", "/tmp/backup.zar"],
+                    start_new_session=True,
+                ),
+            ]
+        )
 
     def test_thunar_upgrades_unmodified_actions_without_replacing_custom_commands(self):
         source = run_packaging.ROOT / "packaging/linux/install-thunar-actions.py"
@@ -366,6 +436,9 @@ class FileManagerContextTests(unittest.TestCase):
         incoming = ET.parse(template).getroot()
         existing = ET.fromstring(
             "<actions>"
+            "<action><unique-id>2026061001</unique-id>"
+            "<name>ZAR - Create Archive...</name>"
+            "<command>zarg-context zarg zarmount create %F</command><patterns>*</patterns></action>"
             "<action><unique-id>2026061004</unique-id>"
             "<command>zarg --context open -- %F</command><patterns>*.zar</patterns></action>"
             "<action><unique-id>2026061005</unique-id>"
@@ -374,6 +447,12 @@ class FileManagerContextTests(unittest.TestCase):
         )
         module.merge_actions(existing, incoming)
         actions = {a.findtext("unique-id"): a for a in existing.findall("action")}
+        self.assertEqual(actions["2026061001"].findtext("name"),
+                         "ZAR - Create ZAR Archive...")
+        self.assertEqual(actions["2026061001"].findtext("command"),
+                         "zarg-context zarg zarmount create %F")
+        for identity in range(2026061013, 2026061023):
+            self.assertIn(str(identity), actions)
         self.assertEqual(actions["2026061004"].findtext("command"),
                          "zarg-context zarg zarmount open %F")
         self.assertIn("*.zip", actions["2026061004"].findtext("patterns"))
@@ -385,17 +464,59 @@ class FileManagerContextTests(unittest.TestCase):
         module.merge_actions(existing, ET.parse(template).getroot())
         self.assertEqual(len(existing.findall("action")), len(actions))
 
+    def test_linux_external_archive_action_labels(self):
+        create_labels = [
+            "Create ZAR Archive...",
+            "Create zip Archive",
+            "Create 7z Archive",
+            "Create tar.gz Archive",
+            "Create tar.xz Archive",
+            "Create rar Archive",
+        ]
+        export_labels = [
+            "Convert to - zip Archive",
+            "Convert to - 7z Archive",
+            "Convert to - tar.gz Archive",
+            "Convert to - tar.xz Archive",
+            "Convert to - rar Archive",
+        ]
+        files = {
+            "nautilus-script.sh": create_labels,
+            "build-packages.sh": create_labels,
+            "nautilus-convert-extension.py": export_labels,
+            "thunar-uca.xml": create_labels + export_labels,
+            "dolphin-files.desktop": create_labels,
+            "dolphin-export.desktop": export_labels,
+        }
+        for name, labels in files.items():
+            with self.subTest(file=name):
+                text = (run_packaging.ROOT / "packaging/linux" / name).read_text(
+                    encoding="utf-8"
+                )
+                for label in labels:
+                    self.assertIn(label, text)
+                self.assertNotIn("Create Archive...", text)
+                self.assertNotIn("Archve", text)
+
     def test_dolphin_actions_have_windows_selection_scope(self):
         directory = run_packaging.ROOT / "packaging/linux"
         files = {}
-        for name in ("files", "archives", "zar", "convert"):
+        for name in ("files", "archives", "zar", "convert", "export"):
             parser = configparser.ConfigParser(interpolation=None)
             parser.read(directory / f"dolphin-{name}.desktop", encoding="utf-8")
             files[name] = parser
             self.assertEqual(parser["Desktop Entry"]["X-KDE-Submenu"], "ZAR")
-        self.assertEqual(files["files"]["Desktop Entry"]["Actions"], "createArchive;")
+        self.assertEqual(
+            files["files"]["Desktop Entry"]["Actions"],
+            "createArchive;createZip;create7z;createTarGz;createTarXz;createRar;",
+        )
+        self.assertEqual(
+            files["export"]["Desktop Entry"]["Actions"],
+            "exportZip;export7z;exportTarGz;exportTarXz;exportRar;",
+        )
         self.assertIn("application/zip;", files["archives"]["Desktop Entry"]["MimeType"])
         self.assertEqual(files["zar"]["Desktop Entry"]["MimeType"], "application/x-zar;")
+        self.assertEqual(files["export"]["Desktop Entry"]["MimeType"], "application/x-zar;")
         self.assertNotIn("application/x-zar;", files["convert"]["Desktop Entry"]["MimeType"])
         self.assertNotIn("inode/directory;", files["convert"]["Desktop Entry"]["MimeType"])
         for parser in files.values():
@@ -403,6 +524,29 @@ class FileManagerContextTests(unittest.TestCase):
                 if section.startswith("Desktop Action "):
                     self.assertTrue(parser[section]["Exec"].startswith("zarg-context "))
                     self.assertTrue(parser[section]["Exec"].endswith(" %F"))
+        expected_actions = {
+            "files": {
+                "createArchive": "create",
+                "createZip": "create-zip",
+                "create7z": "create-7z",
+                "createTarGz": "create-tar-gz",
+                "createTarXz": "create-tar-xz",
+                "createRar": "create-rar",
+            },
+            "export": {
+                "exportZip": "export-zip",
+                "export7z": "export-7z",
+                "exportTarGz": "export-tar-gz",
+                "exportTarXz": "export-tar-xz",
+                "exportRar": "export-rar",
+            },
+        }
+        for name, actions in expected_actions.items():
+            for section, action in actions.items():
+                self.assertEqual(
+                    files[name][f"Desktop Action {section}"]["Exec"],
+                    f"zarg-context zarg zarmount {action} %F",
+                )
 
     def test_macos_workflows_include_all_actions(self):
         script = (run_packaging.ROOT / "packaging/macos/build-packages.sh").read_text()

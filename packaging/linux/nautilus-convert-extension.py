@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Show Convert to ZAR only for selected supported archive files in Nautilus."""
+"""Show conversion actions only for compatible Nautilus selections."""
 
 import subprocess
 from pathlib import Path
@@ -31,6 +31,13 @@ SUPPORTED_EXTENSIONS = frozenset(
         ".zst",
     }
 )
+EXPORT_ACTIONS = (
+    ("Zip", "Convert to - zip Archive", "zip", "export-zip"),
+    ("7z", "Convert to - 7z Archive", "7z", "export-7z"),
+    ("TarGz", "Convert to - tar.gz Archive", "tar.gz", "export-tar-gz"),
+    ("TarXz", "Convert to - tar.xz Archive", "tar.xz", "export-tar-xz"),
+    ("Rar", "Convert to - rar Archive", "rar", "export-rar"),
+)
 
 
 class ConvertToZarMenuProvider(GObject.GObject, Nautilus.MenuProvider):
@@ -40,14 +47,35 @@ class ConvertToZarMenuProvider(GObject.GObject, Nautilus.MenuProvider):
             return []
 
         paths = []
+        zar_only = True
+        convertible_only = True
         for file_info in files:
             if file_info.is_directory():
                 return []
             path = file_info.get_location().get_path()
-            if path is None or Path(path).suffix.lower() not in SUPPORTED_EXTENSIONS:
+            if path is None:
                 return []
+            suffix = Path(path).suffix.lower()
             paths.append(path)
+            zar_only = zar_only and suffix == ".zar"
+            convertible_only = (
+                convertible_only and suffix in SUPPORTED_EXTENSIONS
+            )
 
+        if zar_only:
+            items = []
+            for identifier, label, archive_format, action in EXPORT_ACTIONS:
+                item = Nautilus.MenuItem(
+                    name=f"ZarRs::Export{identifier}",
+                    label=label,
+                    tip=f"Export each selected ZAR archive to {archive_format}",
+                )
+                item.connect("activate", self._export_files, paths, action)
+                items.append(item)
+            return items
+
+        if not convertible_only:
+            return []
         item = Nautilus.MenuItem(
             name="ZarRs::ConvertToZar",
             label="Convert to ZAR",
@@ -62,3 +90,11 @@ class ConvertToZarMenuProvider(GObject.GObject, Nautilus.MenuProvider):
             ["zarg", "--context", "convert-to-zar", "--", *paths],
             start_new_session=True,
         )
+
+    @staticmethod
+    def _export_files(_item, paths, action):
+        for path in paths:
+            subprocess.Popen(
+                ["zarg", "--context", action, "--", path],
+                start_new_session=True,
+            )

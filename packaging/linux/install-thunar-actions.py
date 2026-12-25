@@ -38,12 +38,14 @@ def merge_actions(existing: ET.Element, incoming: ET.Element) -> None:
         if previous is None:
             existing.append(action)
             installed[identity] = action
-        elif (
-            identity in LEGACY_COMMANDS
-            and (command := previous.find("command")) is not None
-            and command.text == LEGACY_COMMANDS[identity]
-        ):
+        elif (command := previous.find("command")) is not None and command.text in {
+            action.findtext("command"),
+            LEGACY_COMMANDS.get(identity),
+        }:
             command.text = action.findtext("command")
+            name = previous.find("name")
+            if name is not None:
+                name.text = action.findtext("name")
             patterns = previous.find("patterns")
             if patterns is not None and patterns.text in ("*.zar", "*"):
                 patterns.text = action.findtext("patterns")

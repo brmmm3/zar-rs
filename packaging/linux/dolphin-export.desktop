@@ -1,0 +1,30 @@
+[Desktop Entry]
+Type=Service
+MimeType=application/x-zar;
+Actions=exportZip;export7z;exportTarGz;exportTarXz;exportRar;
+X-KDE-Submenu=ZAR
+
+[Desktop Action exportZip]
+Name=Convert to - zip Archive
+Icon=zarg
+Exec=zarg-context zarg zarmount export-zip %F
+
+[Desktop Action export7z]
+Name=Convert to - 7z Archive
+Icon=zarg
+Exec=zarg-context zarg zarmount export-7z %F
+
+[Desktop Action exportTarGz]
+Name=Convert to - tar.gz Archive
+Icon=zarg
+Exec=zarg-context zarg zarmount export-tar-gz %F
+
+[Desktop Action exportTarXz]
+Name=Convert to - tar.xz Archive
+Icon=zarg
+Exec=zarg-context zarg zarmount export-tar-xz %F
+
+[Desktop Action exportRar]
+Name=Convert to - rar Archive
+Icon=zarg
+Exec=zarg-context zarg zarmount export-rar %F

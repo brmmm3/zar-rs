@@ -92,6 +92,8 @@ rustPlatform.buildRustPackage {
       "$out/share/kio/servicemenus/zarg-zar.desktop"
     install -Dm644 packaging/linux/dolphin-convert.desktop \
       "$out/share/kio/servicemenus/zarg-convert.desktop"
+    install -Dm644 packaging/linux/dolphin-export.desktop \
+      "$out/share/kio/servicemenus/zarg-export.desktop"
     install -Dm755 packaging/context-action.sh "$out/bin/zarg-context"
     install -Dm755 packaging/linux/nautilus-script.sh \
       "$out/libexec/zar-rs/nautilus-script"
@@ -106,7 +108,12 @@ rustPlatform.buildRustPackage {
       "ZAR - Extract to..." \
       "ZAR - Extract to archive folder" \
       "ZAR - Test Archive" \
-      "ZAR - Create Archive..." \
+      "ZAR - Create ZAR Archive..." \
+      "ZAR - Create zip Archive" \
+      "ZAR - Create 7z Archive" \
+      "ZAR - Create tar.gz Archive" \
+      "ZAR - Create tar.xz Archive" \
+      "ZAR - Create rar Archive" \
       "ZAR - Mount Archive"; do
       ln -s "$out/libexec/zar-rs/nautilus-script" \
         "$out/share/nautilus/scripts/$script_name"
