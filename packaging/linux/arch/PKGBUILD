@@ -81,6 +81,8 @@ package() {
     "$pkgdir/usr/share/kio/servicemenus/zarg-zar.desktop"
   install -Dm644 packaging/linux/dolphin-convert.desktop \
     "$pkgdir/usr/share/kio/servicemenus/zarg-convert.desktop"
+  install -Dm644 packaging/linux/dolphin-export.desktop \
+    "$pkgdir/usr/share/kio/servicemenus/zarg-export.desktop"
   install -Dm755 packaging/context-action.sh "$pkgdir/usr/bin/zarg-context"
   install -Dm755 packaging/linux/nautilus-script.sh "$pkgdir/usr/lib/$pkgname/nautilus-script"
   install -Dm755 packaging/linux/zar-rs-limit-nofile "$pkgdir/usr/lib/$pkgname/zar-rs-limit-nofile"
@@ -106,7 +108,12 @@ package() {
     "ZAR - Extract to..." \
     "ZAR - Extract to archive folder" \
     "ZAR - Test Archive" \
-    "ZAR - Create Archive..." \
+    "ZAR - Create ZAR Archive..." \
+    "ZAR - Create zip Archive" \
+    "ZAR - Create 7z Archive" \
+    "ZAR - Create tar.gz Archive" \
+    "ZAR - Create tar.xz Archive" \
+    "ZAR - Create rar Archive" \
     "ZAR - Mount Archive"; do
     ln -s "/usr/lib/$pkgname/nautilus-script" "$pkgdir/usr/share/nautilus/scripts/$script_name"
   done

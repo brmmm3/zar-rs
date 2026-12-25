@@ -1,10 +1,35 @@
 [Desktop Entry]
 Type=Service
 MimeType=all/all;
-Actions=createArchive;
+Actions=createArchive;createZip;create7z;createTarGz;createTarXz;createRar;
 X-KDE-Submenu=ZAR
 
 [Desktop Action createArchive]
-Name=Create Archive...
+Name=Create ZAR Archive...
 Icon=zarg
 Exec=zarg-context zarg zarmount create %F
+
+[Desktop Action createZip]
+Name=Create zip Archive
+Icon=zarg
+Exec=zarg-context zarg zarmount create-zip %F
+
+[Desktop Action create7z]
+Name=Create 7z Archive
+Icon=zarg
+Exec=zarg-context zarg zarmount create-7z %F
+
+[Desktop Action createTarGz]
+Name=Create tar.gz Archive
+Icon=zarg
+Exec=zarg-context zarg zarmount create-tar-gz %F
+
+[Desktop Action createTarXz]
+Name=Create tar.xz Archive
+Icon=zarg
+Exec=zarg-context zarg zarmount create-tar-xz %F
+
+[Desktop Action createRar]
+Name=Create rar Archive
+Icon=zarg
+Exec=zarg-context zarg zarmount create-rar %F

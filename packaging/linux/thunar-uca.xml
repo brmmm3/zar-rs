@@ -32,10 +32,85 @@
   </action>
   <action>
     <icon>zarg</icon>
-    <name>ZAR - Create Archive...</name>
+    <name>ZAR - Create ZAR Archive...</name>
     <unique-id>2026061001</unique-id>
     <command>zarg-context zarg zarmount create %F</command>
     <description>Create a ZAR archive from the selected files and folders</description>
+    <range/>
+    <patterns>*</patterns>
+    <directories/>
+    <audio-files/>
+    <image-files/>
+    <other-files/>
+    <text-files/>
+    <video-files/>
+  </action>
+  <action>
+    <icon>zarg</icon>
+    <name>ZAR - Create zip Archive</name>
+    <unique-id>2026061013</unique-id>
+    <command>zarg-context zarg zarmount create-zip %F</command>
+    <description>Create a zip archive directly from the selected files and folders</description>
+    <range/>
+    <patterns>*</patterns>
+    <directories/>
+    <audio-files/>
+    <image-files/>
+    <other-files/>
+    <text-files/>
+    <video-files/>
+  </action>
+  <action>
+    <icon>zarg</icon>
+    <name>ZAR - Create 7z Archive</name>
+    <unique-id>2026061014</unique-id>
+    <command>zarg-context zarg zarmount create-7z %F</command>
+    <description>Create a 7z archive directly from the selected files and folders</description>
+    <range/>
+    <patterns>*</patterns>
+    <directories/>
+    <audio-files/>
+    <image-files/>
+    <other-files/>
+    <text-files/>
+    <video-files/>
+  </action>
+  <action>
+    <icon>zarg</icon>
+    <name>ZAR - Create tar.gz Archive</name>
+    <unique-id>2026061015</unique-id>
+    <command>zarg-context zarg zarmount create-tar-gz %F</command>
+    <description>Create a tar.gz archive directly from the selected files and folders</description>
+    <range/>
+    <patterns>*</patterns>
+    <directories/>
+    <audio-files/>
+    <image-files/>
+    <other-files/>
+    <text-files/>
+    <video-files/>
+  </action>
+  <action>
+    <icon>zarg</icon>
+    <name>ZAR - Create tar.xz Archive</name>
+    <unique-id>2026061016</unique-id>
+    <command>zarg-context zarg zarmount create-tar-xz %F</command>
+    <description>Create a tar.xz archive directly from the selected files and folders</description>
+    <range/>
+    <patterns>*</patterns>
+    <directories/>
+    <audio-files/>
+    <image-files/>
+    <other-files/>
+    <text-files/>
+    <video-files/>
+  </action>
+  <action>
+    <icon>zarg</icon>
+    <name>ZAR - Create rar Archive</name>
+    <unique-id>2026061017</unique-id>
+    <command>zarg-context zarg zarmount create-rar %F</command>
+    <description>Create a rar archive directly from the selected files and folders</description>
     <range/>
     <patterns>*</patterns>
     <directories/>
@@ -53,6 +128,56 @@
     <description>Convert selected archives to ZAR format</description>
     <range/>
     <patterns>*.zip;*.7z;*.rar;*.iso;*.tar;*.tgz;*.gz;*.tbz2;*.bz2;*.txz;*.xz;*.tzst;*.zst;*.ZIP;*.7Z;*.RAR;*.ISO;*.TAR;*.TGZ;*.GZ;*.TBZ2;*.BZ2;*.TXZ;*.XZ;*.TZST;*.ZST</patterns>
+    <other-files/>
+  </action>
+  <action>
+    <icon>zarg</icon>
+    <name>ZAR - Convert to - zip Archive</name>
+    <unique-id>2026061018</unique-id>
+    <command>zarg-context zarg zarmount export-zip %F</command>
+    <description>Export the selected ZAR archive to zip format</description>
+    <range/>
+    <patterns>*.zar;*.ZAR</patterns>
+    <other-files/>
+  </action>
+  <action>
+    <icon>zarg</icon>
+    <name>ZAR - Convert to - 7z Archive</name>
+    <unique-id>2026061019</unique-id>
+    <command>zarg-context zarg zarmount export-7z %F</command>
+    <description>Export the selected ZAR archive to 7z format</description>
+    <range/>
+    <patterns>*.zar;*.ZAR</patterns>
+    <other-files/>
+  </action>
+  <action>
+    <icon>zarg</icon>
+    <name>ZAR - Convert to - tar.gz Archive</name>
+    <unique-id>2026061020</unique-id>
+    <command>zarg-context zarg zarmount export-tar-gz %F</command>
+    <description>Export the selected ZAR archive to tar.gz format</description>
+    <range/>
+    <patterns>*.zar;*.ZAR</patterns>
+    <other-files/>
+  </action>
+  <action>
+    <icon>zarg</icon>
+    <name>ZAR - Convert to - tar.xz Archive</name>
+    <unique-id>2026061021</unique-id>
+    <command>zarg-context zarg zarmount export-tar-xz %F</command>
+    <description>Export the selected ZAR archive to tar.xz format</description>
+    <range/>
+    <patterns>*.zar;*.ZAR</patterns>
+    <other-files/>
+  </action>
+  <action>
+    <icon>zarg</icon>
+    <name>ZAR - Convert to - rar Archive</name>
+    <unique-id>2026061022</unique-id>
+    <command>zarg-context zarg zarmount export-rar %F</command>
+    <description>Export the selected ZAR archive to rar format</description>
+    <range/>
+    <patterns>*.zar;*.ZAR</patterns>
     <other-files/>
   </action>
   <action>

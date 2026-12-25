@@ -23,10 +23,10 @@ show_mount_error() {
 }
 
 case "$action" in
-    create)
-        exec "$zarg" --context create -- "$@"
+    create|create-zip|create-7z|create-tar-gz|create-tar-xz|create-rar)
+        exec "$zarg" --context "$action" -- "$@"
         ;;
-    open|extract-here|extract-to|extract-to-folder|test|convert-to-zar|mount)
+    open|extract-here|extract-to|extract-to-folder|test|convert-to-zar|export-zip|export-7z|export-tar-gz|export-tar-xz|export-rar|mount)
         ;;
     *)
         echo "Unknown ZAR context action: $action" >&2

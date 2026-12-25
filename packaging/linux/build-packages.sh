@@ -80,6 +80,8 @@ stage_files() {
             "$stage/usr/share/kio/servicemenus/zarg-zar.desktop"
         install -Dm644 "$HERE/dolphin-convert.desktop" \
             "$stage/usr/share/kio/servicemenus/zarg-convert.desktop"
+        install -Dm644 "$HERE/dolphin-export.desktop" \
+            "$stage/usr/share/kio/servicemenus/zarg-export.desktop"
         install -Dm755 "$ROOT/packaging/context-action.sh" "$stage/usr/bin/zarg-context"
         install -Dm755 "$HERE/nautilus-script.sh" \
             "$stage/usr/libexec/zar-rs/nautilus-script"
@@ -93,7 +95,12 @@ stage_files() {
             "ZAR - Extract to..." \
             "ZAR - Extract to archive folder" \
             "ZAR - Test Archive" \
-            "ZAR - Create Archive..." \
+            "ZAR - Create ZAR Archive..." \
+            "ZAR - Create zip Archive" \
+            "ZAR - Create 7z Archive" \
+            "ZAR - Create tar.gz Archive" \
+            "ZAR - Create tar.xz Archive" \
+            "ZAR - Create rar Archive" \
             "ZAR - Mount Archive"; do
             ln -s /usr/libexec/zar-rs/nautilus-script \
                 "$stage/usr/share/nautilus/scripts/$script_name"

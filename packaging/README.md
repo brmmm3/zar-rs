@@ -261,13 +261,23 @@ They also install a Thunar action template and the
 configuration, so run that helper once as the user to merge the ZAR actions
 without replacing existing ones. Nautilus actions apply to local selections;
 its script interface cannot represent filenames containing newlines.
-The menus provide Open Archive, Extract here, Extract to, Create Archive,
+The menus provide Open Archive, Extract here, Extract to, Create ZAR Archive,
 Convert to ZAR, Extract to archive folder, Test Archive and Mount Archive.
-Create uses the complete selection in one window; the other actions run once per
-selected item. Dolphin filters actions by MIME type and Thunar by filename.
-Nautilus uses a Python menu extension for Convert to ZAR, which is shown only
-for supported archive files (install `python3-nautilus` to enable it); its
-other script actions remain visible for all selections.
+They also provide Create zip Archive, Create 7z Archive, Create tar.gz Archive,
+Create tar.xz Archive and Create rar Archive, which write those formats directly
+without an intermediate ZAR. For ZAR files, Convert to - zip Archive,
+Convert to - 7z Archive, Convert to - tar.gz Archive, Convert to - tar.xz Archive
+and Convert to - rar Archive invoke the export feature. Creation and conversion
+show a cancellable progress dialog and fail rather than overwrite an existing
+destination. Direct creation uses the complete selection in one operation;
+other actions run once per selected item. Dolphin filters actions by MIME type
+and Thunar by filename. The file-manager action APIs use flat menu labels, so
+conversion actions are named `Convert to - ...` rather than forming a nested
+submenu. Nautilus uses a Python menu extension for Convert to ZAR and the ZAR
+export actions. It shows Convert to ZAR only for supported non-ZAR archive files
+and export actions only when every selected file is a ZAR archive (install
+`python3-nautilus` to enable it); its script actions remain visible for all
+selections.
 The packages declare `application/x-zar` and install the supplied MIME icon.
 AppImage and Flatpak include the MIME metadata and icon but do not register
 host file-manager actions.
