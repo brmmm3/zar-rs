@@ -731,7 +731,7 @@ flowchart TD
   [`zarlib/src/operations/create.rs`](../zarlib/src/operations/create.rs) and
   [`zarlib/src/operations/add.rs`](../zarlib/src/operations/add.rs). The
   extract, join, and info implementations are in
-  [`zarlib/src/operations/extract.rs`](../zarlib/src/operations/extract.rs),
+  [`zarlib/src/operations/extract/mod.rs`](../zarlib/src/operations/extract/mod.rs),
   [`zarlib/src/operations/join.rs`](../zarlib/src/operations/join.rs), and
   [`zarlib/src/operations/info.rs`](../zarlib/src/operations/info.rs).
 - Both operations use the shared scan and block pipeline in
