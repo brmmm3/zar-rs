@@ -12,7 +12,7 @@ Create, inspect, and restore versioned ZAR archives, with fast parallel compress
 
 CoreZAR is the Swift API for ZAR, an archive format that remembers its own history. Where a zip or tar file is one frozen snapshot, a ZAR archive is a sequence of *commits*. Every time you add files, remove files, or edit the archive, ZAR appends a commit instead of rewriting what is already there. You can then list, compare, search, and restore the archive as it was at any earlier commit.
 
-![Three commits in sequence. The first adds hello.txt, the second adds notes.txt and changes hello.txt, and the third adds secret.txt.](commit-history.svg)
+![Three commits in sequence. The first adds hello.txt, the second adds notes.txt and changes hello.txt, and the third adds secret.txt.](Resources/Images/commit-history.svg)
 
 Under the hood, data is split into blocks that are compressed in parallel with Zstandard. Files can be read individually without unpacking the rest, identical content is stored once, and every block carries a checksum so that damage is detected. A commit can be protected with AES-256-GCM or ChaCha20-Poly1305, with a different password for each commit if you like.
 
