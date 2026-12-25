@@ -219,7 +219,7 @@ is `overwrite`, `skip`, `error`, or `ask`. `confirm_overwrite(prompt)` is used
 for `ask` and must return `yes`, `no`, `always`, or `never`. Reparse/link targets
 escaping the destination are rejected unless explicitly allowed. The frame
 validation flags affect integrity checking and are documented in the
-[README](./README.md#api). `extract_archive_to_memory` returns regular file
+[README](./README.md#api-overview). `extract_archive_to_memory` returns regular file
 contents keyed by path; `offset` and `size_limit` apply to each file.
 
 Custom metadata values are strings, signed integers, and finite floats (not
