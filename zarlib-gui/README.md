@@ -612,7 +612,8 @@ The installer file-manager actions use the same startup interface as
 `zarg --context ACTION -- PATH...`, where `ACTION` is `create`, `add`,
 `create-named`, `open`, `extract-here`, `extract-to`, `extract-to-folder`,
 `test`, or `convert-to-zar`. The `extract-to-folder` action extracts `foo.zar`
-into a sibling directory named `foo` (the archive filename without `.zar`).
+into a sibling directory named `foo` (the archive filename without `.zar`), using
+the same standalone password and cancellable progress dialogs as `extract-here`.
 The `create-zip`, `create-7z`, `create-tar-gz`, `create-tar-xz`, and
 `create-rar` actions create those formats directly from all supplied paths,
 without an intermediate ZAR archive. The corresponding `export-zip`,

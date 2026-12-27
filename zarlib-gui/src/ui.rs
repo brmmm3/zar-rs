@@ -2464,54 +2464,7 @@ impl ZargApp {
                 match action {
                     ContextAction::Open => app.open_archive(PathBuf::from(&archive), None),
                     ContextAction::ExtractHere => {
-                        app.extract_here_mode = true;
-                        app.archive = archive.clone();
-                        let has_encrypted =
-                            if operations::is_supported_import_archive(Path::new(&archive)) {
-                                false
-                            } else {
-                                match operations::info_archive(&archive, false) {
-                                    Ok(commits) => {
-                                        let any_encrypted = commits
-                                            .iter()
-                                            .any(|c| c.header_encrypted || c.data_encrypted);
-                                        if any_encrypted {
-                                            let rows = commits
-                                                .into_iter()
-                                                .map(|commit| {
-                                                    let encrypted = commit.header_encrypted
-                                                        || commit.data_encrypted;
-                                                    let password = if encrypted {
-                                                        app.default_password.clone()
-                                                    } else {
-                                                        String::new()
-                                                    };
-                                                    OpenPasswordRow {
-                                                        id: commit.id,
-                                                        name: commit.name,
-                                                        encrypted,
-                                                        password,
-                                                    }
-                                                })
-                                                .collect();
-                                            app.extract_here_password =
-                                                Some(ExtractHerePasswordState {
-                                                    rows,
-                                                    result: None,
-                                                    error: None,
-                                                    busy: false,
-                                                });
-                                        }
-                                        any_encrypted
-                                    }
-                                    Err(_) => false,
-                                }
-                            };
-                        if !has_encrypted {
-                            let form =
-                                app.new_operation_form(OperationKind::ExtractArchive, &archive);
-                            app.start_operation(form);
-                        }
+                        app.start_standalone_extract(&archive, None);
                     }
                     ContextAction::ExtractTo => {
                         app.extract_to_mode = true;
@@ -2546,10 +2499,7 @@ impl ZargApp {
                     ContextAction::ExtractToFolder => {
                         let destination =
                             archive_folder_destination(PathBuf::from(&archive).as_path())?;
-                        let mut form =
-                            app.new_operation_form(OperationKind::ExtractArchive, &archive);
-                        form.destination = destination.to_string_lossy().into_owned();
-                        app.start_operation(form);
+                        app.start_standalone_extract(&archive, Some(destination));
                     }
                     ContextAction::Test => {
                         app.start_operation(
@@ -2570,6 +2520,43 @@ impl ZargApp {
             | ContextAction::ExportExternal(_) => unreachable!(),
         }
         Ok(app)
+    }
+
+    fn start_standalone_extract(&mut self, archive: &str, destination: Option<PathBuf>) {
+        self.extract_here_mode = true;
+        self.archive = archive.to_owned();
+        let mut form = self.new_operation_form(OperationKind::ExtractArchive, archive);
+        if let Some(destination) = destination {
+            form.destination = destination.to_string_lossy().into_owned();
+        }
+        // Preserve the destination while the standalone password dialog is open.
+        self.operation = form;
+
+        let has_encrypted = if operations::is_supported_import_archive(Path::new(archive)) {
+            false
+        } else {
+            match operations::info_archive(archive, false) {
+                Ok(commits) => {
+                    let any_encrypted = commits
+                        .iter()
+                        .any(|commit| commit.header_encrypted || commit.data_encrypted);
+                    if any_encrypted {
+                        self.extract_here_password = Some(ExtractHerePasswordState {
+                            rows: open_password_rows(commits, &self.default_password),
+                            result: None,
+                            error: None,
+                            busy: false,
+                        });
+                    }
+                    any_encrypted
+                }
+                Err(_) => false,
+            }
+        };
+        if !has_encrypted {
+            let form = std::mem::take(&mut self.operation);
+            self.start_operation(form);
+        }
     }
 
     pub(in crate::ui) fn start_convert_to_zar(&mut self, archives: Vec<(PathBuf, PathBuf)>) {

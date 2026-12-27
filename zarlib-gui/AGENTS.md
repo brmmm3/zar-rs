@@ -30,6 +30,7 @@
   - Clicking "Extract" transitions to the progress dialog and extracts the files.
   - Cancelling or finishing the operation exits `zarg`.
 - `--context extract-to-folder -- <archive.zar>`:
+  - Uses the same standalone password, progress, cancellation, and completion dialogs as `extract-here`.
   - Extracts the archive into a sibling folder named after the archive.
 - `--context test -- <archive.zar>`:
   - Opens the test archive dialog directly.

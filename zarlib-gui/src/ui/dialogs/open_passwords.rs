@@ -486,8 +486,7 @@ impl ZargApp {
                             ui.ctx().send_viewport_cmd(egui::ViewportCommand::InnerSize(
                                 egui::vec2(460.0, 160.0),
                             ));
-                            let mut form = self
-                                .new_operation_form(OperationKind::ExtractArchive, &self.archive);
+                            let mut form = std::mem::take(&mut self.operation);
                             form.archive_passwords = passwords;
                             self.start_operation(form);
                         }

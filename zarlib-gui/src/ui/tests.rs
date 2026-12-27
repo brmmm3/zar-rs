@@ -2009,11 +2009,18 @@ fn extract_to_archive_folder_ignores_remembered_destination() {
         ..Default::default()
     };
 
-    let mut app =
-        ZargApp::from_context_action(ContextAction::ExtractToFolder, vec![archive], &settings)
-            .unwrap();
+    let mut app = ZargApp::from_context_action(
+        ContextAction::ExtractToFolder,
+        vec![archive.clone()],
+        &settings,
+    )
+    .unwrap();
+    assert!(app.is_extract_here_mode());
+    assert!(app.busy);
+    assert_eq!(Path::new(&app.archive), archive.as_path());
     wait_for_worker(&mut app);
     assert!(app.report.is_none(), "{:?}", app.report);
+    assert!(app.exit_requested);
     assert_eq!(
         std::fs::read(directory.path().join("archive/input.txt")).unwrap(),
         b"content"
@@ -2022,6 +2029,85 @@ fn extract_to_archive_folder_ignores_remembered_destination() {
     assert_eq!(
         app.last_extract_destination,
         settings.last_extract_destination
+    );
+}
+
+#[test]
+fn extract_to_folder_encrypted_preserves_destination_and_uses_standalone_flow() {
+    let directory = tempfile::tempdir().unwrap();
+    let archive_dir = directory.path().join("sub");
+    std::fs::create_dir_all(&archive_dir).unwrap();
+    let input = archive_dir.join("secret.txt");
+    std::fs::write(&input, b"secret data").unwrap();
+    let archive = archive_dir.join("encrypted.zar");
+    operations::create_archive_with_password_progress_and_filters_and_encryption(
+        archive.to_str().unwrap(),
+        std::slice::from_ref(&input),
+        false,
+        EncodingOptions::default(),
+        Some((
+            b"correct_pass".as_slice(),
+            ContentAead::Aes256Gcm,
+            EncryptionScope::HeaderAndData,
+        )),
+        None,
+        CreateFilterOptions {
+            input: CreateInputOptions::default(),
+            filters: &FilterSet::default(),
+        },
+    )
+    .unwrap();
+    std::fs::remove_file(&input).unwrap();
+
+    let mut app = ZargApp::from_context_action(
+        ContextAction::ExtractToFolder,
+        vec![archive],
+        &crate::settings::Settings::default(),
+    )
+    .unwrap();
+    assert!(app.is_extract_here_mode());
+    assert!(app.has_encrypted_commits());
+    assert!(!app.busy);
+    assert_eq!(
+        app.operation.destination,
+        archive_dir.join("encrypted").to_string_lossy().into_owned()
+    );
+
+    app.extract_here_password.as_mut().unwrap().rows[0].password = "correct_pass".to_owned();
+    let context = egui::Context::default();
+    let mut enter = egui::RawInput::default();
+    enter.events.push(egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    context
+        .run_ui(enter, |ui| {
+            app.render_extract_here_password_dialog(ui);
+        })
+        .drop_without_applying_deltas();
+    for _ in 0..100 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        context
+            .run_ui(egui::RawInput::default(), |ui| {
+                app.render_extract_here_password_dialog(ui);
+            })
+            .drop_without_applying_deltas();
+        if app.extract_here_password.is_none() {
+            break;
+        }
+    }
+    assert!(app.extract_here_password.is_none());
+    assert!(app.busy);
+
+    wait_for_worker(&mut app);
+    assert!(app.report.is_none(), "{:?}", app.report);
+    assert!(app.exit_requested);
+    assert_eq!(
+        std::fs::read(archive_dir.join("encrypted/secret.txt")).unwrap(),
+        b"secret data"
     );
 }
 
