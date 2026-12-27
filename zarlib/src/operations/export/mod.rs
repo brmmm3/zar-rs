@@ -28,7 +28,7 @@ use common::{
     validate_external_output_path, validate_external_output_sources,
 };
 use rar::write_rar;
-use seven_zip::{write_7z, write_7z_tree};
+use seven_zip::write_7z_tree;
 use tar::{write_tar, write_tar_tree};
 use zip::{write_zip, write_zip_tree};
 
@@ -352,7 +352,7 @@ pub fn export_archive_with_progress_outcome(
             options.password,
             progress.0,
         )?,
-        ExportFormat::SevenZip => write_7z(
+        ExportFormat::SevenZip => write_7z_tree(
             &temporary_output,
             &entries,
             options.compression_level,

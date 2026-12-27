@@ -724,6 +724,90 @@ fn exported_formats_can_be_imported_without_changing_contents() {
     }
 }
 
+#[cfg(all(unix, not(target_os = "wasi")))]
+#[test]
+fn export_7z_handles_low_nofile_limit() {
+    const CHILD_ENV: &str = "ZARLIB_EXPORT_7Z_LOW_NOFILE_TEST";
+    const TEST_NAME: &str = "operations::export::tests::export_7z_handles_low_nofile_limit";
+
+    if std::env::var_os(CHILD_ENV).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", TEST_NAME, "--nocapture", "--test-threads=1"])
+            .env(CHILD_ENV, "1")
+            .env("ZARLIB_MAX_CPU_COUNT", "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "low-limit child failed\nstdout: {}\nstderr: {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("source");
+    fs::create_dir(&source).unwrap();
+    for index in 0..600 {
+        fs::write(
+            source.join(format!("file-{index:04}.txt")),
+            format!("contents {index}"),
+        )
+        .unwrap();
+    }
+    let archive = directory.path().join("source.zar");
+    super::super::create::create_archive(archive.to_str().unwrap(), std::slice::from_ref(&source))
+        .unwrap();
+
+    let mut limits = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: `limits` is valid and writable for the duration of this call.
+    let result = unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limits) };
+    assert_eq!(result, 0, "getrlimit: {}", io::Error::last_os_error());
+    limits.rlim_cur = limits.rlim_cur.min(256);
+    // SAFETY: `limits` is valid; the hard limit is preserved and only the soft limit is lowered.
+    let result = unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &limits) };
+    assert_eq!(result, 0, "setrlimit: {}", io::Error::last_os_error());
+
+    let output = directory.path().join("export.7z");
+    export_archive_with_progress(
+        archive.to_str().unwrap(),
+        &output,
+        ExportOptions {
+            compression_level: 0,
+            compression_method: Some(ExportCompressionMethod::Lzma2),
+            ..Default::default()
+        },
+        &PasswordSet::default(),
+        None,
+    )
+    .unwrap();
+    assert!(fs::read(output).unwrap().starts_with(b"7z\xbc\xaf\x27\x1c"));
+
+    // Direct creation shares the single-worker fallback and must bound descriptors too.
+    let direct_output = directory.path().join("direct.7z");
+    create_external_archive_with_progress(
+        &direct_output,
+        std::slice::from_ref(&source),
+        ExternalCreateOptions {
+            compression_level: 0,
+            compression_method: Some(ExportCompressionMethod::Lzma2),
+            ..Default::default()
+        },
+        None,
+        &FilterSet::default(),
+    )
+    .unwrap();
+    assert!(
+        fs::read(direct_output)
+            .unwrap()
+            .starts_with(b"7z\xbc\xaf\x27\x1c")
+    );
+}
+
 #[test]
 fn tar_lzma_export_round_trips_using_lzma_suffix() {
     let directory = tempfile::tempdir().unwrap();

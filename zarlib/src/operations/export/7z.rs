@@ -358,7 +358,8 @@ pub(super) fn write_7z_tree(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let workers = export_worker_count(entries);
     let file_count = entries.iter().filter(|entry| entry.is_file()).count();
-    if workers <= 1 || file_count <= 1 {
+    // Even one worker needs the pool because solid folders open all their readers up front.
+    if file_count <= 1 {
         return write_7z(
             output,
             entries,
