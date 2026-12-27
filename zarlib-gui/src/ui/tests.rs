@@ -348,7 +348,13 @@ fn closing_operation_error_dialog_clears_report() {
         report: Some("Archive could not be opened".to_owned()),
         ..Default::default()
     };
+    context
+        .run_ui(egui::RawInput::default(), |ui| {
+            app.render_operation_error_dialog(ui.ctx());
+        })
+        .drop_without_applying_deltas();
     let mut input = egui::RawInput {
+        time: Some(1.0),
         screen_rect: Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
             egui::vec2(1000.0, 800.0),
@@ -365,6 +371,7 @@ fn closing_operation_error_dialog_clears_report() {
         .run_ui(input, |ui| app.render_operation_error_dialog(ui.ctx()))
         .drop_without_applying_deltas();
     assert!(app.report.is_none());
+    assert!(app.operation_error_presentation.is_none());
 }
 
 #[test]
@@ -425,6 +432,12 @@ fn alt_c_closes_dialogs_and_cancels_their_actions() {
     );
     assert!(!app.show_about);
     app.report = Some("error".into());
+    app.operation_error_presentation = Some(OperationErrorPresentation {
+        report: "error".to_owned(),
+        presented_at: -1.0,
+        shown: false,
+        centered: false,
+    });
     frame(
         &egui::Context::default(),
         &mut app,
@@ -1873,6 +1886,115 @@ fn extract_destination_defaults_to_archive_parent_or_current_directory() {
     });
     unsaved.show_operation(OperationKind::ExtractArchive);
     assert_eq!(unsaved.operation.destination, "/saved destination");
+}
+
+#[test]
+fn test_context_action_loads_selected_archive_and_opens_test_dialog() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("input.txt");
+    let archive = directory.path().join("sample.zar");
+    std::fs::write(&input, b"test context contents").unwrap();
+    operations::create_archive(archive.to_str().unwrap(), std::slice::from_ref(&input)).unwrap();
+
+    let mut app = ZargApp::from_context_action(
+        ContextAction::Test,
+        vec![archive.clone()],
+        &crate::settings::Settings::default(),
+    )
+    .unwrap();
+    assert!(app.busy);
+    assert!(app.pending_context_test);
+    assert!(app.operation.kind.is_none());
+
+    wait_for_worker(&mut app);
+    assert!(!app.pending_context_test);
+    assert_eq!(Path::new(&app.archive), archive.as_path());
+    assert_eq!(Path::new(&app.read_archive), archive.as_path());
+    assert!(!app.entries.is_empty());
+    assert_eq!(app.operation.kind, Some(OperationKind::TestArchive));
+    assert_eq!(Path::new(&app.operation.archive), archive.as_path());
+
+    let form = std::mem::take(&mut app.operation);
+    app.start_operation(form);
+    wait_for_worker(&mut app);
+    assert!(app.report.is_none(), "{:?}", app.report);
+}
+
+#[test]
+fn test_context_action_waits_for_unlock_and_handles_cancellation() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("secret.txt");
+    let archive = directory.path().join("encrypted.zar");
+    std::fs::write(&input, b"secret data").unwrap();
+    operations::create_archive_with_password_progress_and_filters_and_encryption(
+        archive.to_str().unwrap(),
+        std::slice::from_ref(&input),
+        false,
+        EncodingOptions::default(),
+        Some((
+            b"secret".as_slice(),
+            ContentAead::Aes256Gcm,
+            EncryptionScope::HeaderAndData,
+        )),
+        None,
+        CreateFilterOptions {
+            input: CreateInputOptions::default(),
+            filters: &FilterSet::default(),
+        },
+    )
+    .unwrap();
+
+    let mut cancelled = ZargApp::from_context_action(
+        ContextAction::Test,
+        vec![archive.clone()],
+        &crate::settings::Settings::default(),
+    )
+    .unwrap();
+    wait_for_open_password_dialog(&mut cancelled);
+    assert!(cancelled.pending_context_test);
+    assert!(cancelled.operation.kind.is_none());
+    cancelled
+        .open_password_dialog
+        .as_ref()
+        .unwrap()
+        .answers
+        .send(None)
+        .unwrap();
+    wait_for_worker(&mut cancelled);
+    assert!(!cancelled.pending_context_test);
+    assert!(cancelled.operation.kind.is_none());
+
+    let mut app = ZargApp::from_context_action(
+        ContextAction::Test,
+        vec![archive.clone()],
+        &crate::settings::Settings::default(),
+    )
+    .unwrap();
+    wait_for_open_password_dialog(&mut app);
+    let dialog = app.open_password_dialog.as_ref().unwrap();
+    let commit_id = dialog.rows[0].id;
+    dialog
+        .answers
+        .send(Some(BTreeMap::from([(commit_id, "secret".to_owned())])))
+        .unwrap();
+    wait_for_worker(&mut app);
+
+    assert!(!app.pending_context_test);
+    assert_eq!(Path::new(&app.archive), archive.as_path());
+    assert!(!app.entries.is_empty());
+    assert_eq!(app.operation.kind, Some(OperationKind::TestArchive));
+    assert_eq!(
+        app.operation
+            .archive_passwords
+            .get(&commit_id)
+            .map(String::as_str),
+        Some("secret")
+    );
+
+    let form = std::mem::take(&mut app.operation);
+    app.start_operation(form);
+    wait_for_worker(&mut app);
+    assert!(app.report.is_none(), "{:?}", app.report);
 }
 
 #[test]

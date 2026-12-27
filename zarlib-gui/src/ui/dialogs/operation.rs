@@ -396,6 +396,20 @@ impl ZargApp {
         }
         let viewport_id =
             egui::ViewportId::from_hash_of(format!("operation-dialog:{}", kind.title()));
+        if kind == OperationKind::TestArchive {
+            let now = context.input(|input| input.time);
+            let presented_at = *self
+                .test_dialog_presentation
+                .presented_at
+                .get_or_insert(now);
+            let elapsed = now - presented_at;
+            if elapsed < TOP_LEVEL_DIALOG_DELAY.as_secs_f64() {
+                context.request_repaint_after(Duration::from_secs_f64(
+                    TOP_LEVEL_DIALOG_DELAY.as_secs_f64() - elapsed,
+                ));
+                return;
+            }
+        }
         let mut open = true;
         let default_size = if kind == OperationKind::NewArchive {
             [500.0, 300.0]
@@ -539,11 +553,61 @@ impl ZargApp {
                 }
             },
         );
+        if kind == OperationKind::TestArchive && !context.embed_viewports() {
+            if !self.test_dialog_presentation.shown {
+                context.send_viewport_cmd_to(
+                    viewport_id,
+                    egui::ViewportCommand::WindowLevel(egui::viewport::WindowLevel::AlwaysOnTop),
+                );
+                context.send_viewport_cmd_to(viewport_id, egui::ViewportCommand::Focus);
+                self.test_dialog_presentation.shown = true;
+            }
+            self.center_test_archive_dialog(context, viewport_id);
+        }
         self.record_dialog_size(size_key, actual_size);
         if !open && self.operation.kind == Some(kind) {
             self.close_operation();
         }
     }
+    fn center_test_archive_dialog(
+        &mut self,
+        context: &egui::Context,
+        viewport_id: egui::ViewportId,
+    ) {
+        if self.test_dialog_presentation.centered {
+            return;
+        }
+        let now = context.input(|input| input.time);
+        let presented_at = self.test_dialog_presentation.presented_at.unwrap_or(now);
+        let rects = context.input(|input| {
+            let parent = input
+                .raw
+                .viewports
+                .get(&egui::ViewportId::ROOT)?
+                .outer_rect?;
+            let window = input.raw.viewports.get(&viewport_id)?.outer_rect?;
+            (parent.is_positive() && window.is_positive()).then_some((parent, window))
+        });
+        if let Some((parent, window)) = rects {
+            let position = centered_window_position(
+                parent,
+                window.size(),
+                Self::dialog_monitor_rect(context, parent),
+            );
+            let scale = context.pixels_per_point();
+            context.send_viewport_cmd_to(
+                viewport_id,
+                egui::ViewportCommand::OuterPosition(egui::pos2(
+                    Self::snap_to_device_pixel(position.x, scale),
+                    Self::snap_to_device_pixel(position.y, scale),
+                )),
+            );
+            self.test_dialog_presentation.centered = true;
+        } else if now < presented_at + 1.0 {
+            context.request_repaint_after(Duration::from_millis(100));
+        }
+    }
+
     pub(super) fn render_operation_fields(&mut self, ui: &mut egui::Ui, kind: OperationKind) {
         self.render_operation_header(ui, kind);
         match kind {

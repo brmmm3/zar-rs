@@ -164,21 +164,6 @@ fn render_unlock_commits_scroll_area(
         })
 }
 
-fn centered_window_position(
-    parent: egui::Rect,
-    window_size: egui::Vec2,
-    monitor: Option<egui::Rect>,
-) -> egui::Pos2 {
-    let position = parent.center() - window_size * 0.5;
-    let Some(monitor) = monitor else {
-        return position;
-    };
-    let margin = egui::vec2(8.0, 8.0);
-    let min = monitor.min + margin;
-    let max = (monitor.max - margin - window_size).max(min);
-    position.clamp(min, max)
-}
-
 impl ZargApp {
     pub(in crate::ui) fn render_open_password_dialog(&mut self, context: &egui::Context) {
         let Some(dialog) = &mut self.open_password_dialog else {

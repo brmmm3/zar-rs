@@ -20,7 +20,23 @@ use dialogs::diff::DiffDialog;
 use dialogs::find::FindState;
 
 const CONTEXT_CREATE_DIALOG_DELAY: Duration = Duration::from_millis(300);
+pub(super) const TOP_LEVEL_DIALOG_DELAY: Duration = Duration::from_millis(300);
 const WRONG_PASSWORD_MESSAGE: &str = "Wrong password";
+
+pub(super) fn centered_window_position(
+    parent: egui::Rect,
+    window_size: egui::Vec2,
+    monitor: Option<egui::Rect>,
+) -> egui::Pos2 {
+    let position = parent.center() - window_size * 0.5;
+    let Some(monitor) = monitor else {
+        return position;
+    };
+    let margin = egui::vec2(8.0, 8.0);
+    let min = monitor.min + margin;
+    let max = (monitor.max - margin - window_size).max(min);
+    position.clamp(min, max)
+}
 
 fn native_drop_position(frame: &eframe::Frame, context: &egui::Context) -> Option<egui::Pos2> {
     #[cfg(any(windows, target_os = "linux"))]
@@ -1346,6 +1362,20 @@ pub(super) struct OpenPasswordRow {
     pub(super) password: String,
 }
 
+#[derive(Default)]
+struct TestDialogPresentation {
+    presented_at: Option<f64>,
+    shown: bool,
+    centered: bool,
+}
+
+struct OperationErrorPresentation {
+    report: String,
+    presented_at: f64,
+    shown: bool,
+    centered: bool,
+}
+
 struct OpenPasswordDialog {
     rows: Vec<OpenPasswordRow>,
     answers: Sender<Option<BTreeMap<[u8; 4], String>>>,
@@ -1917,6 +1947,7 @@ pub struct ZargApp {
     archive_max_scroll: f32,
     status: String,
     operation: OperationForm,
+    test_dialog_presentation: TestDialogPresentation,
     worker: Option<WorkerChannels>,
     busy: bool,
     progress: f32,
@@ -1932,6 +1963,7 @@ pub struct ZargApp {
     pending_archive_switch: Option<ArchiveSwitchAction>,
     pending_switch_after_save: bool,
     pending_context_add: Option<Vec<PathBuf>>,
+    pending_context_test: bool,
     exit_requested: bool,
     extract_here_mode: bool,
     extract_to_mode: bool,
@@ -1940,6 +1972,7 @@ pub struct ZargApp {
     centered_extract_here: bool,
     extract_here_password: Option<ExtractHerePasswordState>,
     report: Option<String>,
+    operation_error_presentation: Option<OperationErrorPresentation>,
     warnings: Vec<String>,
     filter_text: String,
     filter_regex: bool,
@@ -2070,6 +2103,7 @@ impl Default for ZargApp {
             archive_max_scroll: 0.0,
             status: String::new(),
             operation: OperationForm::default(),
+            test_dialog_presentation: TestDialogPresentation::default(),
             worker: None,
             busy: false,
             progress: 0.0,
@@ -2085,6 +2119,7 @@ impl Default for ZargApp {
             pending_archive_switch: None,
             pending_switch_after_save: false,
             pending_context_add: None,
+            pending_context_test: false,
             exit_requested: false,
             extract_here_mode: false,
             extract_to_mode: false,
@@ -2093,6 +2128,7 @@ impl Default for ZargApp {
             centered_extract_here: false,
             extract_here_password: None,
             report: None,
+            operation_error_presentation: None,
             warnings: Vec::new(),
             filter_text: String::new(),
             filter_regex: false,
@@ -2502,9 +2538,8 @@ impl ZargApp {
                         app.start_standalone_extract(&archive, Some(destination));
                     }
                     ContextAction::Test => {
-                        app.start_operation(
-                            app.new_operation_form(OperationKind::TestArchive, &archive),
-                        );
+                        app.pending_context_test = true;
+                        app.open_archive(PathBuf::from(&archive), None);
                     }
                     ContextAction::Create
                     | ContextAction::Add
@@ -5977,8 +6012,12 @@ impl ZargApp {
                             self.latest_archive_empty = Some(toc.is_empty());
                         }
                         self.set_entries(toc, details);
+                        if std::mem::take(&mut self.pending_context_test) {
+                            self.show_operation_now(OperationKind::TestArchive);
+                        }
                     }
                     Err(error) => {
+                        self.pending_context_test = false;
                         self.status = error.clone();
                         self.imported_archive_dir = None;
                         self.read_archive.clone_from(&self.archive);
@@ -5995,6 +6034,13 @@ impl ZargApp {
                     }
                 },
                 UiEvent::Finished(result) => {
+                    let opening_cancelled = matches!(
+                        &result,
+                        Ok(summary) if summary == "Opening archive cancelled."
+                    );
+                    if self.opening_archive || opening_cancelled || result.is_err() {
+                        self.pending_context_test = false;
+                    }
                     self.open_password_dialog = None;
                     self.pending_progress_message = None;
                     let cancellation_requested = self
@@ -7190,6 +7236,9 @@ impl ZargApp {
     }
 
     fn show_operation_now(&mut self, kind: OperationKind) {
+        if kind == OperationKind::TestArchive {
+            self.test_dialog_presentation = TestDialogPresentation::default();
+        }
         self.remember_add_archive_settings();
         let archive = if kind == OperationKind::NewArchive {
             String::new()
@@ -7634,6 +7683,29 @@ impl ZargApp {
         resizable: bool,
         topmost: bool,
     ) -> egui::ViewportBuilder {
+        let parent_rect = context
+            .input(|input| input.viewport().outer_rect)
+            .unwrap_or_else(|| context.content_rect());
+        Self::centered_dialog_viewport_builder_for_parent(
+            context,
+            viewport_id,
+            title,
+            inner_size,
+            resizable,
+            topmost,
+            parent_rect,
+        )
+    }
+
+    pub(super) fn centered_dialog_viewport_builder_for_parent(
+        context: &egui::Context,
+        viewport_id: egui::ViewportId,
+        title: &str,
+        inner_size: [f32; 2],
+        resizable: bool,
+        topmost: bool,
+        parent_rect: egui::Rect,
+    ) -> egui::ViewportBuilder {
         let viewport_exists = context.input(|input| input.raw.viewports.contains_key(&viewport_id));
         let mut builder = egui::ViewportBuilder::default()
             .with_title(title)
@@ -7646,9 +7718,6 @@ impl ZargApp {
         if viewport_exists {
             return builder;
         }
-        let parent_rect = context
-            .input(|input| input.viewport().outer_rect)
-            .unwrap_or_else(|| context.content_rect());
         let requested_inner_size = egui::vec2(inner_size[0], inner_size[1]);
         let (inner_size, max_inner_size, position) =
             if let Some(monitor_rect) = Self::dialog_monitor_rect(context, parent_rect) {

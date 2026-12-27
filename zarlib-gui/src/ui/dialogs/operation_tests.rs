@@ -173,6 +173,193 @@ fn all_operation_dialogs_render_with_representative_state() {
     }
 }
 
+fn test_dialog_viewport_id() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of(format!(
+        "operation-dialog:{}",
+        OperationKind::TestArchive.title()
+    ))
+}
+
+fn test_dialog_commands(
+    output: &egui::FullOutput,
+    viewport_id: egui::ViewportId,
+) -> &[egui::ViewportCommand] {
+    output
+        .viewport_output
+        .get(&viewport_id)
+        .map_or(&[], |viewport| viewport.commands.as_slice())
+}
+
+#[test]
+fn test_archive_dialog_is_delayed_then_topmost_and_centered() {
+    let context = egui::Context::default();
+    context.set_embed_viewports(false);
+    let viewport_id = test_dialog_viewport_id();
+    let mut app = ZargApp {
+        operation: form(OperationKind::TestArchive, "archive.zar"),
+        archive: "archive.zar".to_owned(),
+        ..Default::default()
+    };
+    let parent = egui::Rect::from_min_size(egui::pos2(100.0, 80.0), egui::vec2(900.0, 700.0));
+    let window = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(456.0, 148.0));
+    let input = |time: f64, outer_rect: Option<egui::Rect>| {
+        let mut input = egui::RawInput {
+            time: Some(time),
+            ..Default::default()
+        };
+        input
+            .viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .outer_rect = Some(parent);
+        if let Some(outer_rect) = outer_rect {
+            input.viewports.insert(
+                viewport_id,
+                egui::ViewportInfo {
+                    outer_rect: Some(outer_rect),
+                    focused: Some(false),
+                    ..Default::default()
+                },
+            );
+        }
+        input
+    };
+
+    for time in [0.0, 0.1] {
+        let output = context.run_ui(input(time, None), |ui| {
+            app.render_operation_dialog(ui.ctx());
+        });
+        assert!(test_dialog_commands(&output, viewport_id).is_empty());
+        output.drop_without_applying_deltas();
+        assert!(!app.test_dialog_presentation.shown);
+    }
+
+    let output = context.run_ui(input(0.31, Some(window)), |ui| {
+        app.render_operation_dialog(ui.ctx());
+        ui.ctx()
+            .show_viewport_deferred(viewport_id, egui::ViewportBuilder::default(), |_, _| {});
+    });
+    let commands = test_dialog_commands(&output, viewport_id);
+    assert!(commands.iter().any(|command| matches!(
+        command,
+        egui::ViewportCommand::WindowLevel(egui::viewport::WindowLevel::AlwaysOnTop)
+    )));
+    assert!(
+        commands
+            .iter()
+            .any(|command| matches!(command, egui::ViewportCommand::Focus))
+    );
+    let position = commands.iter().find_map(|command| match command {
+        egui::ViewportCommand::OuterPosition(position) => Some(*position),
+        _ => None,
+    });
+    output.drop_without_applying_deltas();
+    let expected = centered_window_position(
+        parent,
+        window.size(),
+        ZargApp::dialog_monitor_rect(&context, parent),
+    );
+    let scale = context.pixels_per_point();
+    let expected = egui::pos2(
+        ZargApp::snap_to_device_pixel(expected.x, scale),
+        ZargApp::snap_to_device_pixel(expected.y, scale),
+    );
+    assert_eq!(position, Some(expected));
+    assert!(app.test_dialog_presentation.shown);
+    assert!(app.test_dialog_presentation.centered);
+
+    let output = context.run_ui(input(0.32, Some(window)), |ui| {
+        app.render_operation_dialog(ui.ctx());
+        ui.ctx()
+            .show_viewport_deferred(viewport_id, egui::ViewportBuilder::default(), |_, _| {});
+    });
+    let commands = test_dialog_commands(&output, viewport_id);
+    assert!(
+        !commands
+            .iter()
+            .any(|command| matches!(command, egui::ViewportCommand::Focus))
+    );
+    assert!(
+        !commands
+            .iter()
+            .any(|command| matches!(command, egui::ViewportCommand::OuterPosition(_)))
+    );
+    output.drop_without_applying_deltas();
+}
+
+#[test]
+fn test_archive_dialog_reopen_repeats_delay_and_topmost() {
+    let context = egui::Context::default();
+    context.set_embed_viewports(false);
+    let viewport_id = test_dialog_viewport_id();
+    let mut app = ZargApp {
+        operation: form(OperationKind::TestArchive, "archive.zar"),
+        archive: "archive.zar".to_owned(),
+        ..Default::default()
+    };
+    app.test_dialog_presentation.presented_at = Some(0.1);
+    app.test_dialog_presentation.shown = true;
+    app.test_dialog_presentation.centered = true;
+    app.show_operation_now(OperationKind::TestArchive);
+    assert!(app.test_dialog_presentation.presented_at.is_none());
+    assert!(!app.test_dialog_presentation.shown);
+    assert!(!app.test_dialog_presentation.centered);
+
+    let parent = egui::Rect::from_min_size(egui::pos2(300.0, 200.0), egui::vec2(1000.0, 800.0));
+    let window = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(456.0, 148.0));
+    let input = |time: f64| {
+        let mut input = egui::RawInput {
+            time: Some(time),
+            ..Default::default()
+        };
+        input
+            .viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .outer_rect = Some(parent);
+        input.viewports.insert(
+            viewport_id,
+            egui::ViewportInfo {
+                outer_rect: Some(window),
+                focused: Some(false),
+                ..Default::default()
+            },
+        );
+        input
+    };
+
+    let output = context.run_ui(input(0.2), |ui| {
+        app.render_operation_dialog(ui.ctx());
+    });
+    assert!(test_dialog_commands(&output, viewport_id).is_empty());
+    output.drop_without_applying_deltas();
+    assert!(!app.test_dialog_presentation.shown);
+
+    let output = context.run_ui(input(0.51), |ui| {
+        app.render_operation_dialog(ui.ctx());
+        ui.ctx()
+            .show_viewport_deferred(viewport_id, egui::ViewportBuilder::default(), |_, _| {});
+    });
+    let commands = test_dialog_commands(&output, viewport_id);
+    assert!(commands.iter().any(|command| matches!(
+        command,
+        egui::ViewportCommand::WindowLevel(egui::viewport::WindowLevel::AlwaysOnTop)
+    )));
+    assert!(
+        commands
+            .iter()
+            .any(|command| matches!(command, egui::ViewportCommand::Focus))
+    );
+    assert!(
+        commands
+            .iter()
+            .any(|command| matches!(command, egui::ViewportCommand::OuterPosition(_)))
+    );
+    output.drop_without_applying_deltas();
+    assert!(app.test_dialog_presentation.shown);
+    assert!(app.test_dialog_presentation.centered);
+}
+
 #[test]
 fn fields_cover_encryption_commit_range_and_details_states() {
     let context = egui::Context::default();

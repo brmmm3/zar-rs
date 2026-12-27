@@ -33,7 +33,9 @@ pasting but do not copy passwords to the clipboard.
 **Ctrl+S** saves changes and **Ctrl+Shift+S** opens Save As.
 In zarg's dialogs, **Alt+C** activates an enabled Close or Cancel button.
 The main window requests focus at startup, and new dialogs request focus when
-opened. The window manager may restrict activation.
+opened. The window manager may restrict activation. Operation errors use a native
+dialog shown after a 300 ms delay, then always-on-top/focused and centered on the
+focused progress/dialog viewport, or on the main window when no child dialog is focused.
 With the file list focused, **Ctrl+A** selects visible entries, **Ctrl+I**
 inverts the visible selection, **Delete** removes selected entries when
 editing is allowed, and **Enter** opens the first selected entry in view order
@@ -614,6 +616,9 @@ The installer file-manager actions use the same startup interface as
 `test`, or `convert-to-zar`. The `extract-to-folder` action extracts `foo.zar`
 into a sibling directory named `foo` (the archive filename without `.zar`), using
 the same standalone password and cancellable progress dialogs as `extract-here`.
+The `test` action loads the selected archive before opening the Test Archive dialog.
+After a 300 ms delay, the native dialog is shown always-on-top, focused, and
+centered on the main window, including when reopened or when geometry arrives late.
 The `create-zip`, `create-7z`, `create-tar-gz`, `create-tar-xz`, and
 `create-rar` actions create those formats directly from all supplied paths,
 without an intermediate ZAR archive. The corresponding `export-zip`,
