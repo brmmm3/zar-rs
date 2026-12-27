@@ -1,20 +1,15 @@
 [Desktop Entry]
 Type=Service
 MimeType=application/x-zar;application/zip;application/x-7z-compressed;application/vnd.rar;application/x-rar;application/vnd.efi.iso;application/x-cd-image;application/x-tar;application/x-compressed-tar;application/gzip;application/x-gzip;application/x-bzip2;application/x-bzip2-compressed-tar;application/x-xz;application/x-xz-compressed-tar;application/zstd;application/x-zstd-compressed-tar;
-Actions=openArchive;extractHere;extractTo;
-X-KDE-Submenu=ZAR
+Actions=01-extract-here;02-extract-to;
+X-KDE-Submenu=ZAR - Extract
 
-[Desktop Action openArchive]
-Name=Open Archive
-Icon=zarg
-Exec=zarg-context zarg zarmount open %F
-
-[Desktop Action extractHere]
+[Desktop Action 01-extract-here]
 Name=Extract here
 Icon=zarg
 Exec=zarg-context zarg zarmount extract-here %F
 
-[Desktop Action extractTo]
+[Desktop Action 02-extract-to]
 Name=Extract to...
 Icon=zarg
 Exec=zarg-context zarg zarmount extract-to %F

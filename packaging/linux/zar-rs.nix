@@ -34,8 +34,11 @@ rustPlatform.buildRustPackage {
       ./zarg-mime.xml
       ./dolphin-files.desktop
       ./dolphin-archives.desktop
+      ./dolphin-extract-zar.desktop
+      ./dolphin-open.desktop
       ./dolphin-zar.desktop
       ./dolphin-convert.desktop
+      ./dolphin-export.desktop
       ../context-action.sh
       ./nautilus-script.sh
       ./nautilus-convert-extension.py
@@ -88,6 +91,10 @@ rustPlatform.buildRustPackage {
       "$out/share/kio/servicemenus/zarg-files.desktop"
     install -Dm644 packaging/linux/dolphin-archives.desktop \
       "$out/share/kio/servicemenus/zarg-archives.desktop"
+    install -Dm644 packaging/linux/dolphin-extract-zar.desktop \
+      "$out/share/kio/servicemenus/zarg-extract-zar.desktop"
+    install -Dm644 packaging/linux/dolphin-open.desktop \
+      "$out/share/kio/servicemenus/zarg-open.desktop"
     install -Dm644 packaging/linux/dolphin-zar.desktop \
       "$out/share/kio/servicemenus/zarg-zar.desktop"
     install -Dm644 packaging/linux/dolphin-convert.desktop \

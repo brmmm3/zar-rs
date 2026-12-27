@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Service
+MimeType=application/x-zar;
+Actions=03-extract-to-folder;
+X-KDE-Submenu=ZAR - Extract
+
+[Desktop Action 03-extract-to-folder]
+Name=Extract to archive folder
+Icon=zarg
+Exec=zarg-context zarg zarmount extract-to-folder %F

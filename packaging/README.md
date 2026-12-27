@@ -158,6 +158,10 @@ They write `/etc/security/limits.d/zar-rs.conf`; sign out and back in to apply t
 new limits to your session. AppImage, Flatpak, Nix, and portable archives do not
 change host limits.
 
+Dolphin service menus are grouped into `ZAR - Create`, `ZAR - Export`,
+`ZAR - Extract`, and `ZAR - Tools` submenus, in that order. Numeric prefixes in
+the internal action keys determine the item order within each submenu.
+
 ### Snap
 
 Use the wrapper to stage only tracked files and untracked files not excluded by

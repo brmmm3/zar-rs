@@ -76,6 +76,10 @@ stage_files() {
             "$stage/usr/share/kio/servicemenus/zarg-files.desktop"
         install -Dm644 "$HERE/dolphin-archives.desktop" \
             "$stage/usr/share/kio/servicemenus/zarg-archives.desktop"
+        install -Dm644 "$HERE/dolphin-extract-zar.desktop" \
+            "$stage/usr/share/kio/servicemenus/zarg-extract-zar.desktop"
+        install -Dm644 "$HERE/dolphin-open.desktop" \
+            "$stage/usr/share/kio/servicemenus/zarg-open.desktop"
         install -Dm644 "$HERE/dolphin-zar.desktop" \
             "$stage/usr/share/kio/servicemenus/zarg-zar.desktop"
         install -Dm644 "$HERE/dolphin-convert.desktop" \

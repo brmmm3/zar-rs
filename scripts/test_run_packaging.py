@@ -293,7 +293,9 @@ class FileManagerContextTests(unittest.TestCase):
             subprocess.run(["dpkg-deb", "-e", str(package), str(control)], check=True)
             postinst = (control / "postinst").read_text(encoding="utf-8")
             self.assertIn("/usr/libexec/zar-rs/zar-rs-limit-nofile", postinst)
-            for name in ("files", "archives", "zar", "convert", "export"):
+            for name in (
+                "files", "archives", "extract-zar", "open", "zar", "convert", "export"
+            ):
                 self.assertTrue(
                     (extracted / f"usr/share/kio/servicemenus/zarg-{name}.desktop").is_file()
                 )
@@ -498,55 +500,113 @@ class FileManagerContextTests(unittest.TestCase):
                 self.assertNotIn("Create Archive...", text)
                 self.assertNotIn("Archve", text)
 
-    def test_dolphin_actions_have_windows_selection_scope(self):
+    def test_dolphin_actions_have_ordered_category_submenus(self):
         directory = run_packaging.ROOT / "packaging/linux"
+        expected_submenus = {
+            "files": "ZAR - Create",
+            "export": "ZAR - Export",
+            "convert": "ZAR - Export",
+            "archives": "ZAR - Extract",
+            "extract-zar": "ZAR - Extract",
+            "open": "ZAR - Tools",
+            "zar": "ZAR - Tools",
+        }
         files = {}
-        for name in ("files", "archives", "zar", "convert", "export"):
+        for name, submenu in expected_submenus.items():
             parser = configparser.ConfigParser(interpolation=None)
             parser.read(directory / f"dolphin-{name}.desktop", encoding="utf-8")
             files[name] = parser
-            self.assertEqual(parser["Desktop Entry"]["X-KDE-Submenu"], "ZAR")
+            self.assertEqual(parser["Desktop Entry"]["X-KDE-Submenu"], submenu)
         self.assertEqual(
-            files["files"]["Desktop Entry"]["Actions"],
-            "createArchive;createZip;create7z;createTarGz;createTarXz;createRar;",
+            sorted(set(expected_submenus.values())),
+            ["ZAR - Create", "ZAR - Export", "ZAR - Extract", "ZAR - Tools"],
         )
-        self.assertEqual(
-            files["export"]["Desktop Entry"]["Actions"],
-            "exportZip;export7z;exportTarGz;exportTarXz;exportRar;",
-        )
-        self.assertIn("application/zip;", files["archives"]["Desktop Entry"]["MimeType"])
-        self.assertEqual(files["zar"]["Desktop Entry"]["MimeType"], "application/x-zar;")
-        self.assertEqual(files["export"]["Desktop Entry"]["MimeType"], "application/x-zar;")
-        self.assertNotIn("application/x-zar;", files["convert"]["Desktop Entry"]["MimeType"])
-        self.assertNotIn("inode/directory;", files["convert"]["Desktop Entry"]["MimeType"])
-        for parser in files.values():
-            for section in parser.sections():
-                if section.startswith("Desktop Action "):
-                    self.assertTrue(parser[section]["Exec"].startswith("zarg-context "))
-                    self.assertTrue(parser[section]["Exec"].endswith(" %F"))
+
         expected_actions = {
             "files": {
-                "createArchive": "create",
-                "createZip": "create-zip",
-                "create7z": "create-7z",
-                "createTarGz": "create-tar-gz",
-                "createTarXz": "create-tar-xz",
-                "createRar": "create-rar",
+                "01-create-zar": "create",
+                "02-create-7z": "create-7z",
+                "03-create-zip": "create-zip",
+                "04-create-tar-gz": "create-tar-gz",
+                "05-create-tar-xz": "create-tar-xz",
+                "06-create-rar": "create-rar",
             },
             "export": {
-                "exportZip": "export-zip",
-                "export7z": "export-7z",
-                "exportTarGz": "export-tar-gz",
-                "exportTarXz": "export-tar-xz",
-                "exportRar": "export-rar",
+                "01-convert-to-7z": "export-7z",
+                "02-convert-to-zip": "export-zip",
+                "03-convert-to-tar-gz": "export-tar-gz",
+                "04-convert-to-tar-xz": "export-tar-xz",
+                "05-convert-to-rar": "export-rar",
+            },
+            "convert": {"01-convert-to-zar": "convert-to-zar"},
+            "archives": {
+                "01-extract-here": "extract-here",
+                "02-extract-to": "extract-to",
+            },
+            "extract-zar": {"03-extract-to-folder": "extract-to-folder"},
+            "open": {"01-open-archive": "open"},
+            "zar": {
+                "02-mount-archive": "mount",
+                "03-test-archive": "test",
             },
         }
         for name, actions in expected_actions.items():
+            self.assertEqual(list(actions), sorted(actions), name)
+            self.assertEqual(
+                files[name]["Desktop Entry"]["Actions"],
+                "".join(f"{section};" for section in actions),
+            )
             for section, action in actions.items():
                 self.assertEqual(
                     files[name][f"Desktop Action {section}"]["Exec"],
                     f"zarg-context zarg zarmount {action} %F",
                 )
+
+        self.assertEqual(files["files"]["Desktop Entry"]["MimeType"], "all/all;")
+        self.assertIn("application/zip;", files["archives"]["Desktop Entry"]["MimeType"])
+        self.assertEqual(
+            files["open"]["Desktop Entry"]["MimeType"],
+            files["archives"]["Desktop Entry"]["MimeType"],
+        )
+        for name in ("zar", "extract-zar", "export"):
+            self.assertEqual(
+                files[name]["Desktop Entry"]["MimeType"], "application/x-zar;"
+            )
+        self.assertNotIn("application/x-zar;", files["convert"]["Desktop Entry"]["MimeType"])
+        self.assertNotIn("inode/directory;", files["convert"]["Desktop Entry"]["MimeType"])
+
+        # These categories combine files for ZAR inputs. KDE sorts their numeric
+        # keys, independently of the filesystem's service-file iteration order.
+        expected_category_actions = {
+            "ZAR - Extract": [
+                "01-extract-here",
+                "02-extract-to",
+                "03-extract-to-folder",
+            ],
+            "ZAR - Tools": ["01-open-archive", "02-mount-archive", "03-test-archive"],
+        }
+        for category, expected in expected_category_actions.items():
+            keys = [
+                key
+                for parser in files.values()
+                if parser["Desktop Entry"]["X-KDE-Submenu"] == category
+                for key in parser["Desktop Entry"]["Actions"].split(";")
+                if key
+            ]
+            self.assertEqual(sorted(keys), expected, category)
+            self.assertEqual(len(keys), len(set(keys)), category)
+
+        for installer in (
+            "packaging/linux/build-packages.sh",
+            "packaging/linux/arch/PKGBUILD",
+            "packaging/linux/zar-rs.nix",
+        ):
+            text = (run_packaging.ROOT / installer).read_text(encoding="utf-8")
+            for name in expected_submenus:
+                self.assertIn(f"dolphin-{name}.desktop", text, installer)
+        spec = (directory / "zar-rs.spec").read_text(encoding="utf-8")
+        for name in expected_submenus:
+            self.assertIn(f"/usr/share/kio/servicemenus/zarg-{name}.desktop", spec)
 
     def test_macos_workflows_include_all_actions(self):
         script = (run_packaging.ROOT / "packaging/macos/build-packages.sh").read_text()

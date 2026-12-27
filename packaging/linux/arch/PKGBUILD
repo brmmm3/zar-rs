@@ -77,6 +77,10 @@ package() {
     "$pkgdir/usr/share/kio/servicemenus/zarg-files.desktop"
   install -Dm644 packaging/linux/dolphin-archives.desktop \
     "$pkgdir/usr/share/kio/servicemenus/zarg-archives.desktop"
+  install -Dm644 packaging/linux/dolphin-extract-zar.desktop \
+    "$pkgdir/usr/share/kio/servicemenus/zarg-extract-zar.desktop"
+  install -Dm644 packaging/linux/dolphin-open.desktop \
+    "$pkgdir/usr/share/kio/servicemenus/zarg-open.desktop"
   install -Dm644 packaging/linux/dolphin-zar.desktop \
     "$pkgdir/usr/share/kio/servicemenus/zarg-zar.desktop"
   install -Dm644 packaging/linux/dolphin-convert.desktop \

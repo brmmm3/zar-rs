@@ -41,6 +41,8 @@ cp -a %{stage_dir}/. %{buildroot}/
 /usr/share/icons/hicolor/64x64/mimetypes/application-x-zar.png
 /usr/share/kio/servicemenus/zarg-files.desktop
 /usr/share/kio/servicemenus/zarg-archives.desktop
+/usr/share/kio/servicemenus/zarg-extract-zar.desktop
+/usr/share/kio/servicemenus/zarg-open.desktop
 /usr/share/kio/servicemenus/zarg-zar.desktop
 /usr/share/kio/servicemenus/zarg-convert.desktop
 /usr/share/kio/servicemenus/zarg-export.desktop
