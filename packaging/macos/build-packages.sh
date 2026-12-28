@@ -369,8 +369,18 @@ extract-here|Extract here|public.item
 extract-to|Extract to...|public.item
 extract-to-folder|Extract to archive folder|public.item
 test|Test Archive|public.item
-create|Create Archive...|public.item
+create|Create ZAR Archive...|public.item
+create-zip|Create zip Archive|public.item
+create-7z|Create 7z Archive|public.item
+create-tar-gz|Create tar.gz Archive|public.item
+create-tar-xz|Create tar.xz Archive|public.item
+create-rar|Create rar Archive|public.item
 convert-to-zar|Convert to ZAR|public.archive
+export-zip|Convert to - zip Archive|io.github.brmmm3.zar-archive
+export-7z|Convert to - 7z Archive|io.github.brmmm3.zar-archive
+export-tar-gz|Convert to - tar.gz Archive|io.github.brmmm3.zar-archive
+export-tar-xz|Convert to - tar.xz Archive|io.github.brmmm3.zar-archive
+export-rar|Convert to - rar Archive|io.github.brmmm3.zar-archive
 mount|Mount Archive|io.github.brmmm3.zar-archive
 EOF
 }

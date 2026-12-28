@@ -637,8 +637,24 @@ class FileManagerContextTests(unittest.TestCase):
                 "Extract to...": ("extract-to", "public.item"),
                 "Extract to archive folder": ("extract-to-folder", "public.item"),
                 "Test Archive": ("test", "public.item"),
-                "Create Archive...": ("create", "public.item"),
+                "Create ZAR Archive...": ("create", "public.item"),
+                "Create zip Archive": ("create-zip", "public.item"),
+                "Create 7z Archive": ("create-7z", "public.item"),
+                "Create tar.gz Archive": ("create-tar-gz", "public.item"),
+                "Create tar.xz Archive": ("create-tar-xz", "public.item"),
+                "Create rar Archive": ("create-rar", "public.item"),
                 "Convert to ZAR": ("convert-to-zar", "public.archive"),
+                "Convert to - zip Archive": ("export-zip", "io.github.brmmm3.zar-archive"),
+                "Convert to - 7z Archive": ("export-7z", "io.github.brmmm3.zar-archive"),
+                "Convert to - tar.gz Archive": (
+                    "export-tar-gz",
+                    "io.github.brmmm3.zar-archive",
+                ),
+                "Convert to - tar.xz Archive": (
+                    "export-tar-xz",
+                    "io.github.brmmm3.zar-archive",
+                ),
+                "Convert to - rar Archive": ("export-rar", "io.github.brmmm3.zar-archive"),
                 "Mount Archive": ("mount", "io.github.brmmm3.zar-archive"),
             }
             self.assertEqual(len(list(services.glob("*.workflow"))), len(expected))

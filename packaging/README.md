@@ -310,10 +310,14 @@ The DMG includes the same workflows in a `Finder Quick Actions` folder; copy the
 invoke the app in `/Applications`. Mount Archive is offered only for `.zar`
 files, prompts for an empty mountpoint folder, and opens that folder in Finder
 once macFUSE has mounted the archive, without opening the Zarg window. Create
-opens one window for the complete selection; the other actions
-run once per selected item. Finder's Convert to ZAR Quick Action is offered
-only for archive files, not folders; its other workflows remain offered for
-filesystem items regardless of extension.
+opens one window for the complete selection; the direct zip, 7z, tar.gz, tar.xz,
+and rar creation workflows likewise receive the complete selection, while the
+other actions run once per selected item. Finder's Convert to ZAR Quick Action
+is offered only for archive files, not folders; the export actions and Mount
+Archive are offered only for ZAR files. Other workflows remain offered for
+filesystem items regardless of extension. The Quick Actions cover the same
+open, extract, create, convert, export, test, and mount operations as the Linux
+file-manager integration.
 The app registers `.zar` as an alternate
 archive viewer without changing the default handler, using the icon derived
 from `application-x-zar.png`. A small AppKit launcher handles Finder's
