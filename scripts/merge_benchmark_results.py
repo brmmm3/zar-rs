@@ -346,6 +346,15 @@ def load_archive_bundles(
                 continue
             testdata = testdata_for_run(payload, machine, run_dir)
             testdata["results"] = results
+            run_tools = run.get("tools")
+            if isinstance(run_tools, dict):
+                testdata["tools"] = copy.deepcopy(run_tools)
+            else:
+                # Legacy archives did not record tool metadata. Do not replace
+                # useful existing metadata with an empty placeholder on merge.
+                testdata.pop("tools", None)
+            run_date = parse_time(run.get("date"), updated_at)
+            testdata["date"] = run_date.isoformat(timespec="seconds")
             bundles.append(RunBundle(machine, testdata, updated_at, run_dir))
     return bundles
 
@@ -370,6 +379,27 @@ def merge_result_lists(
     return merged
 
 
+def merge_run_metadata(
+    testdata: dict[str, object], bundle: RunBundle, payload_time: dt.datetime
+) -> None:
+    """Merge tool details and the run date without letting older runs win."""
+    incoming_date = parse_time(bundle.testdata.get("date"), bundle.updated_at)
+    current_date = parse_time(testdata.get("date"), payload_time)
+    newer = incoming_date >= current_date
+    incoming_tools = bundle.testdata.get("tools")
+    if isinstance(incoming_tools, dict):
+        existing_tools = testdata.get("tools")
+        tools = (
+            copy.deepcopy(existing_tools) if isinstance(existing_tools, dict) else {}
+        )
+        for name, information in incoming_tools.items():
+            if newer or name not in tools:
+                tools[str(name)] = copy.deepcopy(information)
+        testdata["tools"] = tools
+    else:
+        testdata.setdefault("tools", {})
+    if newer:
+        testdata["date"] = incoming_date.isoformat(timespec="seconds")
 
 
 def merge_payload(
@@ -410,11 +440,16 @@ def merge_payload(
         if testdata is None:
             testdata = copy.deepcopy(bundle.testdata)
             testdata["results"] = []
+            if not testdata.get("date"):
+                testdata["date"] = parse_time(
+                    bundle.testdata.get("date"), bundle.updated_at
+                ).isoformat(timespec="seconds")
             entries.append(testdata)
         existing = testdata.get("results") or []
         incoming = bundle.testdata.get("results") or []
         assert isinstance(existing, list) and isinstance(incoming, list)
         testdata["results"] = merge_result_lists(existing, incoming, bundle.updated_at, payload_time)
+        merge_run_metadata(testdata, bundle, payload_time)
 
     for machine in machines:
         if not isinstance(machine, dict):

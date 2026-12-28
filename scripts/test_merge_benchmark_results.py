@@ -193,6 +193,27 @@ class MergeBenchmarkResultsTests(unittest.TestCase):
         self.assertEqual(merged["currentTestdataId"], "dataset-id")
         self.assertEqual(payload["machines"][0]["testdata"][0]["results"][0]["seconds"], [1.0])
 
+    def test_newer_run_updates_tool_versions_and_date(self) -> None:
+        payload = make_payload()
+        results = [benchmark._web_result_data(make_result())]
+        older = make_bundle(payload, results, dt.datetime(2026, 1, 1, tzinfo=UTC), "older")
+        older.testdata["date"] = "2026-01-01T00:00:00+00:00"
+        older.testdata["tools"] = {
+            "zip": {"version": "old"},
+            "tar": {"version": "old tar"},
+        }
+        newer = make_bundle(payload, results, dt.datetime(2026, 1, 3, tzinfo=UTC), "newer")
+        newer.testdata["date"] = "2026-01-03T00:00:00+00:00"
+        newer.testdata["tools"] = {"zip": {"version": "new"}}
+
+        merged = merge.merge_payload(
+            payload, [older, newer], dt.datetime(2026, 1, 4, tzinfo=UTC)
+        )
+        entry = merged["machines"][0]["testdata"][0]
+        self.assertEqual(entry["tools"]["zip"]["version"], "new")
+        self.assertEqual(entry["tools"]["tar"]["version"], "old tar")
+        self.assertEqual(entry["date"], "2026-01-03T00:00:00+00:00")
+
     def test_new_machine_does_not_reuse_tool_metadata(self) -> None:
         payload = make_payload()
         machine = merge.minimal_machine(
@@ -225,7 +246,11 @@ class MergeBenchmarkResultsTests(unittest.TestCase):
                 results = run / "results"
                 results.mkdir(parents=True)
                 (run / "run.json").write_text(json.dumps({
-                    "schema": 3, "status": "ok", "updated_at": "2026-01-03T00:00:00+00:00",
+                    "schema": 3,
+                    "status": "ok",
+                    "date": "2026-01-02T12:30:00+00:00",
+                    "updated_at": "2026-01-03T00:00:00+00:00",
+                    "tools": {"zarc": {"version": "zarc 1.2.3"}},
                 }))
                 (results / "case.json").write_text(json.dumps(cache_payload(make_result())))
 
@@ -235,6 +260,10 @@ class MergeBenchmarkResultsTests(unittest.TestCase):
         self.assertEqual(bundles[0].testdata["name"], "small_archive.zar")
         self.assertEqual(len(bundles[0].testdata["results"]), 1)
         self.assertEqual(bundles[0].updated_at.year, 2026)
+        self.assertEqual(bundles[0].testdata["date"], "2026-01-02T12:30:00+00:00")
+        self.assertEqual(
+            bundles[0].testdata["tools"]["zarc"]["version"], "zarc 1.2.3"
+        )
 
 
     def test_html_replacement_preserves_template_and_backup(self) -> None:
@@ -327,6 +356,10 @@ class MergeBenchmarkResultsTests(unittest.TestCase):
         self.assertEqual(len(bundles), 1)
         self.assertEqual(bundles[0].testdata["name"], "small_archive.zar")
         self.assertEqual(len(bundles[0].testdata["results"]), 1)
+        self.assertEqual(
+            bundles[0].testdata["date"], "2026-01-03T00:00:00+00:00"
+        )
+        self.assertNotIn("tools", bundles[0].testdata)
 
 
 if __name__ == "__main__":

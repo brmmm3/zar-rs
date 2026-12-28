@@ -727,6 +727,8 @@ class ResultCache:
         self._generated_archives: set[Path] = set()
         self.archive_sha256: str | None = None
         self.commandline = ""
+        self.date = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+        self.tools: dict[str, object] = {}
         self.results.mkdir(parents=True, exist_ok=True)
         self.archives.mkdir(parents=True, exist_ok=True)
 
@@ -781,7 +783,15 @@ class ResultCache:
         root = base / RESULT_CACHE_DIRECTORY / name
         cache = cls(root, export_base=export_base)
         cache.archive_sha256 = archive_sha256
-        cache.start_run(commandline)
+        cache.start_run(
+            commandline,
+            tools=used_tool_information(
+                tools,
+                selected_formats,
+                zarc_only=zarc_only,
+                encrypted=encrypted,
+            ),
+        )
         print(f"Result cache: {root}", file=sys.stderr, flush=True)
         return cache
 
@@ -797,9 +807,14 @@ class ResultCache:
         self._generated_archives.add(path)
         return path
 
-    def start_run(self, commandline: str) -> None:
+    def start_run(
+        self, commandline: str, *, tools: dict[str, object] | None = None
+    ) -> None:
         """Record the full benchmark invocation before starting any work."""
         self.commandline = commandline
+        self.date = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+        if tools is not None:
+            self.tools = tools
         self.store_run("running")
 
     def store_run(self, status: str, failure_reason: str = "") -> None:
@@ -809,6 +824,8 @@ class ResultCache:
             {
                 "schema": RESULT_CACHE_SCHEMA,
                 "status": status,
+                "date": self.date,
+                "tools": self.tools,
                 "commandline": self.commandline,
                 "cwd": str(Path.cwd()),
                 "failure_reason": failure_reason,
@@ -2679,6 +2696,10 @@ def interactive_web_report(
             "tools": tools or {},
         }
     )
+    if not current_testdata.get("date"):
+        current_testdata["date"] = dt.datetime.now().astimezone().isoformat(
+            timespec="seconds"
+        )
     current_testdata.setdefault("sourceFiles", None)
     current_testdata.setdefault("sourceFolders", None)
     testdata_id = str(current_testdata.get("id", "default"))
@@ -3734,7 +3755,11 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
       const folders = testdata.sourceFolders === null || testdata.sourceFolders === undefined
         ? '' : ` · ${testdata.sourceFolders} ${testdata.sourceFolders === 1 ? 'folder' : 'folders'}`;
       const osName = machine.os && machine.os.pretty_name ? machine.os.pretty_name : machine.label;
-      runSubtitle.textContent = `${testdata.name || testdata.id} · ${formatBytes(testdata.sourceBytes)} source${files}${folders} · ${osName}`;
+      const tools = testdata.tools || {};
+      const zarcVersion = tools.zarc && tools.zarc.version
+        ? ` · zarc: ${tools.zarc.version}` : '';
+      const runDate = testdata.date ? ` · Run date: ${testdata.date}` : '';
+      runSubtitle.textContent = `${testdata.name || testdata.id} · ${formatBytes(testdata.sourceBytes)} source${files}${folders} · ${osName}${zarcVersion}${runDate}`;
       const formatLabel = currentFormat === 'all' ? 'All archive types' : currentFormat;
       summary.textContent = `${testdata.name || testdata.id} · ${formatLabel}: ${creations} creation and ${extractions} extraction results`;
     } else {
@@ -4071,6 +4096,8 @@ def write_benchmark_reports(
     machine_paths: Sequence[Path] | None = None,
     source_folders: int | None = None,
     encrypted: bool = False,
+    run_date: str | None = None,
+    tool_information: dict[str, object] | None = None,
 ) -> tuple[Path, Path, Path]:
     """Write Markdown/SVG and merge the fixed-name interactive HTML report."""
     md_path = MD_REPORT_PATH
@@ -4087,9 +4114,12 @@ def write_benchmark_reports(
         source_folders=source_folders,
         encrypted=encrypted,
     )
-    tool_information = used_tool_information(
-        tools, formats, zarc_only=zarc_only, encrypted=encrypted
-    )
+    if run_date is not None:
+        testdata["date"] = run_date
+    if tool_information is None:
+        tool_information = used_tool_information(
+            tools, formats, zarc_only=zarc_only, encrypted=encrypted
+        )
     web_path.write_text(
         interactive_web_report(
             create_results,
@@ -4823,6 +4853,8 @@ def benchmark(
             machine_paths=(archive, report.parent, cache.root, cache.archives, work),
             source_folders=expected_folders,
             encrypted=encrypted,
+            run_date=cache.date,
+            tool_information=cache.tools,
         )
         failure_reason = "\n".join(
             f"{cache.identity(result)}: {result.detail or 'No failure reason recorded.'}"

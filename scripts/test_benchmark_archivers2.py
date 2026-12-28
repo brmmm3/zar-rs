@@ -543,6 +543,38 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
             self.assertEqual(run["cwd"], str(Path.cwd()))
             self.assertEqual(run["failure_reason"], result.detail)
 
+    def test_run_json_preserves_start_date_and_tool_versions(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive = root / "source.zar"
+            archive.write_bytes(b"source archive")
+            tools = {"zarc": "/bin/zarc"}
+            information = {
+                "zarc": {"path": "/bin/zarc", "version": "zarc 1.2.3"}
+            }
+            with (
+                patch.object(benchmark, "tool_cache_metadata", return_value={}),
+                patch.object(
+                    benchmark, "used_tool_information", return_value=information
+                ) as used_tools,
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                cache = benchmark.ResultCache.create(
+                    archive, 1, 10, tools, formats=["zip"], cache_base=root
+                )
+            used_tools.assert_called_once_with(
+                tools, ("zip",), zarc_only=False, encrypted=False
+            )
+            started = json.loads(cache.run_path.read_text(encoding="utf-8"))
+            self.assertEqual(started["tools"], information)
+            benchmark.dt.datetime.fromisoformat(started["date"])
+
+            cache.store_run("ok")
+            finished = json.loads(cache.run_path.read_text(encoding="utf-8"))
+            self.assertEqual(finished["date"], started["date"])
+            self.assertEqual(finished["tools"], information)
+            cache.cleanup()
+
     def test_unexpected_failure_records_invocation_and_cleans_archives(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             cache = benchmark.ResultCache(Path(temporary) / "run")
@@ -2263,7 +2295,15 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
             "extract", "tar", "native: tar", status="ok", seconds=[0.5]
         )
         page = benchmark.interactive_web_report(
-            [created], [extracted], 4 * benchmark.MIB
+            [created],
+            [extracted],
+            4 * benchmark.MIB,
+            testdata={
+                "id": "default",
+                "name": "Current benchmark",
+                "date": "2026-01-03T12:30:00+00:00",
+            },
+            tools={"zarc": {"version": "zarc 1.2.3"}},
         )
 
         class Parser(HTMLParser):
@@ -2333,6 +2373,8 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
         machine = payload["machines"][0]
         testdata = machine["testdata"][0]
         self.assertEqual(testdata["formats"], ["zip", "tar"])
+        self.assertEqual(testdata["date"], "2026-01-03T12:30:00+00:00")
+        self.assertEqual(testdata["tools"]["zarc"]["version"], "zarc 1.2.3")
         self.assertIn("model", machine["cpu"])
         self.assertIn("kernel", machine["os"])
         self.assertIsInstance(machine["filesystems"], list)
@@ -2369,6 +2411,9 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
             "testdataSelect.addEventListener('change'",
             "function renderSystemInfo()",
             "function renderTools()",
+            "const zarcVersion =",
+            "const runDate = testdata.date",
+            "${osName}${zarcVersion}${runDate}",
             "select.addEventListener('change'",
             "button.setAttribute('aria-pressed'",
             "new URLSearchParams(window.location.search)",
@@ -2610,6 +2655,8 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
                 [],
                 {},
                 1,
+                run_date="2026-01-03T12:30:00+00:00",
+                tool_information={"zarc": {"version": "zarc 1.2.3"}},
             )
             self.assertEqual(md_path, benchmark.MD_REPORT_PATH)
             self.assertEqual(chart_path, benchmark.MD_REPORT_PATH.with_suffix(".svg"))
@@ -2630,6 +2677,8 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
             testdata = payload["machines"][0]["testdata"][0]
             self.assertEqual(testdata["sourceFiles"], 1)
             self.assertEqual(testdata["sha256"], benchmark.file_sha256(archive))
+            self.assertEqual(testdata["date"], "2026-01-03T12:30:00+00:00")
+            self.assertEqual(testdata["tools"]["zarc"]["version"], "zarc 1.2.3")
 
             result.seconds = [3.0]
             benchmark.write_benchmark_reports(
