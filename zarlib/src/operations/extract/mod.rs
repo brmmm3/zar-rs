@@ -1057,7 +1057,9 @@ fn extract_single_file_from_state(
         return Err(format!("extraction source mismatch for {path}").into());
     }
     let mut archive_file = File::open(archive)?;
-    let mut writer = io::BufWriter::new(File::create(output)?);
+    let mut writer = io::BufWriter::new(
+        File::create(output).map_err(|error| format_file_operation_error(error, path))?,
+    );
     let written = write_single_file_from_state(
         &mut archive_file,
         path,
@@ -1066,7 +1068,8 @@ fn extract_single_file_from_state(
         source,
         validate_blocks,
         true,
-    )?;
+    )
+    .map_err(|error| format_file_operation_error(error, path))?;
     Ok(written)
 }
 
@@ -1158,6 +1161,7 @@ pub fn extract_single_file_to_writer(
         return Err(format!("extraction source mismatch for {path}").into());
     }
     write_single_file_from_state(archive, path, output, entry, source, true, false)
+        .map_err(|error| format_file_operation_error(error, path).into())
 }
 
 fn escape_glob(path: &str) -> String {
@@ -1884,41 +1888,47 @@ fn extract_external_archive(
         }
         create_special_entry(destination, target, &source.kind, options.existing_policy)?;
     }
-    let copy_file = |(_, target, source_path, size): &(ArchivePath, PathBuf, PathBuf, u64)|
-     -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if !target.exists() || options.existing_policy == ExistingPolicy::Overwrite {
-            if target.exists() {
-                std::fs::remove_file(target)?;
-            }
-            match std::fs::rename(source_path, target) {
-                Ok(()) => {
-                    progress.inc(*size);
-                    progress.inc(1);
-                    return Ok(());
+    let copy_file = |(_, target, source_path, size): &(ArchivePath, PathBuf, PathBuf, u64)| {
+        let result = (|| -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+            if !target.exists() || options.existing_policy == ExistingPolicy::Overwrite {
+                if target.exists() {
+                    std::fs::remove_file(target)?;
                 }
-                Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {}
-                Err(error) => return Err(error.into()),
-            }
-        }
-        let mut input = BufReader::new(File::open(source_path)?);
-        let mut output =
-            match create_extraction_file(destination, target, options.existing_policy) {
-                Ok(output) => output,
-                Err(error)
-                    if options.existing_policy == ExistingPolicy::Skip
-                        && error.kind() == io::ErrorKind::AlreadyExists =>
-                {
-                    return Ok(());
+                match std::fs::rename(source_path, target) {
+                    Ok(()) => {
+                        progress.inc(*size);
+                        progress.inc(1);
+                        return Ok(());
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {}
+                    Err(error) => return Err(error.into()),
                 }
-                Err(error) => return Err(error.into()),
-            };
-        let copied = copy_interruptibly(&mut input, &mut output, &progress)?;
-        if copied != *size {
-            return Err(format!("extracted size mismatch for {}", target.display()).into());
-        }
-        progress.inc(copied);
-        progress.inc(1);
-        Ok(())
+            }
+            let mut input = BufReader::new(File::open(source_path)?);
+            let mut output =
+                match create_extraction_file(destination, target, options.existing_policy) {
+                    Ok(output) => output,
+                    Err(error)
+                        if options.existing_policy == ExistingPolicy::Skip
+                            && error.kind() == io::ErrorKind::AlreadyExists =>
+                    {
+                        return Ok(());
+                    }
+                    Err(error) => return Err(error.into()),
+                };
+            let copied = copy_interruptibly(&mut input, &mut output, &progress)?;
+            if copied != *size {
+                return Err(format!("extracted size mismatch for {}", target.display()).into());
+            }
+            progress.inc(copied);
+            progress.inc(1);
+            Ok(())
+        })();
+        result.map_err(|error| {
+            let relative_path = extraction_relative_path(destination, target);
+            Box::new(ExtractionFailure::with_file_context(error, &relative_path))
+                as Box<dyn std::error::Error + Send + Sync>
+        })
     };
     let is_selected = |(_, target, _, _): &&(ArchivePath, PathBuf, PathBuf, u64)| {
         !skipped_targets.contains(target)
@@ -2512,18 +2522,22 @@ fn extract_archive_impl(
             continue;
         }
         progress.set_message(format!("Extracting {}", target.display()));
+        let relative_path = extraction_relative_path(destination, &target);
         if let Some(parent) = target.parent() {
             ensure_directory_no_follow(destination, parent, &mut ensured_directories)?;
         }
-        create_special_entry(destination, &target, &source.kind, existing_policy)?;
+        create_special_entry(destination, &target, &source.kind, existing_policy)
+            .map_err(|error| format_file_operation_error(error, &relative_path))?;
         apply_special_metadata(
             &target,
             source.metadata.as_ref(),
             restore_metadata,
             progress.0,
-        )?;
+        )
+        .map_err(|error| format_file_operation_error(error, &relative_path))?;
         if restore_metadata {
-            restore_special_timestamps(destination, &target, source.metadata.as_ref(), progress.0)?;
+            restore_special_timestamps(destination, &target, source.metadata.as_ref(), progress.0)
+                .map_err(|error| format_file_operation_error(error, &relative_path))?;
         }
         progress.inc(1);
     }
@@ -2645,8 +2659,11 @@ fn extract_archive_impl(
         };
         for alias in aliases {
             progress.check_cancelled()?;
-            std::fs::remove_file(alias)?;
-            std::fs::hard_link(anchor, alias)?;
+            let relative_path = extraction_relative_path(destination, alias);
+            std::fs::remove_file(alias)
+                .map_err(|error| format_file_operation_error(error, &relative_path))?;
+            std::fs::hard_link(anchor, alias)
+                .map_err(|error| format_file_operation_error(error, &relative_path))?;
         }
     }
     if restore_metadata {
@@ -2726,6 +2743,16 @@ impl ExtractionFailure {
             return Self::wrap(io::Error::new(io_error.kind(), error.to_string()));
         }
         Self::new(error.to_string())
+    }
+
+    fn with_file_context(
+        error: Box<dyn std::error::Error + Send + Sync>,
+        relative_path: &str,
+    ) -> Self {
+        Self {
+            message: format_file_operation_error(&error, relative_path),
+            source: Some(error),
+        }
     }
 }
 
@@ -3061,7 +3088,45 @@ impl ExtractionReader {
     }
 }
 
+fn extraction_relative_path(destination: &Path, target: &Path) -> String {
+    target
+        .strip_prefix(destination)
+        .unwrap_or(target)
+        .components()
+        .filter_map(|component| match component {
+            std::path::Component::Normal(value) => Some(value.to_string_lossy()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 fn extract_regular_file(
+    reader: &mut ExtractionReader,
+    destination: &Path,
+    target: &Path,
+    source: &ExtractedSource,
+    existing_policy: ExistingPolicy,
+    restore_metadata: bool,
+    callback: Option<&dyn Progress>,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let relative_path = extraction_relative_path(destination, target);
+    extract_regular_file_inner(
+        reader,
+        destination,
+        target,
+        source,
+        existing_policy,
+        restore_metadata,
+        callback,
+    )
+    .map_err(|error| {
+        Box::new(ExtractionFailure::with_file_context(error, &relative_path))
+            as Box<dyn std::error::Error + Send + Sync>
+    })
+}
+
+fn extract_regular_file_inner(
     reader: &mut ExtractionReader,
     destination: &Path,
     target: &Path,

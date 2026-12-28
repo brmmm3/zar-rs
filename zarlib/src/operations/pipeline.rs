@@ -160,7 +160,17 @@ pub fn scan_tree(
     source: &Path,
     prefix: &str,
 ) -> Result<Vec<TreeEntry>, Box<dyn std::error::Error>> {
-    let metadata = std::fs::symlink_metadata(source)?;
+    let error_path = if prefix.is_empty() {
+        source
+            .file_name()
+            .unwrap_or(source.as_os_str())
+            .to_string_lossy()
+            .into_owned()
+    } else {
+        prefix.to_owned()
+    };
+    let metadata = std::fs::symlink_metadata(source)
+        .map_err(|error| format_file_operation_error(error, &error_path))?;
     if !metadata.is_dir() {
         let archive_path = if prefix.is_empty() {
             source
@@ -171,7 +181,8 @@ pub fn scan_tree(
         } else {
             prefix.to_owned()
         };
-        let kind = classify_entry(source, &metadata)?;
+        let kind = classify_entry(source, &metadata)
+            .map_err(|error| format_file_operation_error(error, &error_path))?;
         return Ok(vec![TreeEntry {
             archive_path,
             source_path: source.to_owned(),
@@ -204,10 +215,13 @@ pub fn scan_tree(
         });
     }
 
-    let mut scandir = scandir::Scandir::new(source, None)?
+    let mut scandir = scandir::Scandir::new(source, None)
+        .map_err(|error| format_file_operation_error(error, &error_path))?
         .sorted(true)
         .return_type(scandir::ReturnType::Ext);
-    let results = scandir.collect()?;
+    let results = scandir
+        .collect()
+        .map_err(|error| format_file_operation_error(error, &error_path))?;
     #[cfg(windows)]
     let root_identity =
         jwalk_meta::DirEntry::<((), ())>::from_path(0, source, true, true, false, None)
@@ -240,16 +254,18 @@ pub fn scan_tree(
                 continue;
             }
             let source_path = source.join(&relative);
-            #[cfg(not(unix))]
-            let metadata = std::fs::symlink_metadata(&source_path)?;
             let archive_path = if prefix.is_empty() {
                 relative
             } else {
                 format!("{prefix}/{relative}")
             };
+            #[cfg(not(unix))]
+            let metadata = std::fs::symlink_metadata(&source_path)
+                .map_err(|error| format_file_operation_error(error, &archive_path))?;
 
             #[cfg(unix)]
-            let kind = classify_scanned_unix_entry(&source_path, ext)?;
+            let kind = classify_scanned_unix_entry(&source_path, ext)
+                .map_err(|error| format_file_operation_error(error, &archive_path))?;
             #[cfg(not(unix))]
             let kind = classify_scanned_entry(
                 &source_path,
@@ -257,7 +273,8 @@ pub fn scan_tree(
                 ext.is_symlink,
                 ext.is_dir,
                 ext.is_file,
-            )?;
+            )
+            .map_err(|error| format_file_operation_error(error, &archive_path))?;
             #[cfg(unix)]
             let (modified, created, accessed) = (
                 ext.st_mtime.and_then(system_time_unix_millis),
@@ -314,7 +331,17 @@ pub fn scan_tree(
     source: &Path,
     prefix: &str,
 ) -> Result<Vec<TreeEntry>, Box<dyn std::error::Error>> {
-    let metadata = std::fs::symlink_metadata(source)?;
+    let error_path = if prefix.is_empty() {
+        source
+            .file_name()
+            .unwrap_or(source.as_os_str())
+            .to_string_lossy()
+            .into_owned()
+    } else {
+        prefix.to_owned()
+    };
+    let metadata = std::fs::symlink_metadata(source)
+        .map_err(|error| format_file_operation_error(error, &error_path))?;
     if !metadata.is_dir() {
         let archive_path = if prefix.is_empty() {
             source
@@ -376,8 +403,10 @@ fn scan_wasi_directory(
         } else {
             format!("{prefix}/{name}")
         };
-        let metadata = std::fs::symlink_metadata(&path)?;
-        let kind = classify_entry(&path, &metadata)?;
+        let metadata = std::fs::symlink_metadata(&path)
+            .map_err(|error| format_file_operation_error(error, &relative))?;
+        let kind = classify_entry(&path, &metadata)
+            .map_err(|error| format_file_operation_error(error, &relative))?;
         entries.push(TreeEntry {
             archive_path: relative.clone(),
             source_path: path.clone(),
@@ -825,7 +854,8 @@ pub fn process_tree_entries(
                 let path = ArchivePath::new(entry.archive_path.clone())?;
                 push_unique_path(path.clone(), context.seen_paths)?;
 
-                let metadata = std::fs::symlink_metadata(&entry.source_path)?;
+                let metadata = std::fs::symlink_metadata(&entry.source_path)
+                    .map_err(|error| format_file_operation_error(error, &entry.archive_path))?;
 
                 if let Some(id) = get_hard_link_id(&entry.source_path, &metadata) {
                     if let Some(target_path) = seen_hard_links.get(&id) {
@@ -1261,6 +1291,28 @@ pub enum WorkerPreference {
 }
 
 #[cfg(not(target_os = "wasi"))]
+struct EntryErrorSender<'a> {
+    sender: &'a crossbeam_channel::Sender<Result<BlockFrame, String>>,
+    relative_path: &'a str,
+}
+
+#[cfg(not(target_os = "wasi"))]
+impl EntryErrorSender<'_> {
+    fn send(
+        &self,
+        result: Result<BlockFrame, String>,
+    ) -> Result<(), crossbeam_channel::SendError<Result<BlockFrame, String>>> {
+        self.sender.send(result.map_err(|error| {
+            if error == "operation cancelled" {
+                error
+            } else {
+                format_file_operation_error(error, self.relative_path)
+            }
+        }))
+    }
+}
+
+#[cfg(not(target_os = "wasi"))]
 pub fn worker_loop(
     preference: WorkerPreference,
     small_rx: &crossbeam_channel::Receiver<BlockWorkItem>,
@@ -1514,6 +1566,10 @@ fn process_file_entries_parallel_impl<E: EntryPathCollection>(
                     let orig_index = next_work_item.fetch_add(1, Ordering::Relaxed);
                     let Some(entry) = entries.get(orig_index).copied() else {
                         break;
+                    };
+                    let w_tx = EntryErrorSender {
+                        sender: &w_tx,
+                        relative_path: &entry.archive_path,
                     };
 
                     let path = match ArchivePath::new(entry.archive_path.clone()) {
@@ -2481,6 +2537,19 @@ mod tests {
     }
 
     #[test]
+    fn scan_errors_include_file_name_and_relative_path() {
+        let directory = tempfile::tempdir().unwrap();
+        let missing = directory.path().join("missing.txt");
+        let error = scan_tree(&missing, "folder/missing.txt")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.ends_with("\nFile: missing.txt\nRelative path: folder/missing.txt"),
+            "{error}"
+        );
+    }
+
+    #[test]
     fn parallel_pipeline_reports_missing_and_changed_input_files() {
         fn process(entry: &TreeEntry, save_metadata: bool) -> String {
             let mut changes = Vec::new();
@@ -2544,9 +2613,19 @@ mod tests {
         entry.source_path = directory.path().join("missing");
         for size in [4, 12, 16] {
             entry.size = size;
-            assert!(process(&entry, false).contains("cannot read input file"));
+            let error = process(&entry, false);
+            assert!(error.contains("cannot read input file"));
+            assert!(
+                error.ends_with("\nFile: input\nRelative path: input"),
+                "{error}"
+            );
         }
-        assert!(process(&entry, true).contains("cannot read metadata"));
+        let error = process(&entry, true);
+        assert!(error.contains("cannot read metadata"));
+        assert!(
+            error.ends_with("\nFile: input\nRelative path: input"),
+            "{error}"
+        );
         entry.archive_path = "../invalid".to_owned();
         assert!(process(&entry, false).contains(".."));
     }

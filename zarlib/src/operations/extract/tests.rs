@@ -691,7 +691,12 @@ fn regular_extraction_rejects_changed_sources_and_skips_existing_files() {
         None,
     )
     .unwrap_err();
-    assert!(error.to_string().contains("block changed"));
+    let message = error.to_string();
+    assert!(message.contains("block changed"));
+    assert!(
+        message.ends_with("\nFile: output.bin\nRelative path: output.bin"),
+        "{message}"
+    );
 
     reader.clear_block_cache();
     let mut changed = source.clone();
@@ -765,6 +770,22 @@ fn regular_extraction_rejects_changed_sources_and_skips_existing_files() {
     )
     .unwrap();
     assert_eq!(std::fs::read(output).unwrap(), b"keep existing");
+
+    let single_output = directory.path().join("single-output");
+    std::fs::create_dir(&single_output).unwrap();
+    let error = extract_single_file_through(
+        archive_path,
+        "sample.bin",
+        &single_output,
+        &PasswordSet::default(),
+        None,
+    )
+    .unwrap_err();
+    let message = error.to_string();
+    assert!(
+        message.ends_with("\nFile: sample.bin\nRelative path: sample.bin"),
+        "{message}"
+    );
 }
 
 #[test]
@@ -1391,6 +1412,12 @@ fn extraction_summary_and_internal_error_helpers_cover_boundaries() {
         ExtractionFailure::from_error(io::Error::new(io::ErrorKind::NotFound, "missing").into());
     assert!(std::error::Error::source(&io_failure).is_some());
     assert_eq!(escape_glob("a*[b]?{c}"), "a[*][[]b][?][{]c}");
+
+    let destination = Path::new("destination");
+    assert_eq!(
+        extraction_relative_path(destination, &destination.join("folder/document.txt")),
+        "folder/document.txt"
+    );
 }
 
 #[test]

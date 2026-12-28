@@ -5639,6 +5639,54 @@ fn background_extraction_tracks_selected_commit() {
 }
 
 #[test]
+fn file_operation_error_includes_name_and_relative_path() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("source");
+    std::fs::create_dir_all(source.join("folder")).unwrap();
+    std::fs::write(source.join("folder/document.txt"), b"contents").unwrap();
+    let archive = directory.path().join("archive.zar");
+    operations::create_archive(archive.to_str().unwrap(), &[source]).unwrap();
+    let toc = operations::list_archive(archive.to_str().unwrap(), None, None).unwrap();
+    let relative_path = toc
+        .iter()
+        .find_map(|(path, entry)| {
+            matches!(entry, TocEntry::File(_)).then(|| path.as_str().to_owned())
+        })
+        .unwrap();
+    let file_name = relative_path.rsplit('/').next().unwrap();
+    let output = directory.path().join("output");
+    std::fs::create_dir_all(output.join(&relative_path)).unwrap();
+
+    let mut form = OperationForm::new(OperationKind::ExtractArchive, archive.to_str().unwrap());
+    form.destination = output.to_string_lossy().into_owned();
+    let (events, _event_receiver) = mpsc::channel();
+    let (_answer_sender, answer_receiver) = mpsc::channel();
+    let progress = UiProgress {
+        events: events.clone(),
+        answers: Arc::new(Mutex::new(answer_receiver)),
+        cancellation: None,
+        limit_status_updates: false,
+        last_status_update: Mutex::new(None),
+    };
+    let job = build_job(
+        OperationKind::ExtractArchive,
+        form,
+        events,
+        progress,
+        None,
+        ExtractionChecksum::Auto,
+    )
+    .unwrap();
+    let error = job().unwrap_err();
+    assert!(
+        error.ends_with(&format!(
+            "\nFile: {file_name}\nRelative path: {relative_path}"
+        )),
+        "{error}"
+    );
+}
+
+#[test]
 fn background_extraction_reuses_state_and_detects_archive_changes() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("input.txt");

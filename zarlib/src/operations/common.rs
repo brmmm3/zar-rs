@@ -108,6 +108,15 @@ impl std::fmt::Display for StrictModeWarning {
 
 impl std::error::Error for StrictModeWarning {}
 
+/// Adds the canonical archive-relative location to an error without hiding the
+/// original operating-system or archive validation message.
+pub(crate) fn format_file_operation_error(
+    error: impl std::fmt::Display,
+    relative_path: &str,
+) -> String {
+    format!("File: {relative_path}\nfailed with error:\n{error}")
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreateReport {
     pub warnings: Vec<String>,
@@ -1247,6 +1256,23 @@ pub fn encryption_algorithm(descriptor: &EncryptionDescriptor) -> Option<Content
         | EncryptionDescriptor::Password { algorithm, .. }
         | EncryptionDescriptor::Recipients { algorithm, .. }
         | EncryptionDescriptor::PasswordAndRecipients { algorithm, .. } => Some(*algorithm),
+    }
+}
+
+#[cfg(test)]
+mod file_operation_error_tests {
+    use super::format_file_operation_error;
+
+    #[test]
+    fn preserves_the_error_and_adds_file_name_and_relative_path() {
+        assert_eq!(
+            format_file_operation_error("permission denied", "folder/document.txt"),
+            "permission denied\nFile: document.txt\nRelative path: folder/document.txt"
+        );
+        assert_eq!(
+            format_file_operation_error("read failed", "document.txt"),
+            "read failed\nFile: document.txt\nRelative path: document.txt"
+        );
     }
 }
 
