@@ -112,18 +112,18 @@ impl ksni::Tray for Tray {
     }
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
-        use ksni::menu::{StandardItem, SubMenu};
+        use ksni::menu::{StandardItem, Submenu};
         let mut items: Vec<_> = self
             .mounts
             .iter()
             .map(|(id, label)| {
                 let id = *id;
-                SubMenu {
+                Submenu {
                     label: label.clone(),
                     submenu: vec![
                         StandardItem {
                             label: "Open".into(),
-                            activate: Box::new(move |tray: &mut Self| {
+                            activate: Box::new(move |tray: &mut Self, _| {
                                 if let Err(error) = tray.actions.send(Action::Open(id)) {
                                     eprintln!("zarmount: tray action failed: {error}");
                                 }
@@ -133,7 +133,7 @@ impl ksni::Tray for Tray {
                         .into(),
                         StandardItem {
                             label: "Unmount".into(),
-                            activate: Box::new(move |tray: &mut Self| {
+                            activate: Box::new(move |tray: &mut Self, _| {
                                 if let Err(error) = tray.actions.send(Action::Unmount(id)) {
                                     eprintln!("zarmount: tray action failed: {error}");
                                 }
@@ -158,7 +158,7 @@ impl ksni::Tray for Tray {
             items.push(
                 StandardItem {
                     label: label.into(),
-                    activate: Box::new(move |tray: &mut Self| {
+                    activate: Box::new(move |tray: &mut Self, _| {
                         let action = match action {
                             Action::Settings => Action::Settings,
                             Action::About => Action::About,

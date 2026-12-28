@@ -2544,7 +2544,7 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(
-            error.ends_with("\nFile: missing.txt\nRelative path: folder/missing.txt"),
+            error.starts_with("File: folder/missing.txt\nFailed with: "),
             "{error}"
         );
     }
@@ -2615,17 +2615,11 @@ mod tests {
             entry.size = size;
             let error = process(&entry, false);
             assert!(error.contains("cannot read input file"));
-            assert!(
-                error.ends_with("\nFile: input\nRelative path: input"),
-                "{error}"
-            );
+            assert!(error.starts_with("File: input\nFailed with: "), "{error}");
         }
         let error = process(&entry, true);
         assert!(error.contains("cannot read metadata"));
-        assert!(
-            error.ends_with("\nFile: input\nRelative path: input"),
-            "{error}"
-        );
+        assert!(error.starts_with("File: input\nFailed with: "), "{error}");
         entry.archive_path = "../invalid".to_owned();
         assert!(process(&entry, false).contains(".."));
     }

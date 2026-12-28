@@ -280,7 +280,7 @@ fn tray_metadata_icon_and_menu_actions_are_consistent() {
     assert_eq!(icon.data.len(), (icon.width * icon.height * 4) as usize);
 
     let mut menu = tray.menu().into_iter();
-    let MenuItem::SubMenu(archive) = menu.next().unwrap() else {
+    let MenuItem::Submenu(archive) = menu.next().unwrap() else {
         panic!("mount action should be nested under its archive");
     };
     assert_eq!(archive.label, "archive.zar");
@@ -288,7 +288,7 @@ fn tray_metadata_icon_and_menu_actions_are_consistent() {
         let MenuItem::Standard(item) = item else {
             panic!("mount submenu should contain standard actions");
         };
-        (item.activate)(&mut tray);
+        (item.activate)(&mut tray, None);
     }
     assert!(matches!(receiver.try_recv(), Ok(Action::Open(7))));
     assert!(matches!(receiver.try_recv(), Ok(Action::Unmount(7))));
@@ -298,7 +298,7 @@ fn tray_metadata_icon_and_menu_actions_are_consistent() {
         let Some(MenuItem::Standard(item)) = menu.next() else {
             panic!("global tray actions should be standard menu items");
         };
-        (item.activate)(&mut tray);
+        (item.activate)(&mut tray, None);
         match expected {
             Action::Settings => assert!(matches!(receiver.try_recv(), Ok(Action::Settings))),
             Action::About => assert!(matches!(receiver.try_recv(), Ok(Action::About))),
@@ -323,7 +323,7 @@ fn tray_menu_handles_empty_mounts_and_closed_action_receivers() {
         let MenuItem::Standard(item) = item else {
             panic!("global tray actions should be standard items");
         };
-        (item.activate)(&mut tray);
+        (item.activate)(&mut tray, None);
     }
 
     let (sender, receiver) = mpsc::channel();
@@ -332,14 +332,14 @@ fn tray_menu_handles_empty_mounts_and_closed_action_receivers() {
         mounts: vec![(3, "archive.zar".into())],
         actions: sender,
     };
-    let MenuItem::SubMenu(archive) = tray.menu().remove(0) else {
+    let MenuItem::Submenu(archive) = tray.menu().remove(0) else {
         panic!("mount actions should be nested under the archive");
     };
     for item in archive.submenu {
         let MenuItem::Standard(item) = item else {
             panic!("mount actions should be standard items");
         };
-        (item.activate)(&mut tray);
+        (item.activate)(&mut tray, None);
     }
 }
 

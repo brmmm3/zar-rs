@@ -5653,7 +5653,6 @@ fn file_operation_error_includes_name_and_relative_path() {
             matches!(entry, TocEntry::File(_)).then(|| path.as_str().to_owned())
         })
         .unwrap();
-    let file_name = relative_path.rsplit('/').next().unwrap();
     let output = directory.path().join("output");
     std::fs::create_dir_all(output.join(&relative_path)).unwrap();
 
@@ -5679,9 +5678,7 @@ fn file_operation_error_includes_name_and_relative_path() {
     .unwrap();
     let error = job().unwrap_err();
     assert!(
-        error.ends_with(&format!(
-            "\nFile: {file_name}\nRelative path: {relative_path}"
-        )),
+        error.starts_with(&format!("File: {relative_path}\nFailed with: ")),
         "{error}"
     );
 }

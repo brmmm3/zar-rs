@@ -26,11 +26,11 @@ zarlib = { path = "../../zarlib", features = [
 zeroize.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-mimalloc = { version = "0.1", default-features = false, features = [
+mimalloc = { version = "3.7", default-features = false, features = [
     "win_direct_tls",
 ], optional = true }
 
 [target.'cfg(all(unix, not(all(target_os = "linux", target_arch = "aarch64"))))'.dependencies]
-mimalloc = { version = "0.1", default-features = false, features = [
+mimalloc = { version = "3.7", default-features = false, features = [
     "local_dynamic_tls",
 ], optional = true }

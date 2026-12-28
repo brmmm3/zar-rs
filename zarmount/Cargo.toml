@@ -48,13 +48,13 @@ zarlib = { version = "0.22.0", path = "../zarlib", features = [
 zeroize.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
-fuser = "0.20"
+fuser = "0.23"
 libc = "0.2"
 signal-hook = "0.4"
 serde = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-ksni = { version = "0.3", features = ["blocking"] }
+ksni = { version = "0.4", features = ["blocking"] }
 serde_json.workspace = true
 tempfile = "3"
 dirs = "7"

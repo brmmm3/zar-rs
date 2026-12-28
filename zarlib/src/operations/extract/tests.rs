@@ -694,7 +694,7 @@ fn regular_extraction_rejects_changed_sources_and_skips_existing_files() {
     let message = error.to_string();
     assert!(message.contains("block changed"));
     assert!(
-        message.ends_with("\nFile: output.bin\nRelative path: output.bin"),
+        message.starts_with("File: output.bin\nFailed with: "),
         "{message}"
     );
 
@@ -783,7 +783,7 @@ fn regular_extraction_rejects_changed_sources_and_skips_existing_files() {
     .unwrap_err();
     let message = error.to_string();
     assert!(
-        message.ends_with("\nFile: sample.bin\nRelative path: sample.bin"),
+        message.starts_with("File: sample.bin\nFailed with: "),
         "{message}"
     );
 }

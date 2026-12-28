@@ -71,7 +71,7 @@ catppuccin-egui = { version = "5.7.0", default-features = false, features = [
     "egui33",
 ] }
 globset = { version = "0.4", default-features = false }
-fancy-regex = "0.21.0"
+fancy-regex = "0.22.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
 keyring = { version = "4.2.0", default-features = false, features = ["v1"] }
 regex = { version = "1.13.1", default-features = false, features = [
@@ -122,7 +122,7 @@ windows-sys = { version = "0.101", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
-mimalloc = { version = "0.1", default-features = false, features = [
+mimalloc = { version = "3.7", default-features = false, features = [
     "win_direct_tls",
 ], optional = true }
 
@@ -130,7 +130,7 @@ mimalloc = { version = "0.1", default-features = false, features = [
 windows = { version = "0.101", features = ["Win32_UI_Shell_Common"] }
 
 [target.'cfg(unix)'.dependencies]
-mimalloc = { version = "0.1", default-features = false, features = [
+mimalloc = { version = "3.7", default-features = false, features = [
     "local_dynamic_tls",
 ], optional = true }
 

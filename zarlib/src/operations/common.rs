@@ -114,7 +114,7 @@ pub(crate) fn format_file_operation_error(
     error: impl std::fmt::Display,
     relative_path: &str,
 ) -> String {
-    format!("File: {relative_path}\nfailed with error:\n{error}")
+    format!("File: {relative_path}\nFailed with: {error}")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1267,11 +1267,11 @@ mod file_operation_error_tests {
     fn preserves_the_error_and_adds_file_name_and_relative_path() {
         assert_eq!(
             format_file_operation_error("permission denied", "folder/document.txt"),
-            "permission denied\nFile: document.txt\nRelative path: folder/document.txt"
+            "File: folder/document.txt\nFailed with: permission denied"
         );
         assert_eq!(
             format_file_operation_error("read failed", "document.txt"),
-            "read failed\nFile: document.txt\nRelative path: document.txt"
+            "File: document.txt\nFailed with: read failed"
         );
     }
 }
