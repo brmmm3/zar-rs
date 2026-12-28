@@ -154,7 +154,7 @@ fn render_progress_statistics(
     summary: &operations::InputSummary,
     started: Option<std::time::Instant>,
 ) {
-    let elapsed = started.map_or_else(|| std::time::Duration::ZERO, |started| started.elapsed());
+    let elapsed = started.map_or(std::time::Duration::ZERO, |started| started.elapsed());
     let total_size = if summary.total_bytes > 0 {
         summary.total_bytes
     } else {
