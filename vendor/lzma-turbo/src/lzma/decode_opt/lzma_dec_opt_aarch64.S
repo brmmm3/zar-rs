@@ -764,9 +764,9 @@ arm64 and arm use reverted c flag after subs/cmp instructions:
 
 .macro CheckLimits
         cmp     x15, x16
-        jae     Lfin_OK
+        jae     Lzar_Lfin_OK
         cmp     x14, x19
-        jae     Lfin_OK
+        jae     Lzar_Lfin_OK
 .endm
 
 /*
@@ -853,19 +853,19 @@ arm64 and arm use reverted c flag after subs/cmp instructions:
 1:
         IsMatchBranch_Pre
         cmp     w13, 4 * PMULT
-        jb      Llit_end
+        jb      Lzar_Llit_end
         cmp     w13, kNumLitStates * PMULT
-        jb      Llit_matched_end
-        jmp     Llz_end
+        jb      Lzar_Llit_matched_end
+        jmp     Lzar_Llz_end
         
 
         
 
 // ---------- LITERAL ----------
 MY_ALIGN_64
-Llit_start:
+Lzar_Llit_start:
         mov     w13, wzr
-Llit_start_2:
+Lzar_Llit_start_2:
         LIT_PROBS
 
         
@@ -884,8 +884,8 @@ Llit_start_2:
         p2_and  w3, 255
                 
         CheckLimits
-Llit_end:
-        IF_BIT_0_NOUP x6, x1, (IsMatch - IsMatch), Llit_start
+Lzar_Llit_end:
+        IF_BIT_0_NOUP x6, x1, (IsMatch - IsMatch), Lzar_Llit_start
 
         // jmp     IsMatch_label
         
@@ -893,21 +893,21 @@ Llit_end:
 
 // ---------- MATCHES ----------
 // MY_ALIGN_32
-LIsMatch_label:
+Lzar_LIsMatch_label:
         UPDATE_1 x6, x1, (IsMatch - IsMatch)
-        IF_BIT_1 x6, 0, (IsRep - IsMatch), LIsRep_label
+        IF_BIT_1 x6, 0, (IsRep - IsMatch), Lzar_LIsRep_label
 
         SET_probs LenCoder
         or      w13, (1 << (4 + 1))
 
 // ---------- LEN DECODE ----------
-Llen_decode:
+Lzar_Llen_decode:
         mov     w12, 8 - kMatchMinLen
-        IF_BIT_0_NOUP_1 x11, Llen_mid_0
+        IF_BIT_0_NOUP_1 x11, Lzar_Llen_mid_0
         UPDATE_1 x11, 0, 0
         p2_add  x11, (1 << (kLenNumLowBits + 1))
         mov     w12, 0 - kMatchMinLen
-        IF_BIT_0_NOUP_1 x11, Llen_mid_0
+        IF_BIT_0_NOUP_1 x11, Lzar_Llen_mid_0
         UPDATE_1 x11, 0, 0
         p2_add  x11, LenHigh * PMULT - (1 << (kLenNumLowBits + 1))
         
@@ -915,23 +915,23 @@ Llen_decode:
         mov     w3, 1
         BIT_01
 MY_ALIGN_32
-Llen8_loop:
+Lzar_Llen8_loop:
         BIT_1_R w1
-        tbz     w3, 6, Llen8_loop
+        tbz     w3, 6, Lzar_Llen8_loop
         
         mov     w12, (kLenNumHighSymbols - kLenNumLowSymbols * 2) - kMatchMinLen
-        jmp     Llen_mid_2 
+        jmp     Lzar_Llen_mid_2
         
 MY_ALIGN_32
-Llen_mid_0:
+Lzar_Llen_mid_0:
         UPDATE_0 x11, 0, 0
         p2_add  x11, x1
         BIT_0_R w1
-Llen_mid_2:
+Lzar_Llen_mid_2:
         BIT_1_R w1
         BIT_2_R w1
         sub     w12, w3, w12
-        tbz     w13, (4 + 1), Lcopy_match
+        tbz     w13, (4 + 1), Lzar_Lcopy_match
         
 // ---------- DECODE DISTANCE ----------
         // probs + PosSlot + ((len < kNumLenToPosStates ? len : kNumLenToPosStates - 1) << kNumPosSlotBits);
@@ -955,7 +955,7 @@ Llen_mid_2:
         // we need only low bits
         p2_and  w3, 3
         cmp     w10, 32 + kEndPosModelIndex / 2
-        jb      Lshort_dist
+        jb      Lzar_Lshort_dist
 
         SET_probs kAlign
 
@@ -978,13 +978,13 @@ Llen_mid_2:
         // csel    sym, t1, sym, pl
         // adc     sym, sym, sym // not 100% compatible for "corruptued-allowed" LZMA streams
         dec_s   w10
-        je      Ldirect_end
+        je      Lzar_Ldirect_end
 .endm
 
 
 .macro DIRECT_2
         TEST_HIGH_BYTE_range
-        jz      Ldirect_unroll
+        jz      Lzar_Ldirect_unroll
         DIRECT_1
 .endm
 
@@ -997,7 +997,7 @@ Llen_mid_2:
         DIRECT_2
         DIRECT_2
         
-Ldirect_unroll:
+Lzar_Ldirect_unroll:
         NORM_2
         DIRECT_1
         DIRECT_1
@@ -1007,25 +1007,25 @@ Ldirect_unroll:
         DIRECT_1
         DIRECT_1
         DIRECT_1
-        jmp     Ldirect_unroll
+        jmp     Lzar_Ldirect_unroll
     
 
 MY_ALIGN_32
-Ldirect_end:
+Lzar_Ldirect_end:
         shl     w3, kNumAlignBits
         REV_0   w1
         REV_1   w1, 2
         REV_1   w1, 4
         REV_2   w1, 8
 
-Ldecode_dist_end:
+Lzar_Ldecode_dist_end:
 
     // if (distance >= (checkDicSize == 0 ? processedPos: checkDicSize))
 
         tst     w27, w27
         csel    w7, w28, w27, eq
         cmp     w3, w7
-        jae     Lend_of_payload
+        jae     Lzar_Lend_of_payload
         // jmp     end_of_payload # for debug
         
         mov     w23, w22
@@ -1044,12 +1044,12 @@ Ldecode_dist_end:
         STATE_UPDATE_FOR_MATCH
         
 // ---------- COPY MATCH ----------
-Lcopy_match:
+Lzar_Lcopy_match:
 
     // if ((rem = limit - dicPos) == 0) break // return SZ_ERROR_DATA;
         subs    x2, x19, x14
         // jz      fin_dicPos_LIMIT
-        jz      Lfin_OK
+        jz      Lzar_Lfin_OK
 
     // curLen = ((rem < len) ? (unsigned)rem : len);
         cmp     x2, x12
@@ -1066,7 +1066,7 @@ Lcopy_match:
 
         cmn     x7, x2
         p2_add  x7, x17
-        ja      Lcopy_match_cross
+        ja      Lzar_Lcopy_match_cross
 1:
 // ---------- COPY MATCH FAST ----------
     // x7 : src_pos
@@ -1075,7 +1075,7 @@ Lcopy_match:
         p2_add  x7, x2
         p1_neg  x2
 
-Lcopy_common:
+Lzar_Lcopy_common:
         dec     x14
 
     // x14  : (ptr_to_last_dest_BYTE)    
@@ -1085,10 +1085,10 @@ Lcopy_common:
         IsMatchBranch_Pre
         
         inc_s   x2
-        jz      Lcopy_end
+        jz      Lzar_Lcopy_end
         
         cmp     w20, 1
-        je      Lcopy_match_0
+        je      Lzar_Lcopy_match_0
    
 
 MY_ALIGN_32
@@ -1096,21 +1096,21 @@ MY_ALIGN_32
         strb    w3, [x14, x2]
         ldrb    w3, [x7, x2]
         inc_s   x2
-        jz      Lcopy_end
+        jz      Lzar_Lcopy_end
 
         strb    w3, [x14, x2]
         ldrb    w3, [x7, x2]
         inc_s   x2
         jnz     1b
 
-Lcopy_end:
-Llz_end_match:
+Lzar_Lcopy_end:
+Lzar_Llz_end_match:
         strb    w3, [x14], 1
   
         // IsMatchBranch_Pre
         CheckLimits
-Llz_end:
-        IF_BIT_1_NOUP x6, x1, (IsMatch - IsMatch), LIsMatch_label
+Lzar_Llz_end:
+        IF_BIT_1_NOUP x6, x1, (IsMatch - IsMatch), Lzar_LIsMatch_label
 
 
 
@@ -1152,17 +1152,17 @@ Llz_end:
         
         // mov     len, wzr // LITM uses same regisetr (len / offs). So we clear it
         CheckLimits
-Llit_matched_end:
-        IF_BIT_1_NOUP x6, x1, (IsMatch - IsMatch), LIsMatch_label
+Lzar_Llit_matched_end:
+        IF_BIT_1_NOUP x6, x1, (IsMatch - IsMatch), Lzar_LIsMatch_label
         // IsMatchBranch
         p2_sub  w13, 3 * PMULT
-        jmp     Llit_start_2
+        jmp     Lzar_Llit_start_2
         
 
 
 // ---------- REP 0 LITERAL ----------
 MY_ALIGN_32
-LIsRep0Short_label:
+Lzar_LIsRep0Short_label:
         UPDATE_0 x6, x1, 0
 
     // dic[dicPos] = dic[dicPos - rep0 + (dicPos < rep0 ? dicBufSize : 0)];
@@ -1188,10 +1188,10 @@ LIsRep0Short_label:
         
         ldrb    w3, [x24, x7]
         // mov     len, wzr
-        jmp     Llz_end_match
+        jmp     Lzar_Llz_end_match
         
 MY_ALIGN_32
-LIsRep_label:
+Lzar_LIsRep_label:
         UPDATE_1 x6, 0, (IsRep - IsMatch)
 
         // The (w27 == 0 && w28 == 0) case was checked before in LzmaDec.c with kBadRepCode.
@@ -1209,59 +1209,59 @@ LIsRep_label:
 
         SET_probs RepLenCoder
         
-        IF_BIT_1 x6, 0, (IsRepG0 - IsMatch), LIsRepG0_label
+        IF_BIT_1 x6, 0, (IsRepG0 - IsMatch), Lzar_LIsRepG0_label
         sub_big  x6, x6, (IsMatch - IsRep0Long) << 1
-        IF_BIT_0_NOUP x6, x1, 0, LIsRep0Short_label
+        IF_BIT_0_NOUP x6, x1, 0, Lzar_LIsRep0Short_label
         UPDATE_1 x6, x1, 0
-        jmp     Llen_decode
+        jmp     Lzar_Llen_decode
 
 MY_ALIGN_32
-LIsRepG0_label:
+Lzar_LIsRepG0_label:
         UPDATE_1 x6, 0, (IsRepG0 - IsMatch)
-        IF_BIT_1 x6, 0, (IsRepG1 - IsMatch), LIsRepG1_label
+        IF_BIT_1 x6, 0, (IsRepG1 - IsMatch), Lzar_LIsRepG1_label
         mov     w3, w21
         mov     w21, w20
         mov     w20, w3
-        jmp     Llen_decode
+        jmp     Lzar_Llen_decode
         
 // MY_ALIGN_32
-LIsRepG1_label:
+Lzar_LIsRepG1_label:
         UPDATE_1 x6, 0, (IsRepG1 - IsMatch)
-        IF_BIT_1 x6, 0, (IsRepG2 - IsMatch), LIsRepG2_label
+        IF_BIT_1 x6, 0, (IsRepG2 - IsMatch), Lzar_LIsRepG2_label
         mov     w3, w22
         mov     w22, w21
         mov     w21, w20
         mov     w20, w3
-        jmp     Llen_decode
+        jmp     Lzar_Llen_decode
 
 // MY_ALIGN_32
-LIsRepG2_label:
+Lzar_LIsRepG2_label:
         UPDATE_1 x6, 0, (IsRepG2 - IsMatch)
         mov     w3, w23
         mov     w23, w22
         mov     w22, w21
         mov     w21, w20
         mov     w20, w3
-        jmp     Llen_decode
+        jmp     Lzar_Llen_decode
 
         
 
 // ---------- SPEC SHORT DISTANCE ----------
 
 MY_ALIGN_32
-Lshort_dist:
+Lzar_Lshort_dist:
         p2_sub_s w10, 32 + 1
-        jbe     Ldecode_dist_end
+        jbe     Lzar_Ldecode_dist_end
         or      w3, 2
         shl     w3, w10
         add     x3, x26, x3, lsl #1
         p2_add  x3, SpecPos * PMULT + 1 * PMULT
         mov     w9, PMULT // # step
 MY_ALIGN_32
-Lspec_loop:
+Lzar_Lspec_loop:
         REV_1_VAR w1
         dec_s   w10
-        jnz     Lspec_loop
+        jnz     Lzar_Lspec_loop
         
         p2_add  x9, x26
     .if SpecPos != 0
@@ -1270,24 +1270,24 @@ Lspec_loop:
         p2_sub  x3, x9
         shr     w3, 1
         
-        jmp     Ldecode_dist_end
+        jmp     Lzar_Ldecode_dist_end
 
 
 
 // ---------- COPY MATCH 0 ----------
 MY_ALIGN_32
-Lcopy_match_0:
+Lzar_Lcopy_match_0:
         strb    w3, [x14, x2]
         inc_s   x2
-        jz      Lcopy_end
+        jz      Lzar_Lcopy_end
         
         strb    w3, [x14, x2]
         inc_s   x2
-        jz      Lcopy_end
+        jz      Lzar_Lcopy_end
         
         strb    w3, [x14, x2]
         inc_s   x2
-        jz      Lcopy_end
+        jz      Lzar_Lcopy_end
         
         orr     w4, w3, w3, lsl 8
         p2_and  x2, -4
@@ -1306,11 +1306,11 @@ MY_ALIGN_16
 2:
         // p2_and  sym, 255
 
-    jmp     Lcopy_end
+    jmp     Lzar_Lcopy_end
 
 
 // ---------- COPY MATCH CROSS ----------
-Lcopy_match_cross:
+Lzar_Lcopy_match_cross:
         // x7  - src pos
         // x2 - total copy w12
 
@@ -1325,7 +1325,7 @@ Lcopy_match_cross:
         
         ldrb    w3, [x24]
         sub     x7, x24, x2
-        jmp     Lcopy_common
+        jmp     Lzar_Lcopy_common
 
 
 
@@ -1344,7 +1344,7 @@ fin_dicPos_LIMIT:
         // jmp     fin
 */
 
-Lfin_ERROR_MATCH_DIST:
+Lzar_Lfin_ERROR_MATCH_DIST:
         // w20 = distance + 1;
         p2_add  w12, kMatchSpecLen_Error_Data
         mov     w23, w22
@@ -1354,25 +1354,25 @@ Lfin_ERROR_MATCH_DIST:
         STATE_UPDATE_FOR_MATCH
         // jmp     fin_OK
         mov     w3, 1
-        jmp     Lfin
+        jmp     Lzar_Lfin
 
-Lend_of_payload:
+Lzar_Lend_of_payload:
         inc_s   w3
-        jnz     Lfin_ERROR_MATCH_DIST
+        jnz     Lzar_Lfin_ERROR_MATCH_DIST
 
         mov     w12, kMatchSpecLenStart
         xor     w13, (1 << (4 + 1))
-        jmp     Lfin_OK
+        jmp     Lzar_Lfin_OK
 
 /*
 fin_OK_lit:
         mov     len, wzr
 */
 
-Lfin_OK:
+Lzar_Lfin_OK:
         mov     w3, wzr
 
-Lfin:
+Lzar_Lfin:
         NORM
 
 

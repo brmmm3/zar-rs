@@ -94,25 +94,25 @@
         mov     r10d, 2048
         xor     EBX, EBX
         or      ECX, r13d
-        jz      Lanon0
+        jz      Lzar_Lanon0
         add     RDI, r12
         cmp     r14, r12
         cmovnz  RDI, r14
         movzx   EBX, byte ptr[RDI - 1]
-Lanon0:
+Lzar_Lanon0:
         mov     ECX, dword ptr [RSP + 88]
         and     ECX, r13d
         shl     ECX, 5
         lea     RSI, [r11 + 1 * r8]
         cmp     r8d, 8
-        jb      Llit_end
+        jb      Lzar_Llit_end
         cmp     r8d, 14
-        jb      Llit_matched_end
-        jmp     Llz_end
+        jb      Lzar_Llit_matched_end
+        jmp     Lzar_Llz_end
 	.p2align 6
-Llit_start:
+Lzar_Llit_start:
         xor     r8d, r8d
-Llit_start_2:
+Lzar_Llit_start_2:
         mov     EDI, r13d
         shl     EDI, 8
         add     EBX, EDI
@@ -132,12 +132,12 @@ Llit_start_2:
                 movzx   ECX, word ptr [r11 + 2]
                 movzx   EDX, word ptr [r11 + 4]
         cmp     EAX, 16777216
-        jae     Lanon1
+        jae     Lzar_Lanon1
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon1:
+Lzar_Lanon1:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, ECX
@@ -159,12 +159,12 @@ Lanon1:
                 movzx   ECX, word ptr [r11 + RBX * 4]
         add     EBX, EBX
         cmp     EAX, 16777216
-        jae     Lanon2
+        jae     Lzar_Lanon2
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon2:
+Lzar_Lanon2:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, EDX
@@ -186,12 +186,12 @@ Lanon2:
                 movzx   EDX, word ptr [r11 + RBX * 4]
         add     EBX, EBX
         cmp     EAX, 16777216
-        jae     Lanon3
+        jae     Lzar_Lanon3
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon3:
+Lzar_Lanon3:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, ECX
@@ -213,12 +213,12 @@ Lanon3:
                 movzx   ECX, word ptr [r11 + RBX * 4]
         add     EBX, EBX
         cmp     EAX, 16777216
-        jae     Lanon4
+        jae     Lzar_Lanon4
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon4:
+Lzar_Lanon4:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, EDX
@@ -240,12 +240,12 @@ Lanon4:
                 movzx   EDX, word ptr [r11 + RBX * 4]
         add     EBX, EBX
         cmp     EAX, 16777216
-        jae     Lanon5
+        jae     Lzar_Lanon5
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon5:
+Lzar_Lanon5:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, ECX
@@ -267,12 +267,12 @@ Lanon5:
                 movzx   ECX, word ptr [r11 + RBX * 4]
         add     EBX, EBX
         cmp     EAX, 16777216
-        jae     Lanon6
+        jae     Lzar_Lanon6
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon6:
+Lzar_Lanon6:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, EDX
@@ -294,12 +294,12 @@ Lanon6:
                 movzx   EDX, word ptr [r11 + RBX * 4]
         add     EBX, EBX
         cmp     EAX, 16777216
-        jae     Lanon7
+        jae     Lzar_Lanon7
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon7:
+Lzar_Lanon7:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, ECX
@@ -320,12 +320,12 @@ Lanon7:
                 mov     word ptr [r11 + RSI * 1], DI
         add     EBX, EBX
         cmp     EAX, 16777216
-        jae     Lanon8
+        jae     Lzar_Lanon8
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon8:
+Lzar_Lanon8:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, EDX
@@ -350,24 +350,24 @@ Lanon8:
         mov     byte ptr[r14], BL
         inc     r14
         cmp     r15, qword ptr [RSP + 72]
-        jae     Lfin_OK
+        jae     Lzar_Lfin_OK
         cmp     r14, qword ptr [RSP + 64]
-        jae     Lfin_OK
-Llit_end:
+        jae     Lzar_Lfin_OK
+Lzar_Llit_end:
                 movzx   EDX, word ptr [RCX * 1 + RSI + -512]
         cmp     EAX, 16777216
-        jae     Lanon9
+        jae     Lzar_Lanon9
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon9:
+Lzar_Lanon9:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, EDX
         cmp     EBP, EAX
-        jb      Llit_start
-LIsMatch_label:
+        jb      Lzar_Llit_start
+Lzar_LIsMatch_label:
         sub     EDI, EAX
         sub     EBP, EAX
         mov     EAX, EDI
@@ -377,17 +377,17 @@ LIsMatch_label:
                 mov     word ptr [RCX * 1 + RSI + -512], DI
                 movzx   EDX, word ptr [0 + RSI + 32]
         cmp     EAX, 16777216
-        jae     Lanon10
+        jae     Lzar_Lanon10
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon10:
+Lzar_Lanon10:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, EDX
         cmp     EBP, EAX
-        jae     LIsRep_label
+        jae     Lzar_LIsRep_label
         mov     EDI, r10d
         sub     EDI, EDX
         shr     EDI, 5
@@ -395,21 +395,21 @@ Lanon10:
                 mov     word ptr [0 + RSI + 32], DX
         add     r11, -1536
         add     r8d, 24
-Llen_decode:
+Lzar_Llen_decode:
         mov     r12d, 8 - 1 - 2
                 movzx   EDX, word ptr [0 + r11 + 0]
         cmp     EAX, 16777216
-        jae     Lanon11
+        jae     Lzar_Lanon11
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon11:
+Lzar_Lanon11:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, EDX
         cmp     EBP, EAX
-        jb      Llen_mid_0
+        jb      Lzar_Llen_mid_0
         sub     EDI, EAX
         sub     EBP, EAX
         mov     EAX, EDI
@@ -421,17 +421,17 @@ Lanon11:
         mov     r12d, -1 - 2
                 movzx   EDX, word ptr [0 + r11 + 0]
         cmp     EAX, 16777216
-        jae     Lanon12
+        jae     Lzar_Lanon12
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon12:
+Lzar_Lanon12:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, EDX
         cmp     EBP, EAX
-        jb      Llen_mid_0
+        jb      Lzar_Llen_mid_0
         sub     EDI, EAX
         sub     EBP, EAX
         mov     EAX, EDI
@@ -443,16 +443,16 @@ Lanon12:
         mov     EBX, 1
                 movzx   ECX, word ptr [r11 + 2]
 	.p2align 5
-Llen8_loop:
+Lzar_Llen8_loop:
                 movzx   EDX, word ptr [r11 + RBX * 4]
         add     EBX, EBX
         cmp     EAX, 16777216
-        jae     Lanon13
+        jae     Lzar_Lanon13
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon13:
+Lzar_Lanon13:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, ECX
@@ -473,11 +473,11 @@ Lanon13:
                 mov     word ptr [r11 + RSI * 1], DI
         mov     ECX, EDX
         cmp     EBX, 64
-        jb      Llen8_loop
+        jb      Lzar_Llen8_loop
         mov     r12d, 240 - 1 - 2
-        jmp     Llen_mid_2
+        jmp     Lzar_Llen_mid_2
 	.p2align 5
-Llen_mid_0:
+Lzar_Llen_mid_0:
         mov     EDI, r10d
         sub     EDI, EDX
         shr     EDI, 5
@@ -487,12 +487,12 @@ Llen_mid_0:
                 movzx   EDX, word ptr [r11 + 2]
                 movzx   ECX, word ptr [r11 + 4]
         cmp     EAX, 16777216
-        jae     Lanon14
+        jae     Lzar_Lanon14
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon14:
+Lzar_Lanon14:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, EDX
@@ -511,16 +511,16 @@ Lanon14:
         sar     EDI, 5
         add     EDI, EDX
                 mov     word ptr [r11 + 2], DI
-Llen_mid_2:
+Lzar_Llen_mid_2:
                 movzx   EDX, word ptr [r11 + RBX * 4]
         add     EBX, EBX
         cmp     EAX, 16777216
-        jae     Lanon15
+        jae     Lzar_Lanon15
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon15:
+Lzar_Lanon15:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, ECX
@@ -541,12 +541,12 @@ Lanon15:
                 mov     word ptr [r11 + RSI * 1], DI
         add     EBX, EBX
         cmp     EAX, 16777216
-        jae     Lanon16
+        jae     Lzar_Lanon16
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon16:
+Lzar_Lanon16:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, EDX
@@ -565,7 +565,7 @@ Lanon16:
                 mov     word ptr [r11 + RSI * 1], DI
         mov     r11, qword ptr [RSP + 48]
         cmp     r8d, 24
-        jb      Lcopy_match
+        jb      Lzar_Lcopy_match
         mov     EDI, 3 + 2
         cmp     EBX, 3 + 2
         cmovb   EDI, EBX
@@ -576,12 +576,12 @@ Lanon16:
                 movzx   ECX, word ptr [r11 + 2]
                 movzx   EDX, word ptr [r11 + 4]
         cmp     EAX, 16777216
-        jae     Lanon17
+        jae     Lzar_Lanon17
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon17:
+Lzar_Lanon17:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, ECX
@@ -603,12 +603,12 @@ Lanon17:
                 movzx   ECX, word ptr [r11 + RBX * 4]
         add     EBX, EBX
         cmp     EAX, 16777216
-        jae     Lanon18
+        jae     Lzar_Lanon18
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon18:
+Lzar_Lanon18:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, EDX
@@ -630,12 +630,12 @@ Lanon18:
                 movzx   EDX, word ptr [r11 + RBX * 4]
         add     EBX, EBX
         cmp     EAX, 16777216
-        jae     Lanon19
+        jae     Lzar_Lanon19
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon19:
+Lzar_Lanon19:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, ECX
@@ -657,12 +657,12 @@ Lanon19:
                 movzx   ECX, word ptr [r11 + RBX * 4]
         add     EBX, EBX
         cmp     EAX, 16777216
-        jae     Lanon20
+        jae     Lzar_Lanon20
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon20:
+Lzar_Lanon20:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, EDX
@@ -684,12 +684,12 @@ Lanon20:
                 movzx   EDX, word ptr [r11 + RBX * 4]
         add     EBX, EBX
         cmp     EAX, 16777216
-        jae     Lanon21
+        jae     Lzar_Lanon21
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon21:
+Lzar_Lanon21:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, ECX
@@ -711,12 +711,12 @@ Lanon21:
         mov     ECX, EBX
         add     EBX, EBX
         cmp     EAX, 16777216
-        jae     Lanon22
+        jae     Lzar_Lanon22
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon22:
+Lzar_Lanon22:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, EDX
@@ -736,42 +736,42 @@ Lanon22:
         and     EBX, 3
         mov     r11, qword ptr [RSP + 48]
         cmp     ECX, 32 + 14 / 2
-        jb      Lshort_dist
+        jb      Lzar_Lshort_dist
         sub     ECX, 37
         or      EBX, 2
                 movzx   EDX, word ptr [r11 + 2]
         shl     EBX, 4 + 1
         lea     r9, [r11 + 4]
-        jmp     Ldirect_norm
+        jmp     Lzar_Ldirect_norm
 	.p2align 5
-Ldirect_loop:
+Lzar_Ldirect_loop:
         shr     EAX, 1
         mov     EDI, EBP
         sub     EBP, EAX
         cmovs   EBP, EDI
         cmovns  EBX, ESI
         dec     ECX
-        je      Ldirect_end
+        je      Lzar_Ldirect_end
         add     EBX, EBX
-Ldirect_norm:
+Lzar_Ldirect_norm:
         lea     ESI, [RBX + 16]
         cmp     EAX, 16777216
-        jae     Ldirect_loop
+        jae     Lzar_Ldirect_loop
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-        jmp     Ldirect_loop
+        jmp     Lzar_Ldirect_loop
 	.p2align 5
-Ldirect_end:
+Lzar_Ldirect_end:
                 movzx   ECX, word ptr [r9]
         cmp     EAX, 16777216
-        jae     Lanon23
+        jae     Lzar_Lanon23
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon23:
+Lzar_Lanon23:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, EDX
@@ -793,12 +793,12 @@ Lanon23:
         add     r9, 4
                 movzx   EDX, word ptr [r9]
         cmp     EAX, 16777216
-        jae     Lanon24
+        jae     Lzar_Lanon24
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon24:
+Lzar_Lanon24:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, ECX
@@ -820,12 +820,12 @@ Lanon24:
         add     r9, 8
                 movzx   ECX, word ptr [r9]
         cmp     EAX, 16777216
-        jae     Lanon25
+        jae     Lzar_Lanon25
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon25:
+Lzar_Lanon25:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, EDX
@@ -848,12 +848,12 @@ Lanon25:
         shr     r9d, 1
         or      EBX, r9d
         cmp     EAX, 16777216
-        jae     Lanon26
+        jae     Lzar_Lanon26
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon26:
+Lzar_Lanon26:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, ECX
@@ -870,7 +870,7 @@ Lanon26:
         sar     EDI, 5
         add     EDI, ECX
                 mov     word ptr [r11 + r9 * 2], DI
-Ldecode_dist_end:
+Lzar_Ldecode_dist_end:
         mov     ESI, dword ptr [RSP + 112]
         mov     ECX, dword ptr [RSP + 116]
         mov     EDX, dword ptr [RSP + 120]
@@ -878,7 +878,7 @@ Ldecode_dist_end:
         test    EDI, EDI
         cmove   EDI, r13d
         cmp     EBX, EDI
-        jae     Lend_of_payload
+        jae     Lzar_Lend_of_payload
         inc     EBX
         mov     dword ptr [RSP + 112], EBX
         mov     EBX, r12d
@@ -889,10 +889,10 @@ Ldecode_dist_end:
         mov     r8d, 14
         mov     EDI, 20
         cmovae  r8d, EDI
-Lcopy_match:
+Lzar_Lcopy_match:
         mov     RDX, qword ptr [RSP + 64]
         sub     RDX, r14
-        jz      Lfin_dicPos_LIMIT
+        jz      Lzar_Lfin_dicPos_LIMIT
         cmp     RDX, RBX
         cmovae  EDX, EBX
         mov     r12, qword ptr [RSP + 56]
@@ -904,53 +904,53 @@ Lcopy_match:
         mov     dword ptr [RSP + 100], EBX
         sub     RDI, r12
         sub     RDI, RCX
-        jae     Lanon27
+        jae     Lzar_Lanon27
         mov     RCX, qword ptr [RSP + 40]
         add     RDI, RCX
         sub     RCX, RDI
         cmp     RDX, RCX
-        ja      Lcopy_match_cross
-Lanon27:
+        ja      Lzar_Lcopy_match_cross
+Lzar_Lanon27:
         add     RDI, r12
         movzx   EBX, byte ptr[RDI]
         add     RDI, RDX
         neg     RDX
-Lcopy_common:
+Lzar_Lcopy_common:
         dec     r14
         mov     ECX, dword ptr [RSP + 88]
         and     ECX, r13d
         shl     ECX, 5
         lea     RSI, [r11 + 1 * r8]
         inc     RDX
-        jz      Lcopy_end
+        jz      Lzar_Lcopy_end
 	.p2align 4
-Lanon28:
+Lzar_Lanon28:
         mov     byte ptr[RDX * 1 + r14], BL
         movzx   EBX, byte ptr[RDX * 1 + RDI]
         inc     RDX
-        jnz     Lanon28
-Lcopy_end:
-Llz_end_match:
+        jnz     Lzar_Lanon28
+Lzar_Lcopy_end:
+Lzar_Llz_end_match:
         mov     byte ptr[r14], BL
         inc     r14
         cmp     r15, qword ptr [RSP + 72]
-        jae     Lfin_OK
+        jae     Lzar_Lfin_OK
         cmp     r14, qword ptr [RSP + 64]
-        jae     Lfin_OK
-Llz_end:
+        jae     Lzar_Lfin_OK
+Lzar_Llz_end:
                 movzx   EDX, word ptr [RCX * 1 + RSI + -512]
         cmp     EAX, 16777216
-        jae     Lanon29
+        jae     Lzar_Lanon29
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon29:
+Lzar_Lanon29:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, EDX
         cmp     EBP, EAX
-        jae     LIsMatch_label
+        jae     Lzar_LIsMatch_label
         mov     EDI, r13d
         shl     EDI, 8
         add     EBX, EDI
@@ -975,9 +975,9 @@ Lanon29:
         cmovae  r8d, EDI
         sub     r14, r12
         sub     r14, RCX
-        jae     Lanon30
+        jae     Lzar_Lanon30
         add     r14, qword ptr [RSP + 40]
-Lanon30:
+Lzar_Lanon30:
         movzx   r9d, byte ptr[r12 + r14 * 1]
         mov     r12d, 512
         shl     r9d, 2
@@ -988,12 +988,12 @@ Lanon30:
         xor     r12d, r14d
         add     r9d, r9d
         cmp     EAX, 16777216
-        jae     Lanon31
+        jae     Lzar_Lanon31
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon31:
+Lzar_Lanon31:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, ECX
@@ -1020,12 +1020,12 @@ Lanon31:
         add     EBX, EBX
         add     r9d, r9d
         cmp     EAX, 16777216
-        jae     Lanon32
+        jae     Lzar_Lanon32
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon32:
+Lzar_Lanon32:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, ECX
@@ -1052,12 +1052,12 @@ Lanon32:
         add     EBX, EBX
         add     r9d, r9d
         cmp     EAX, 16777216
-        jae     Lanon33
+        jae     Lzar_Lanon33
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon33:
+Lzar_Lanon33:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, ECX
@@ -1084,12 +1084,12 @@ Lanon33:
         add     EBX, EBX
         add     r9d, r9d
         cmp     EAX, 16777216
-        jae     Lanon34
+        jae     Lzar_Lanon34
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon34:
+Lzar_Lanon34:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, ECX
@@ -1116,12 +1116,12 @@ Lanon34:
         add     EBX, EBX
         add     r9d, r9d
         cmp     EAX, 16777216
-        jae     Lanon35
+        jae     Lzar_Lanon35
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon35:
+Lzar_Lanon35:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, ECX
@@ -1148,12 +1148,12 @@ Lanon35:
         add     EBX, EBX
         add     r9d, r9d
         cmp     EAX, 16777216
-        jae     Lanon36
+        jae     Lzar_Lanon36
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon36:
+Lzar_Lanon36:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, ECX
@@ -1180,12 +1180,12 @@ Lanon36:
         add     EBX, EBX
         add     r9d, r9d
         cmp     EAX, 16777216
-        jae     Lanon37
+        jae     Lzar_Lanon37
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon37:
+Lzar_Lanon37:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, ECX
@@ -1210,12 +1210,12 @@ Lanon37:
                 movzx   ECX, word ptr [RDX + RBX * 2]
         add     EBX, EBX
         cmp     EAX, 16777216
-        jae     Lanon38
+        jae     Lzar_Lanon38
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon38:
+Lzar_Lanon38:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, ECX
@@ -1241,28 +1241,28 @@ Lanon38:
         mov     byte ptr[r14], BL
         inc     r14
         cmp     r15, qword ptr [RSP + 72]
-        jae     Lfin_OK
+        jae     Lzar_Lfin_OK
         cmp     r14, qword ptr [RSP + 64]
-        jae     Lfin_OK
-Llit_matched_end:
+        jae     Lzar_Lfin_OK
+Lzar_Llit_matched_end:
                 movzx   EDX, word ptr [RCX * 1 + RSI + -512]
         cmp     EAX, 16777216
-        jae     Lanon39
+        jae     Lzar_Lanon39
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon39:
+Lzar_Lanon39:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, EDX
         cmp     EBP, EAX
-        jae     LIsMatch_label
+        jae     Lzar_LIsMatch_label
         mov     r9d, dword ptr [RSP + 84]
         sub     r8d, 6
-        jmp     Llit_start_2
+        jmp     Lzar_Llit_start_2
 	.p2align 5
-LIsRep0Short_label:
+Lzar_LIsRep0Short_label:
         mov     EDI, r10d
         sub     EDI, EDX
         shr     EDI, 5
@@ -1280,13 +1280,13 @@ LIsRep0Short_label:
         shl     ECX, 5
         lea     RSI, [r11 + 1 * r8]
         sub     RDI, RDX
-        jae     Lanon40
+        jae     Lzar_Lanon40
         add     RDI, qword ptr [RSP + 40]
-Lanon40:
+Lzar_Lanon40:
         movzx   EBX, byte ptr[r12 + RDI * 1]
-        jmp     Llz_end_match
+        jmp     Lzar_Llz_end_match
 	.p2align 5
-LIsRep_label:
+Lzar_LIsRep_label:
         sub     EDI, EAX
         sub     EBP, EAX
         mov     EAX, EDI
@@ -1301,17 +1301,17 @@ LIsRep_label:
         add     r11, -2560
                 movzx   EDX, word ptr [0 + RSI + 56]
         cmp     EAX, 16777216
-        jae     Lanon41
+        jae     Lzar_Lanon41
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon41:
+Lzar_Lanon41:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, EDX
         cmp     EBP, EAX
-        jae     LIsRepG0_label
+        jae     Lzar_LIsRepG0_label
         mov     EDI, r10d
         sub     EDI, EDX
         shr     EDI, 5
@@ -1319,17 +1319,17 @@ Lanon41:
                 mov     word ptr [0 + RSI + 56], DX
                 movzx   EDX, word ptr [RCX * 1 + RSI + -3072]
         cmp     EAX, 16777216
-        jae     Lanon42
+        jae     Lzar_Lanon42
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon42:
+Lzar_Lanon42:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, EDX
         cmp     EBP, EAX
-        jb      LIsRep0Short_label
+        jb      Lzar_LIsRep0Short_label
         sub     EDI, EAX
         sub     EBP, EAX
         mov     EAX, EDI
@@ -1337,9 +1337,9 @@ Lanon42:
         shr     EDX, 5
         sub     EDI, EDX
                 mov     word ptr [RCX * 1 + RSI + -3072], DI
-        jmp     Llen_decode
+        jmp     Lzar_Llen_decode
 	.p2align 5
-LIsRepG0_label:
+Lzar_LIsRepG0_label:
         sub     EDI, EAX
         sub     EBP, EAX
         mov     EAX, EDI
@@ -1352,25 +1352,25 @@ LIsRepG0_label:
         mov     dword ptr [RSP + 116], r9d
                 movzx   EDX, word ptr [0 + RSI + 80]
         cmp     EAX, 16777216
-        jae     Lanon43
+        jae     Lzar_Lanon43
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon43:
+Lzar_Lanon43:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, EDX
         cmp     EBP, EAX
-        jae     LIsRepG1_label
+        jae     Lzar_LIsRepG1_label
         mov     EDI, r10d
         sub     EDI, EDX
         shr     EDI, 5
         add     EDX, EDI
                 mov     word ptr [0 + RSI + 80], DX
         mov     dword ptr [RSP + 112], EBX
-        jmp     Llen_decode
-LIsRepG1_label:
+        jmp     Lzar_Llen_decode
+Lzar_LIsRepG1_label:
         sub     EDI, EAX
         sub     EBP, EAX
         mov     EAX, EDI
@@ -1382,25 +1382,25 @@ LIsRepG1_label:
         mov     dword ptr [RSP + 120], EBX
                 movzx   EDX, word ptr [0 + RSI + 104]
         cmp     EAX, 16777216
-        jae     Lanon44
+        jae     Lzar_Lanon44
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon44:
+Lzar_Lanon44:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, EDX
         cmp     EBP, EAX
-        jae     LIsRepG2_label
+        jae     Lzar_LIsRepG2_label
         mov     EDI, r10d
         sub     EDI, EDX
         shr     EDI, 5
         add     EDX, EDI
                 mov     word ptr [0 + RSI + 104], DX
         mov     dword ptr [RSP + 112], r9d
-        jmp     Llen_decode
-LIsRepG2_label:
+        jmp     Lzar_Llen_decode
+Lzar_LIsRepG2_label:
         sub     EDI, EAX
         sub     EBP, EAX
         mov     EAX, EDI
@@ -1411,27 +1411,27 @@ LIsRepG2_label:
         mov     EBX, dword ptr [RSP + 124]
         mov     dword ptr [RSP + 124], r9d
         mov     dword ptr [RSP + 112], EBX
-        jmp     Llen_decode
+        jmp     Lzar_Llen_decode
 	.p2align 5
-Lshort_dist:
+Lzar_Lshort_dist:
         sub     ECX, 32 + 1
-        jbe     Ldecode_dist_end
+        jbe     Lzar_Ldecode_dist_end
         or      EBX, 2
         shl     EBX, CL
         lea     RBX, [r11 + RBX * 2 + -3328 + 2]
         mov     r9d, 2
 	.p2align 5
-Lspec_loop:
+Lzar_Lspec_loop:
                 movzx   EDX, word ptr [RBX]
         mov     r11, RBX
         add     RBX, r9
         cmp     EAX, 16777216
-        jae     Lanon45
+        jae     Lzar_Lanon45
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon45:
+Lzar_Lanon45:
         mov     EDI, EAX
         shr     EAX, 11
         imul    EAX, EDX
@@ -1450,32 +1450,32 @@ Lanon45:
         add     EDI, EDX
                 mov     word ptr [r11], DI
         dec     ECX
-        jnz     Lspec_loop
+        jnz     Lzar_Lspec_loop
         mov     r11, qword ptr [RSP + 48]
         sub     EBX, r9d
         sub     EBX, -3328
         sub     RBX, r11
         shr     EBX, 1
-        jmp     Ldecode_dist_end
-Lcopy_match_cross:
+        jmp     Lzar_Ldecode_dist_end
+Lzar_Lcopy_match_cross:
         mov     RSI, RDI
         mov     RDI, r12
         mov     RCX, qword ptr [RSP + 40]
         neg     RDX
-Lanon46:
+Lzar_Lanon46:
         movzx   EBX, byte ptr[RSI * 1 + RDI]
         inc     RSI
         mov     byte ptr[RDX * 1 + r14], BL
         inc     RDX
         cmp     RSI, RCX
-        jne     Lanon46
+        jne     Lzar_Lanon46
         movzx   EBX, byte ptr[RDI]
         sub     RDI, RDX
-        jmp     Lcopy_common
-Lfin_dicPos_LIMIT:
+        jmp     Lzar_Lcopy_common
+Lzar_Lfin_dicPos_LIMIT:
         mov     dword ptr [RSP + 100], EBX
-        jmp     Lfin_OK
-Lfin_ERROR_MATCH_DIST:
+        jmp     Lzar_Lfin_OK
+Lzar_Lfin_ERROR_MATCH_DIST:
         add     r12d, 512
         mov     dword ptr [RSP + 100], r12d
         mov     dword ptr [RSP + 112], EBX
@@ -1487,22 +1487,22 @@ Lfin_ERROR_MATCH_DIST:
         mov     EDI, 20
         cmovae  r8d, EDI
         mov     EBX, 1
-        jmp     Lfin
-Lend_of_payload:
+        jmp     Lzar_Lfin
+Lzar_Lend_of_payload:
         inc     EBX
-        jnz     Lfin_ERROR_MATCH_DIST
+        jnz     Lzar_Lfin_ERROR_MATCH_DIST
         mov     dword ptr [RSP + 100], 274
         sub     r8d, 24
-Lfin_OK:
+Lzar_Lfin_OK:
         xor     EBX, EBX
-Lfin:
+Lzar_Lfin:
         cmp     EAX, 16777216
-        jae     Lanon47
+        jae     Lzar_Lanon47
         shl     EBP, 8
         mov     BPL, BYTE PTR [r15]
         shl     EAX, 8
         inc     r15
-Lanon47:
+Lzar_Lanon47:
         mov     RCX, qword ptr [RSP + 8]
         sub     r14, qword ptr [RSP + 56]
         mov     qword ptr [RCX + 40], r14
