@@ -655,11 +655,13 @@ install -Dm644 zarlib-gui/data/zarg.desktop ~/.local/share/applications/zarg.des
 install -Dm644 zarlib-gui/assets/zarg-icon.png ~/.local/share/icons/hicolor/256x256/apps/zarg.png
 install -Dm644 zarlib-gui/data/zarg-error.desktop ~/.local/share/applications/zarg-error.desktop
 install -Dm644 zarlib-gui/assets/zarg-error.png ~/.local/share/icons/hicolor/64x64/apps/zarg-error.png
+install -Dm644 zarlib-gui/data/zarg-settings.desktop ~/.local/share/applications/zarg-settings.desktop
+install -Dm644 zarlib-gui/assets/zarg-config.png ~/.local/share/icons/hicolor/64x64/apps/zarg-config.png
 ```
 
-The error dialog uses the `zarg-error` desktop identity so Wayland compositors
-such as KDE Plasma can resolve its window and taskbar icon from the matching
-desktop entry.
+The Settings and error dialogs use the `zarg-settings` and `zarg-error` desktop
+identities so Wayland compositors such as KDE Plasma can resolve their window
+and taskbar icons from the matching desktop entries.
 
 ## Features
 

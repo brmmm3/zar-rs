@@ -586,7 +586,7 @@ pub fn run_settings_dialog() -> ExitCode {
             .with_inner_size([380.0, 260.0])
             .with_resizable(false)
             .with_app_id("zarmount-settings")
-            .with_icon(app_icon()),
+            .with_icon(dialog_style::settings_dialog_icon()),
         ..Default::default()
     };
     let result = eframe::run_native(

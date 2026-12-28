@@ -96,10 +96,14 @@ parts:
         "$CRAFT_PART_INSTALL/usr/share/applications/io.github.brmmm3.Zarg.desktop"
       install -Dm644 "$CRAFT_PART_SRC/zarlib-gui/data/zarg-error.desktop" \
         "$CRAFT_PART_INSTALL/usr/share/applications/zarg-error.desktop"
+      install -Dm644 "$CRAFT_PART_SRC/zarlib-gui/data/zarg-settings.desktop" \
+        "$CRAFT_PART_INSTALL/usr/share/applications/zarg-settings.desktop"
       install -Dm644 "$CRAFT_PART_SRC/zarlib-gui/assets/zarg-icon.png" \
         "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/256x256/apps/zarg.png"
       install -Dm644 "$CRAFT_PART_SRC/zarlib-gui/assets/zarg-error.png" \
         "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/64x64/apps/zarg-error.png"
+      install -Dm644 "$CRAFT_PART_SRC/zarlib-gui/assets/zarg-config.png" \
+        "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/64x64/apps/zarg-config.png"
       install -Dm644 "$CRAFT_PART_SRC/zarlib-gui/assets/application-x-zar.png" \
         "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/64x64/mimetypes/application-x-zar.png"
       install -Dm644 "$CRAFT_PART_SRC/packaging/linux/zarg-mime.xml" \

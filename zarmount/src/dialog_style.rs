@@ -1,6 +1,25 @@
+use std::sync::OnceLock;
+
 use eframe::egui;
 
 const APP: &[u8] = include_bytes!("../assets/zarg-icon.png");
+const SETTINGS: &[u8] = include_bytes!("../assets/zarg-config.png");
+
+pub(crate) fn settings_dialog_icon() -> egui::IconData {
+    static ICON: OnceLock<egui::IconData> = OnceLock::new();
+    ICON.get_or_init(|| {
+        let icon = image::load_from_memory(SETTINGS)
+            .expect("embedded settings icon must be a valid PNG")
+            .into_rgba8();
+        let (width, height) = icon.dimensions();
+        egui::IconData {
+            rgba: icon.into_raw(),
+            width,
+            height,
+        }
+    })
+    .clone()
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum IconTheme {

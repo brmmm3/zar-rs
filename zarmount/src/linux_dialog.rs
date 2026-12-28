@@ -372,16 +372,25 @@ impl eframe::App for App {
     }
 }
 
+fn viewport_builder(kind: &str, title: &'static str, size: [f32; 2]) -> egui::ViewportBuilder {
+    let builder = egui::ViewportBuilder::default()
+        .with_title(title)
+        .with_inner_size(size)
+        .with_app_id("zarmount");
+    if kind == "settings" {
+        builder.with_icon(dialog_style::settings_dialog_icon())
+    } else {
+        builder
+    }
+}
+
 pub(crate) fn run(kind: &str, argument: Option<&str>) -> ExitCode {
     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
         let (theme, icon_theme) = read_settings()?;
         let settings_path = settings_path()?;
         let (dialog, title, size) = dialog_spec(kind, argument, theme)?;
         let options = eframe::NativeOptions {
-            viewport: egui::ViewportBuilder::default()
-                .with_title(title)
-                .with_inner_size(size)
-                .with_app_id("zarmount"),
+            viewport: viewport_builder(kind, title, size),
             ..Default::default()
         };
         eframe::run_native(

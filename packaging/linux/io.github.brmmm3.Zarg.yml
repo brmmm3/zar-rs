@@ -31,8 +31,10 @@ modules:
       - install -Dm644 zarlib-gui/data/zarg.desktop /app/share/applications/io.github.brmmm3.Zarg.desktop
       - sed -i 's/^Icon=.*/Icon=io.github.brmmm3.Zarg/' /app/share/applications/io.github.brmmm3.Zarg.desktop
       - install -Dm644 zarlib-gui/data/zarg-error.desktop /app/share/applications/zarg-error.desktop
+      - install -Dm644 zarlib-gui/data/zarg-settings.desktop /app/share/applications/zarg-settings.desktop
       - install -Dm644 zarlib-gui/assets/zarg-icon.png /app/share/icons/hicolor/256x256/apps/io.github.brmmm3.Zarg.png
       - install -Dm644 zarlib-gui/assets/zarg-error.png /app/share/icons/hicolor/64x64/apps/zarg-error.png
+      - install -Dm644 zarlib-gui/assets/zarg-config.png /app/share/icons/hicolor/64x64/apps/zarg-config.png
       - install -Dm644 zarlib-gui/assets/application-x-zar.png /app/share/icons/hicolor/64x64/mimetypes/application-x-zar.png
       - install -Dm644 packaging/linux/zarg-mime.xml /app/share/mime/packages/zar-rs.xml
       - install -Dm644 packaging/linux/io.github.brmmm3.Zarg.metainfo.xml /app/share/metainfo/io.github.brmmm3.Zarg.metainfo.xml

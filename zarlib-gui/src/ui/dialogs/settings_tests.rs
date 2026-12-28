@@ -26,6 +26,13 @@ fn settings_dialog_uses_the_configuration_icon() {
 }
 
 #[test]
+fn settings_desktop_entry_uses_the_configuration_icon() {
+    let entry = include_str!("../../../data/zarg-settings.desktop");
+    assert!(entry.lines().any(|line| line == "Icon=zarg-config"));
+    assert!(entry.lines().any(|line| line == "NoDisplay=true"));
+}
+
+#[test]
 fn settings_tabs_show_only_their_own_fields_and_preserve_values() {
     let context = egui::Context::default();
     let mut app = ZargApp {

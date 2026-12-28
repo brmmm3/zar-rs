@@ -205,6 +205,25 @@ fn dialog_spec_validates_arguments_and_selects_expected_dialogs() {
 }
 
 #[test]
+fn settings_viewport_uses_the_configuration_icon() {
+    let expected = image::load_from_memory(include_bytes!("../assets/zarg-config.png"))
+        .expect("bundled settings icon must be valid")
+        .into_rgba8();
+    let (width, height) = expected.dimensions();
+    let viewport = viewport_builder("settings", "Settings", [440.0, 190.0]);
+    let icon = viewport.icon.expect("settings viewport must have an icon");
+
+    assert_eq!(icon.width, width);
+    assert_eq!(icon.height, height);
+    assert_eq!(icon.rgba, expected.into_raw());
+    assert!(
+        viewport_builder("about", "About zarmount", [440.0, 220.0])
+            .icon
+            .is_none()
+    );
+}
+
+#[test]
 fn password_dialog_spec_lists_only_encrypted_commits() {
     use zarlib::operations::{EncodingOptions, create_archive_with_password};
 

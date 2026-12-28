@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=ZAR Archive Manager Settings Dialog
+Exec=zarg
+TryExec=zarg
+Icon=zarg-config
+Terminal=false
+NoDisplay=true

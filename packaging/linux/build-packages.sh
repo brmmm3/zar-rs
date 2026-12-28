@@ -63,10 +63,14 @@ stage_files() {
     install -Dm644 "$ROOT/zarlib-gui/data/zarg.desktop" "$stage/usr/share/applications/zarg.desktop"
     install -Dm644 "$ROOT/zarlib-gui/data/zarg-error.desktop" \
         "$stage/usr/share/applications/zarg-error.desktop"
+    install -Dm644 "$ROOT/zarlib-gui/data/zarg-settings.desktop" \
+        "$stage/usr/share/applications/zarg-settings.desktop"
     install -Dm644 "$ROOT/zarlib-gui/assets/zarg-icon.png" \
         "$stage/usr/share/icons/hicolor/256x256/apps/zarg.png"
     install -Dm644 "$ROOT/zarlib-gui/assets/zarg-error.png" \
         "$stage/usr/share/icons/hicolor/64x64/apps/zarg-error.png"
+    install -Dm644 "$ROOT/zarlib-gui/assets/zarg-config.png" \
+        "$stage/usr/share/icons/hicolor/64x64/apps/zarg-config.png"
     install -Dm644 "$ROOT/zarlib-gui/assets/application-x-zar.png" \
         "$stage/usr/share/icons/hicolor/64x64/mimetypes/application-x-zar.png"
     install -Dm644 "$HERE/zarg-mime.xml" \

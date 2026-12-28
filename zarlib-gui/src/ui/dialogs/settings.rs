@@ -73,6 +73,7 @@ impl ZargApp {
         let mut performance = self.performance;
         let mut archive_defaults = self.archive_defaults.clone();
         let mut scale_changed = false;
+        // Keep this app ID in sync with data/zarg-settings.desktop for Wayland taskbar icons.
         context.show_viewport_immediate(
             viewport_id,
             Self::centered_dialog_viewport_builder(context, viewport_id, "Settings", size, true)

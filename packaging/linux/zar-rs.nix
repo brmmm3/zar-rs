@@ -83,8 +83,10 @@ rustPlatform.buildRustPackage {
     done
     install -Dm644 zarlib-gui/data/zarg.desktop "$out/share/applications/zarg.desktop"
     install -Dm644 zarlib-gui/data/zarg-error.desktop "$out/share/applications/zarg-error.desktop"
+    install -Dm644 zarlib-gui/data/zarg-settings.desktop "$out/share/applications/zarg-settings.desktop"
     install -Dm644 zarlib-gui/assets/zarg-icon.png "$out/share/icons/hicolor/256x256/apps/zarg.png"
     install -Dm644 zarlib-gui/assets/zarg-error.png "$out/share/icons/hicolor/64x64/apps/zarg-error.png"
+    install -Dm644 zarlib-gui/assets/zarg-config.png "$out/share/icons/hicolor/64x64/apps/zarg-config.png"
     install -Dm644 zarlib-gui/assets/application-x-zar.png "$out/share/icons/hicolor/64x64/mimetypes/application-x-zar.png"
     install -Dm644 packaging/linux/zarg-mime.xml "$out/share/mime/packages/zar-rs.xml"
     install -Dm644 packaging/linux/dolphin-files.desktop \
