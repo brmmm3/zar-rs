@@ -39,25 +39,14 @@ autotests = false
 autobenches = false
 description = "Library to support the reading and writing of zip files."
 readme = "README.md"
-keywords = [
-    "zip",
-    "archive",
-    "compression",
-]
-categories = [
-    "compression",
-    "filesystem",
-    "parser-implementations",
-]
+keywords = ["zip", "archive", "compression"]
+categories = ["compression", "filesystem", "parser-implementations"]
 license = "MIT"
 repository = "https://github.com/zip-rs/zip2"
 
 [package.metadata.docs.rs]
 all-features = true
-rustdoc-args = [
-    "--cfg",
-    "docsrs",
-]
+rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
 _arbitrary = ["dep:arbitrary"]
@@ -98,23 +87,9 @@ _miri_compatible_features = [
     "time",
     "zstd-rs",
 ]
-aes-crypto = [
-    "dep:aes",
-    "getrandom/std",
-    "dep:hmac",
-    "dep:pbkdf2",
-    "dep:sha1",
-]
-bzip2 = [
-    "dep:bzip2",
-    "bzip2/default",
-    "_bzip2_any",
-]
-bzip2-rs = [
-    "dep:bzip2",
-    "bzip2/bzip2-sys",
-    "_bzip2_any",
-]
+aes-crypto = ["dep:aes", "getrandom/std", "dep:hmac", "dep:pbkdf2", "dep:sha1"]
+bzip2 = ["dep:bzip2", "bzip2/default", "_bzip2_any"]
+bzip2-rs = ["dep:bzip2", "bzip2/bzip2-sys", "_bzip2_any"]
 chrono = ["dep:chrono"]
 constant_time_eq = []
 default = [
@@ -128,34 +103,13 @@ default = [
     "zstd",
     "xz",
 ]
-deflate = [
-    "deflate-zopfli",
-    "deflate-flate2-zlib-rs",
-]
-deflate-flate2 = [
-    "_deflate-any",
-    "dep:flate2",
-]
-deflate-flate2-zlib = [
-    "deflate-flate2",
-    "flate2/zlib",
-]
-deflate-flate2-zlib-ng = [
-    "deflate-flate2",
-    "flate2/zlib-ng",
-]
-deflate-flate2-zlib-ng-compat = [
-    "deflate-flate2",
-    "flate2/zlib-ng-compat",
-]
-deflate-flate2-zlib-rs = [
-    "deflate-flate2",
-    "flate2/zlib-rs",
-]
-deflate-zopfli = [
-    "dep:zopfli",
-    "_deflate-any",
-]
+deflate = ["deflate-zopfli", "deflate-flate2-zlib-rs"]
+deflate-flate2 = ["_deflate-any", "dep:flate2"]
+deflate-flate2-zlib = ["deflate-flate2", "flate2/zlib"]
+deflate-flate2-zlib-ng = ["deflate-flate2", "flate2/zlib-ng"]
+deflate-flate2-zlib-ng-compat = ["deflate-flate2", "flate2/zlib-ng-compat"]
+deflate-flate2-zlib-rs = ["deflate-flate2", "flate2/zlib-rs"]
+deflate-zopfli = ["dep:zopfli", "_deflate-any"]
 getrandom = []
 jiff-02 = ["dep:jiff-02"]
 jiff-1 = ["dep:jiff"]
@@ -169,10 +123,7 @@ unreserved = []
 xz = ["dep:lzma-turbo"]
 zeroize = []
 zstd = ["dep:zstd"]
-zstd-rs = [
-    "zstd",
-    "zstd/rust-backend",
-]
+zstd-rs = ["zstd", "zstd/rust-backend"]
 
 [lib]
 name = "zip"
@@ -238,13 +189,8 @@ package = "jiff"
 
 [dependencies.lzma-turbo]
 path = "../lzma-turbo"
-version = "0.12.4"
-features = [
-    "std",
-    "asm",
-    "enc",
-    "xz",
-]
+version = "0.12.6"
+features = ["std", "asm", "enc", "xz"]
 optional = true
 default-features = false
 
@@ -298,13 +244,10 @@ version = "1.11"
 
 [dev-dependencies.time]
 version = "^0.3.47"
-features = [
-    "formatting",
-    "macros",
-]
+features = ["formatting", "macros"]
 
 [dev-dependencies.walkdir]
-version = "3.0"
+version = "3.1"
 
 [target.'cfg(any(target_os = "macos", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "dragonfly"))'.dependencies.nix]
 version = ">=0.30.0, <0.33.0"
@@ -341,10 +284,7 @@ default-features = false
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.time]
 version = "^0.3.47"
-features = [
-    "std",
-    "wasm-bindgen",
-]
+features = ["std", "wasm-bindgen"]
 optional = true
 default-features = false
 

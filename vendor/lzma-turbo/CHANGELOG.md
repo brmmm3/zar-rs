@@ -2,7 +2,7 @@
 
 ## ZAR-RS local changes - 2026-12-22
 
-Based on upstream `lzma-turbo` 0.12.4. These changes are local to the ZAR-RS
+Based on upstream `lzma-turbo` 0.12.6. These changes are local to the ZAR-RS
 project and are not an upstream `lzma-turbo` release.
 
 - Added `into_inner`, `inner`, and `inner_mut` accessors to `LzmaReader`.
@@ -11,8 +11,9 @@ project and are not an upstream `lzma-turbo` release.
   stop at the first XZ footer instead of rejecting subsequent padding or bytes.
 
 These additions preserve the underlying-reader and writer behavior required by
-the local ZIP 9.10.1 codec adapter in `../zip`. No compression or decompression
-algorithms were changed. See `ZAR_CHANGES.md` for additional patch notes.
+the local ZIP 9.10.1 codec adapter in `../zip`. The ZAR-specific patches do not
+change compression or decompression algorithms; upstream 0.12.6 changes are
+retained. See `ZAR_CHANGES.md` for additional patch notes.
 
 **Test infrastructure (2026-12-04).** The interoperability suite now uses
 [XZ Utils 5.8.5](https://github.com/tukaani-project/xz/releases/tag/v5.8.5)
@@ -21,6 +22,56 @@ marker fix for chunked input reported in
 [tukaani-project/xz#260](https://github.com/tukaani-project/xz/issues/260).
 Vector generation verifies both the CLI and liblzma versions and ignores
 per-user XZ options so local settings cannot change the committed fixtures.
+
+## 0.12.6 - 2026-12-26
+
+Use crc-turbo 2 for CRC-32 and CRC-64/XZ, including its vector path for long
+inputs on WebAssembly with SIMD128. The `crc` feature remains optional.
+
+On WebAssembly with SIMD128, long LZMA matches at distances 1–15 repeat
+the previous pattern in 16-byte groups. The Delta decoder also uses those
+groups for short distances, adding each lane's prefix sum to its history.
+In Chromium 151 on M5 Max, whole XZ decodes took 3.30 to 1.60 ms for a
+4 MiB mix of short repeats and 48.3 to 45.9 ms for a 4 MiB binary filtered
+at distance three. Each comparison used 15 alternating pairs.
+
+The WebAssembly SIMD128 Delta decoder also keeps distances 16–31 in
+registers. Against 0.12.5, complete XZ decodes of eight-channel PCM fell
+from 2.68 to 2.52 ms at distance 16 and from 4.72 to 4.55 ms at distance
+24 (15 alternating pairs, Chromium 151 on M5 Max).
+
+The WebAssembly SIMD128 encoder computes four hash-chain keys together,
+uses bounded word reads for short tree comparisons and writes four
+consecutive full-length matches in three vector stores. Over 12
+interleaved rounds against 0.12.5 in Chromium 151 on M5 Max, median
+LZMA2 encode time on 2 MiB of repeated JavaScript fell 15.5% at level 3
+and 7.8% at level 6. At level 6, mixed short repeats took 20.1% less
+time and a single repeated byte took 38.2% less.
+
+The ARM64 BCJ filter converts four instructions at a time on WebAssembly
+with SIMD128, including BL and ADRP. The scalar tail handles the remaining
+whole instructions and leaves incomplete instructions untouched.
+
+## 0.12.5 - 2026-12-23
+
+Two opt-in LZMA2 encoder settings for input that barely compresses. Both are
+off by default, and the default output is unchanged.
+
+- `LzmaEncProps::with_min_chunk_saving(per_mille)` stores a chunk unless
+  compressing it saves more than that many thousandths of its size. A stored
+  chunk decodes at the speed of a copy.
+- `LzmaEncProps::with_flat_chunk_skip(true)` stores chunks without trying to
+  compress them once two in a row were stored and the next look the same,
+  trying one in sixteen anyway. A skipped chunk that repeats earlier data is
+  stored too, so the output can be larger than without it.
+
+With either set the output is ordinary LZMA2 but not the SDK's bytes.
+
+- Linux ARM64 uses the assembly binary-tree walk that macOS ARM64 already
+  used, in place of the portable one. The output is unchanged.
+- On Linux the decoder asks for huge pages for its dictionary, as the
+  encoder does for its tables. It is advice: a system without transparent
+  huge pages ignores it.
 
 ## 0.12.4 - 2026-12-16
 

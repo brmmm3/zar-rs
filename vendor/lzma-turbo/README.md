@@ -2,7 +2,7 @@
 
 [![ci](https://github.com/scryer-media/lzma-turbo/actions/workflows/ci.yml/badge.svg)](https://github.com/scryer-media/lzma-turbo/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/lzma-turbo.svg)](https://crates.io/crates/lzma-turbo)
-[![docs.rs](https://img.shields.io/docsrs/lzma-turbo/latest)](https://docs.rs/lzma-turbo/latest/lzma_turbo/)
+[![docs.rs](https://docs.rs/lzma-turbo/badge.svg)](https://docs.rs/lzma-turbo)
 
 Fast LZMA, LZMA2 and `.xz` compression for Rust. It is a port of the code
 inside 7-Zip, Igor Pavlov's LZMA SDK, hand-written assembly included, so it
@@ -81,8 +81,8 @@ two can be set side by side. With every thread, lzma-turbo decodes the same
   and when decoding in parallel on every thread.
 
 Every test on every machine, CPU time and memory against each library are in
-[docs/benchmarks.md](https://github.com/scryer-media/lzma-turbo/blob/42a8d02aeb5727835d809a1af337f7ef5621ecf4/docs/benchmarks.md). To measure your own machine, use
-[`bench/lzma-turbo-bench`](https://github.com/scryer-media/lzma-turbo/tree/42a8d02aeb5727835d809a1af337f7ef5621ecf4/bench/lzma-turbo-bench).
+[docs/benchmarks.md](docs/benchmarks.md). To measure your own machine, use
+[`bench/lzma-turbo-bench`](bench/lzma-turbo-bench).
 
 ## What it does
 
@@ -108,6 +108,13 @@ thread count does not change the output. A second match-finder thread inside
 one block (`LzmaEncProps::with_num_threads(2)`) is available too; as in
 7-Zip, that one can change the output bytes.
 
+Two LZMA2 settings trade the SDK's bytes for speed on input that barely
+compresses, and are off unless asked for. `with_min_chunk_saving` stores a
+chunk unless compressing it saves a given share of its size, and a stored
+chunk decodes at the speed of a copy. `with_flat_chunk_skip` stops trying to
+compress chunks that follow stored ones and look like them. The output is
+ordinary LZMA2 that any decoder reads.
+
 **Filters.** The branch converters for x86, ARM, ARM Thumb, ARM64, PowerPC,
 SPARC, IA-64 and RISC-V, BCJ2 and delta, in both directions. The `.xz`
 writer can use the branch converters and delta. BCJ2 has no `.xz` filter id,
@@ -118,9 +125,9 @@ so it is only in `filters::bcj2`, for 7z.
 on this crate.
 
 How the decoder was ported, including the adaptive decoder, is in
-[docs/porting.md](https://github.com/scryer-media/lzma-turbo/blob/42a8d02aeb5727835d809a1af337f7ef5621ecf4/docs/porting.md); the encoder is in
-[docs/encoder.md](https://github.com/scryer-media/lzma-turbo/blob/42a8d02aeb5727835d809a1af337f7ef5621ecf4/docs/encoder.md); the limits a hostile file runs into are
-in [docs/security.md](https://github.com/scryer-media/lzma-turbo/blob/42a8d02aeb5727835d809a1af337f7ef5621ecf4/docs/security.md).
+[docs/porting.md](docs/porting.md); the encoder is in
+[docs/encoder.md](docs/encoder.md); the limits a hostile file runs into are
+in [docs/security.md](docs/security.md).
 
 ## Features
 
@@ -187,7 +194,7 @@ A missing hook panics with the name of the call it needed. The full contract
 is in `src/hooks.rs`.
 [`examples/wasm_xz_conformance.rs`](examples/wasm_xz_conformance.rs) is a
 complete guest, and
-[`tools/wasm-conformance`](https://github.com/scryer-media/lzma-turbo/blob/42a8d02aeb5727835d809a1af337f7ef5621ecf4/tools/wasm-conformance/tests/wasm_host_conformance.rs)
+[`tools/wasm-conformance`](tools/wasm-conformance/tests/wasm_host_conformance.rs)
 is the matching host, which CI runs.
 
 ## Platforms
@@ -216,20 +223,20 @@ Every change runs all of this, on all four platforms unless noted:
 
 | Path | What |
 | --- | --- |
-| [`src`](src), [`tests`](https://github.com/scryer-media/lzma-turbo/tree/42a8d02aeb5727835d809a1af337f7ef5621ecf4/tests), [`fuzz`](https://github.com/scryer-media/lzma-turbo/tree/42a8d02aeb5727835d809a1af337f7ef5621ecf4/fuzz) | The library (published to crates.io), its tests and its fuzz targets. |
-| [`tools/lzma-bench`](https://github.com/scryer-media/lzma-turbo/tree/42a8d02aeb5727835d809a1af337f7ef5621ecf4/tools/lzma-bench) | The decode and encode benchmark the acceptance gate uses. Not published. |
-| [`bench/lzma-turbo-bench`](https://github.com/scryer-media/lzma-turbo/tree/42a8d02aeb5727835d809a1af337f7ef5621ecf4/bench/lzma-turbo-bench) | The Go harness that compares this crate with xz, 7-Zip, 7lzma, lzma-rust2 and liblzma on any machine, with peak memory. Not published. |
-| [`tools/sdk-oracle`](https://github.com/scryer-media/lzma-turbo/tree/42a8d02aeb5727835d809a1af337f7ef5621ecf4/tools/sdk-oracle), [`tools/sdk-encoder`](https://github.com/scryer-media/lzma-turbo/tree/42a8d02aeb5727835d809a1af337f7ef5621ecf4/tools/sdk-encoder) | The pinned SDK's decoder and encoder, for the comparison tests and fuzz targets. Not published. |
-| [`docs/porting.md`](https://github.com/scryer-media/lzma-turbo/blob/42a8d02aeb5727835d809a1af337f7ef5621ecf4/docs/porting.md) | How the decoder was ported, and the acceptance gate. |
-| [`docs/encoder.md`](https://github.com/scryer-media/lzma-turbo/blob/42a8d02aeb5727835d809a1af337f7ef5621ecf4/docs/encoder.md) | How the encoder was ported, what was left out, and how parity is proved. |
-| [`docs/benchmarking.md`](https://github.com/scryer-media/lzma-turbo/blob/42a8d02aeb5727835d809a1af337f7ef5621ecf4/docs/benchmarking.md) | Fixtures, reference tools and how to reproduce a measurement. |
-| [`docs/benchmarks.md`](https://github.com/scryer-media/lzma-turbo/blob/42a8d02aeb5727835d809a1af337f7ef5621ecf4/docs/benchmarks.md) | The latest results, every test on every machine. |
-| [`docs/security.md`](https://github.com/scryer-media/lzma-turbo/blob/42a8d02aeb5727835d809a1af337f7ef5621ecf4/docs/security.md) | Every limit the `.xz` reader enforces, and what each one stops. |
-| [`docs/publishing.md`](https://github.com/scryer-media/lzma-turbo/blob/42a8d02aeb5727835d809a1af337f7ef5621ecf4/docs/publishing.md) | How a release is made. |
-| [`xtask`](https://github.com/scryer-media/lzma-turbo/tree/42a8d02aeb5727835d809a1af337f7ef5621ecf4/xtask) | `cargo xtask`: release checks, fixture generation, the pre-commit hook and the asm-lab harness. Not published. |
+| [`src`](src), [`tests`](tests), [`fuzz`](fuzz) | The library (published to crates.io), its tests and its fuzz targets. |
+| [`tools/lzma-bench`](tools/lzma-bench) | The decode and encode benchmark the acceptance gate uses. Not published. |
+| [`bench/lzma-turbo-bench`](bench/lzma-turbo-bench) | The Go harness that compares this crate with xz, 7-Zip, 7lzma, lzma-rust2 and liblzma on any machine, with peak memory. Not published. |
+| [`tools/sdk-oracle`](tools/sdk-oracle), [`tools/sdk-encoder`](tools/sdk-encoder) | The pinned SDK's decoder and encoder, for the comparison tests and fuzz targets. Not published. |
+| [`docs/porting.md`](docs/porting.md) | How the decoder was ported, and the acceptance gate. |
+| [`docs/encoder.md`](docs/encoder.md) | How the encoder was ported, what was left out, and how parity is proved. |
+| [`docs/benchmarking.md`](docs/benchmarking.md) | Fixtures, reference tools and how to reproduce a measurement. |
+| [`docs/benchmarks.md`](docs/benchmarks.md) | The latest results, every test on every machine. |
+| [`docs/security.md`](docs/security.md) | Every limit the `.xz` reader enforces, and what each one stops. |
+| [`docs/publishing.md`](docs/publishing.md) | How a release is made. |
+| [`xtask`](xtask) | `cargo xtask`: release checks, fixture generation, the pre-commit hook and the asm-lab harness. Not published. |
 
 `cargo xtask fixtures` generates the benchmark fixtures locally
-([bench/fixtures/README.md](https://github.com/scryer-media/lzma-turbo/blob/42a8d02aeb5727835d809a1af337f7ef5621ecf4/bench/fixtures/README.md)); they are never
+([bench/fixtures/README.md](bench/fixtures/README.md)); they are never
 committed.
 
 ## Acknowledgements
@@ -256,5 +263,5 @@ GPL-3.0-or-later and remain available under that license.
 
 ## Contributing
 
-See [CONTRIBUTING.md](https://github.com/scryer-media/lzma-turbo/blob/42a8d02aeb5727835d809a1af337f7ef5621ecf4/.github/CONTRIBUTING.md) and [AGENTS.md](https://github.com/scryer-media/lzma-turbo/blob/42a8d02aeb5727835d809a1af337f7ef5621ecf4/AGENTS.md).
+See [CONTRIBUTING.md](.github/CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
 Security reports go through [SECURITY.md](SECURITY.md).

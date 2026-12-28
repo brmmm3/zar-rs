@@ -49,11 +49,14 @@ mod enc;
 mod error;
 #[cfg(feature = "filters")]
 pub mod filters;
+mod huge_pages;
 #[cfg(feature = "kernel-ab")]
 mod kernel_ab;
 mod lzma;
 mod lzma2;
 mod lzma_alone;
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+mod wasm;
 
 #[cfg(feature = "std")]
 mod mt;
