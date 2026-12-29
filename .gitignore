@@ -59,3 +59,5 @@ apps/zarlib-android-example/local.properties
 apps/zarlib-android-example/gradle/wrapper/gradle-wrapper.properties
 apps/zarlib-android-example/build/
 /tmp/
+_pyzarlib.cpython-*.so
+_pyzarlib.cpython-*.dll
