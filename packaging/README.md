@@ -91,8 +91,10 @@ iscc /DAppVersion=0.22.0 packaging\windows\zar-rs.iss
 Use `/DSourceDir=target\<triple>\release` when building with `--target`, and
 `/DArch=arm64` for Windows on ARM. The installer can add `zarc` to the system
 `PATH` along with `zcopy`, create Start menu and desktop shortcuts, and register Explorer verbs
-for files, folders and `.zar` archives. Explorer passes multiple selections to
-the create actions. **Create ZAR Archive...** opens the new-archive dialog.
+for files, folders and `.zar` archives. The commands appear under **ZAR**,
+grouped by opening, extraction, creation, conversion, and archive tools.
+Explorer passes multiple selections to the create actions.
+**Create ZAR Archive...** opens the new-archive dialog.
 **Create zip Archive**, **Create 7z Archive**, **Create tar.gz Archive**,
 **Create tar.xz Archive**, and **Create rar Archive** write those formats directly
 without an intermediate ZAR archive and show a cancellable progress dialog.

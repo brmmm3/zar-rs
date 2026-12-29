@@ -84,8 +84,58 @@ class FileManagerContextTests(unittest.TestCase):
             installer.count(
                 'ValueName: "AppliesTo"; ValueData: "{#ZarArchiveAppliesTo}"'
             ),
-            12,
+            16,
         )
+
+    def test_windows_context_menu_groups_and_upgrade_cleanup(self):
+        installer = (
+            run_packaging.ROOT / "packaging/windows/zar-rs.iss"
+        ).read_text(encoding="utf-8")
+        entries = [
+            " ".join(entry.splitlines()).replace("\\ ", "")
+            for entry in installer.split("Root: ")[1:]
+        ]
+        menu = r"{#ClassesRoot}\AllFilesystemObjects\shell\ZAR\shell"
+
+        def find(hive, path):
+            prefix = f'{hive}; Subkey: "{path}";'
+            return [entry for entry in entries if entry.startswith(prefix)]
+
+        for hive in ("HKCU", "HKLM"):
+            for name in ("Open", "ExtractHere", "ExtractTo", "ExtractToFolder", "Test"):
+                path = rf"{{#ClassesRoot}}\SystemFileAssociations\.zar\shell\ZAR.{name}"
+                records = find(hive, path)
+                self.assertEqual(len(records), 1)
+                self.assertIn("Flags: deletekey", records[0])
+
+            for key, action in (
+                ("04extractfolder", "extract-to-folder"),
+                ("08test", "test"),
+            ):
+                records = find(hive, rf"{menu}\{key}")
+                self.assertTrue(any(
+                    'ValueName: "AppliesTo"; ValueData: "{#ZarArchiveAppliesTo}"' in r
+                    for r in records
+                ))
+                command = find(hive, rf"{menu}\{key}\command")
+                self.assertEqual(len(command), 1)
+                self.assertIn(f"--context {action} --", command[0])
+
+            for key in ("02extracthere", "05create", "06convert", "06convert-to", "08test"):
+                records = find(hive, rf"{menu}\{key}")
+                self.assertTrue(any(
+                    'ValueName: "CommandFlags"; ValueData: "$20"' in r
+                    for r in records
+                ), (hive, key))
+
+            for key in ("05create-zip", "05create-7z", "05create-tar-gz",
+                        "05create-tar-xz", "05create-rar", "09mount"):
+                records = find(hive, rf"{menu}\{key}")
+                self.assertTrue(any(
+                    'ValueName: "CommandFlags"' in r and "Flags: deletevalue" in r
+                    for r in records
+                ), (hive, key))
+                self.assertFalse(any('ValueData: "$20"' in r for r in records))
 
     def test_context_dispatch_preserves_selection_and_reports_failure(self):
         helper = run_packaging.ROOT / "packaging/context-action.sh"

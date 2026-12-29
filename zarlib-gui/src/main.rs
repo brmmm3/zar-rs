@@ -30,22 +30,8 @@ fn main() -> eframe::Result {
     #[cfg(windows)]
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--shell-create-server"))
     {
-        let action = match parse_context_args(std::env::args_os().skip(2)) {
-            Ok(Some((action, paths)))
-                if paths.is_empty()
-                    && matches!(
-                        action,
-                        ui::ContextAction::Create | ui::ContextAction::CreateExternal(_)
-                    ) =>
-            {
-                action
-            }
-            Ok(_) => {
-                windows_shell::show_error(
-                    "Invalid shell create server arguments; expected --context create or create-FORMAT",
-                );
-                std::process::exit(2);
-            }
+        let action = match parse_shell_create_server_args(std::env::args_os().skip(2)) {
+            Ok(action) => action,
             Err(error) => {
                 windows_shell::show_error(&error);
                 std::process::exit(2);
@@ -229,6 +215,31 @@ fn centered_extract_here_position(_size: [f32; 2], _ui_scale: f32) -> Option<[f3
     None
 }
 
+#[cfg(any(windows, test))]
+fn parse_shell_create_server_args(
+    args: impl IntoIterator<Item = OsString>,
+) -> Result<ui::ContextAction, String> {
+    let mut args: Vec<_> = args.into_iter().collect();
+    if args.last().is_some_and(|arg| arg == "-Embedding") {
+        args.pop();
+    }
+    match parse_context_args(args)? {
+        Some((action, paths))
+            if paths.is_empty()
+                && matches!(
+                    action,
+                    ui::ContextAction::Create | ui::ContextAction::CreateExternal(_)
+                ) =>
+        {
+            Ok(action)
+        }
+        _ => Err(
+            "Invalid shell create server arguments; expected --context create or create-FORMAT"
+                .to_owned(),
+        ),
+    }
+}
+
 fn parse_context_args(
     args: impl IntoIterator<Item = OsString>,
 ) -> Result<Option<(ui::ContextAction, Vec<PathBuf>)>, String> {
@@ -306,6 +317,58 @@ mod tests {
 
     fn os_args(args: &[&str]) -> Vec<OsString> {
         args.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn shell_create_server_accepts_com_activation_arguments() {
+        for (name, action) in [
+            ("create", ui::ContextAction::Create),
+            (
+                "create-zip",
+                ui::ContextAction::CreateExternal(ui::ContextArchiveFormat::Zip),
+            ),
+            (
+                "create-7z",
+                ui::ContextAction::CreateExternal(ui::ContextArchiveFormat::SevenZip),
+            ),
+            (
+                "create-tar-gz",
+                ui::ContextAction::CreateExternal(ui::ContextArchiveFormat::TarGz),
+            ),
+            (
+                "create-tar-xz",
+                ui::ContextAction::CreateExternal(ui::ContextArchiveFormat::TarXz),
+            ),
+            (
+                "create-rar",
+                ui::ContextAction::CreateExternal(ui::ContextArchiveFormat::Rar),
+            ),
+        ] {
+            assert_eq!(
+                parse_shell_create_server_args(os_args(&["--context", name, "-Embedding"])),
+                Ok(action)
+            );
+            assert_eq!(
+                parse_shell_create_server_args(os_args(&["--context", name])),
+                Ok(action)
+            );
+        }
+    }
+
+    #[test]
+    fn shell_create_server_rejects_paths_and_non_create_actions() {
+        for args in [
+            &["--context", "create", "selected.txt", "-Embedding"][..],
+            &["--context", "create", "-Embedding", "-Embedding"],
+            &["--context", "open", "-Embedding"],
+            &["-Embedding"],
+        ] {
+            assert!(parse_shell_create_server_args(os_args(args)).is_err());
+        }
+        assert_eq!(
+            parse_context_args(os_args(&["--context", "create", "--", "-Embedding"])).unwrap(),
+            Some((ui::ContextAction::Create, vec![PathBuf::from("-Embedding")]))
+        );
     }
 
     #[test]
