@@ -75,7 +75,7 @@ jobs:
         if: steps.reuse.outcome != 'success'
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
         with:
-          toolchain: 1.100.1
+          toolchain: 1.101.0
       - name: Build packages
         env:
           ARCH: ${{ matrix.arch }}
