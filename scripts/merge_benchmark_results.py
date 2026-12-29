@@ -3,7 +3,7 @@
 
 Every top-level .zar file in doc/benchmarks is extracted with zarc. Run and
 result JSON files are converted to the existing schema-2 web payload. Matching
-machine/dataset/result identities are merged, with the newest run winning.
+machine labels and dataset/result identities are merged, with the newest run winning.
 Only the embedded benchmark-data script is replaced; the HTML template and
 all other files are preserved. Writes are atomic and an optional backup can be
 created before replacement.
@@ -43,6 +43,7 @@ PALETTE = (
     "#4f46e5", "#0f766e", "#dc2626", "#db2777", "#65a30d",
 )
 OS_NAMES = ("Windows", "Ubuntu", "Debian", "Fedora", "CentOS", "Arch", "macOS", "Darwin")
+MIN_TIME = dt.datetime.min.replace(tzinfo=dt.timezone.utc)
 
 
 @dataclass
@@ -91,6 +92,53 @@ def machine_identity(machine: dict[str, object]) -> dict[str, object]:
             {str(entry.get("type")) for entry in filesystems if isinstance(entry, dict)},
         ),
     }
+
+
+def machine_label_key(machine: dict[str, object]) -> str | None:
+    label = machine.get("label")
+    if not isinstance(label, str) or not label.strip():
+        return None
+    return normalized_machine_name(label)
+
+
+def has_metadata(value: object) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip()) and value.strip().lower() != "unknown"
+    if isinstance(value, (list, tuple, dict, set)):
+        return bool(value)
+    return True
+
+
+def machine_detail_score(machine: dict[str, object]) -> int:
+    """Measure metadata completeness so fallback records never hide full ones."""
+    identity = machine_identity(machine)
+    score = 0
+    for section in ("cpu", "os"):
+        values = identity[section]
+        assert isinstance(values, dict)
+        score += sum(has_metadata(value) for value in values.values())
+    cpu = machine.get("cpu") or {}
+    os_info = machine.get("os") or {}
+    assert isinstance(cpu, dict) and isinstance(os_info, dict)
+    score += sum(
+        has_metadata(cpu.get(key))
+        for key in (
+            "frequency", "cache", "family", "model_id", "stepping",
+            "microcode", "virtualization",
+        )
+    )
+    score += has_metadata(os_info.get("platform"))
+    filesystems = machine.get("filesystems") or []
+    assert isinstance(filesystems, list)
+    score += sum(
+        has_metadata(entry.get(key))
+        for entry in filesystems
+        if isinstance(entry, dict)
+        for key in ("mountpoint", "device", "paths", "total_bytes", "free_bytes")
+    )
+    return score
 
 
 def minimal_machine(stem: str) -> dict[str, object]:
@@ -146,12 +194,13 @@ def minimal_machine(stem: str) -> dict[str, object]:
 def machine_for_archive(path: Path, payload: dict[str, object]) -> dict[str, object]:
     machines = payload.get("machines") or []
     assert isinstance(machines, list)
-    for machine in machines:
-        if not isinstance(machine, dict):
-            continue
-        label = machine.get("label")
-        if isinstance(label, str) and normalized_machine_name(label) == path.stem:
-            return copy.deepcopy(machine)
+    matches = [
+        machine
+        for machine in machines
+        if isinstance(machine, dict) and machine_label_key(machine) == path.stem
+    ]
+    if matches:
+        return copy.deepcopy(max(matches, key=machine_detail_score))
     return minimal_machine(path.stem)
 
 
@@ -402,6 +451,185 @@ def merge_run_metadata(
         testdata["date"] = incoming_date.isoformat(timespec="seconds")
 
 
+def fill_missing_metadata(
+    target: dict[str, object], source: dict[str, object]
+) -> None:
+    """Fill gaps without replacing more detailed metadata."""
+    for key, value in source.items():
+        current = target.get(key)
+        if not has_metadata(current) and has_metadata(value):
+            target[key] = copy.deepcopy(value)
+        elif isinstance(current, dict) and isinstance(value, dict):
+            fill_missing_metadata(current, value)
+
+
+def testdata_time(testdata: dict[str, object]) -> dt.datetime:
+    """Treat missing or invalid run dates as older than every dated run."""
+    return parse_time(testdata.get("date"), MIN_TIME)
+
+
+def same_testdata(left: dict[str, object], right: dict[str, object]) -> bool:
+    left_id = left.get("id")
+    right_id = right.get("id")
+    left_name = left.get("name")
+    right_name = right.get("name")
+    return (
+        left_id is not None and left_id == right_id
+        or left_name is not None and left_name == right_name
+    )
+
+
+def merge_testdata_pair(
+    existing: dict[str, object],
+    incoming: dict[str, object],
+    existing_score: int,
+    incoming_score: int,
+) -> dict[str, object]:
+    existing_time = testdata_time(existing)
+    incoming_time = testdata_time(incoming)
+    if (incoming_time, incoming_score) >= (existing_time, existing_score):
+        winner, winner_time = incoming, incoming_time
+        loser, loser_time = existing, existing_time
+    else:
+        winner, winner_time = existing, existing_time
+        loser, loser_time = incoming, incoming_time
+
+    if incoming_score >= existing_score:
+        preferred, other = incoming, existing
+    else:
+        preferred, other = existing, incoming
+    merged = copy.deepcopy(preferred)
+    fill_missing_metadata(merged, other)
+
+    loser_results = loser.get("results") or []
+    winner_results = winner.get("results") or []
+    assert isinstance(loser_results, list) and isinstance(winner_results, list)
+    # The winner is later by date, or more detailed when dates are equal.
+    merged["results"] = merge_result_lists(
+        loser_results, winner_results, winner_time, loser_time
+    )
+
+    loser_tools = loser.get("tools")
+    winner_tools = winner.get("tools")
+    tools = copy.deepcopy(loser_tools) if isinstance(loser_tools, dict) else {}
+    if isinstance(winner_tools, dict):
+        for name, information in winner_tools.items():
+            tools[str(name)] = copy.deepcopy(information)
+    merged["tools"] = tools
+
+    winner_date = winner.get("date")
+    if isinstance(winner_date, str) and winner_date.strip():
+        merged["date"] = winner_time.isoformat(timespec="seconds")
+    elif not has_metadata(merged.get("date")):
+        merged.pop("date", None)
+    return merged
+
+
+def merge_testdata_lists(
+    existing: list[object],
+    incoming: list[object],
+    existing_score: int,
+    incoming_score: int,
+) -> list[object]:
+    merged = copy.deepcopy(existing)
+    for incoming_entry in incoming:
+        if not isinstance(incoming_entry, dict):
+            merged.append(copy.deepcopy(incoming_entry))
+            continue
+        match = next(
+            (
+                index
+                for index, entry in enumerate(merged)
+                if isinstance(entry, dict) and same_testdata(entry, incoming_entry)
+            ),
+            None,
+        )
+        if match is None:
+            merged.append(copy.deepcopy(incoming_entry))
+        else:
+            existing_entry = merged[match]
+            assert isinstance(existing_entry, dict)
+            merged[match] = merge_testdata_pair(
+                existing_entry, incoming_entry, existing_score, incoming_score
+            )
+    return merged
+
+
+def merge_machine_pair(
+    existing: dict[str, object], incoming: dict[str, object]
+) -> dict[str, object]:
+    existing_score = machine_detail_score(existing)
+    incoming_score = machine_detail_score(incoming)
+    if incoming_score >= existing_score:
+        preferred, other = incoming, existing
+    else:
+        preferred, other = existing, incoming
+    merged = copy.deepcopy(preferred)
+    fill_missing_metadata(merged, other)
+
+    existing_entries = existing.get("testdata") or []
+    incoming_entries = incoming.get("testdata") or []
+    assert isinstance(existing_entries, list) and isinstance(incoming_entries, list)
+    merged["testdata"] = merge_testdata_lists(
+        existing_entries, incoming_entries, existing_score, incoming_score
+    )
+    return merged
+
+
+def coalesce_machine_entries(machines: list[object]) -> dict[str, str]:
+    """Merge equal normalized labels and return old-to-canonical machine IDs."""
+    id_mapping: dict[str, str] = {}
+    index = 0
+    while index < len(machines):
+        machine = machines[index]
+        if not isinstance(machine, dict):
+            index += 1
+            continue
+        label = machine_label_key(machine)
+        if label is None:
+            index += 1
+            continue
+        duplicate_index = next(
+            (
+                other_index
+                for other_index in range(index + 1, len(machines))
+                if isinstance(machines[other_index], dict)
+                and machine_label_key(machines[other_index]) == label
+            ),
+            None,
+        )
+        if duplicate_index is None:
+            index += 1
+            continue
+
+        duplicate = machines[duplicate_index]
+        assert isinstance(duplicate, dict)
+        previous_ids = (machine.get("id"), duplicate.get("id"))
+        combined = merge_machine_pair(machine, duplicate)
+        machines[index] = combined
+        del machines[duplicate_index]
+
+        canonical_id = combined.get("id")
+        if isinstance(canonical_id, str):
+            for old_id in previous_ids:
+                if isinstance(old_id, str):
+                    id_mapping[old_id] = canonical_id
+            # Flatten mappings when three or more duplicates are coalesced.
+            for old_id, target in list(id_mapping.items()):
+                if target in previous_ids:
+                    id_mapping[old_id] = canonical_id
+        # Check the combined record against any remaining duplicates.
+    return id_mapping
+
+
+def remap_current_machine(
+    payload: dict[str, object], id_mapping: dict[str, str]
+) -> None:
+    current_id = payload.get("currentMachineId")
+    if isinstance(current_id, str):
+        payload["currentMachineId"] = id_mapping.get(current_id, current_id)
+
+
 def merge_payload(
     payload: dict[str, object],
     bundles: list[RunBundle],
@@ -412,6 +640,7 @@ def merge_payload(
     machines = merged.setdefault("machines", [])
     assert isinstance(machines, list)
     payload_time = parse_time(merged.get("updatedAt"), now)
+    remap_current_machine(merged, coalesce_machine_entries(machines))
     for bundle in sorted(bundles, key=lambda item: (item.updated_at, str(item.source))):
         machine = next(
             (
@@ -451,6 +680,7 @@ def merge_payload(
         testdata["results"] = merge_result_lists(existing, incoming, bundle.updated_at, payload_time)
         merge_run_metadata(testdata, bundle, payload_time)
 
+    remap_current_machine(merged, coalesce_machine_entries(machines))
     for machine in machines:
         if not isinstance(machine, dict):
             continue

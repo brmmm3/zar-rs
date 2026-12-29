@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import datetime as dt
 import json
 from pathlib import Path
@@ -123,6 +124,111 @@ class MergeBenchmarkResultsTests(unittest.TestCase):
         self.assertEqual(minimal["os"]["family"], "Windows")
         self.assertEqual(minimal["filesystems"][0]["type"], "NTFS")
         self.assertEqual(len(minimal["id"]), 16)
+
+    def test_duplicate_machine_labels_prefer_detailed_metadata(self) -> None:
+        payload = make_payload()
+        detailed = payload["machines"][0]
+        detailed_entry = detailed["testdata"][0]
+        detailed_entry["date"] = "2026-01-03T00:00:00+00:00"
+        detailed_entry["results"][0]["seconds"] = [9.0]
+
+        sparse = copy.deepcopy(detailed)
+        sparse["id"] = "machine-sparse"
+        sparse["cpu"] = {
+            "model": "CPU", "architecture": "unknown", "logical_cpus": None
+        }
+        sparse_entry = sparse["testdata"][0]
+        sparse_entry.pop("date", None)
+        sparse_entry["results"][0]["seconds"] = [5.0]
+        sparse_entry["sourceFiles"] = 999
+        sparse_entry["tools"] = {
+            "zip": {"version": "sparse"},
+            "tar": {"version": "tar-sparse"},
+        }
+        sparse_entry["results"].append(
+            benchmark._web_result_data(
+                make_result("extract", "zip", "zarc", seconds=[7.0])
+            )
+        )
+        third = copy.deepcopy(sparse)
+        third["id"] = "machine-third"
+        payload["machines"] = [sparse, detailed, third]
+        payload["currentMachineId"] = "machine-third"
+
+        matched = merge.machine_for_archive(
+            Path("CPU_Ubuntu_22.04_LTS_ext4.zar"), payload
+        )
+        self.assertEqual(matched["id"], "machine-a")
+
+        merged = merge.merge_payload(
+            payload, [], dt.datetime(2026, 1, 4, tzinfo=UTC)
+        )
+
+        self.assertEqual(len(merged["machines"]), 1)
+        machine = merged["machines"][0]
+        self.assertEqual(machine["id"], "machine-a")
+        self.assertEqual(machine["cpu"]["logical_cpus"], 8)
+        self.assertEqual(merged["currentMachineId"], "machine-a")
+        self.assertEqual(merged["currentTestdataId"], "dataset-id")
+        entry = machine["testdata"][0]
+        self.assertEqual(entry["sourceFiles"], 10)
+        self.assertEqual(entry["date"], "2026-01-03T00:00:00+00:00")
+        self.assertEqual(entry["tools"]["zip"]["version"], "1")
+        self.assertEqual(entry["tools"]["tar"]["version"], "tar-sparse")
+        results = {result["operation"]: result for result in entry["results"]}
+        self.assertEqual(len(results), 2)
+        self.assertEqual(results["create"]["seconds"], [9.0])
+        self.assertEqual(results["extract"]["seconds"], [7.0])
+        self.assertEqual(len(payload["machines"]), 3)
+
+    def test_duplicate_machine_merge_uses_newer_run_date(self) -> None:
+        payload = make_payload()
+        detailed = payload["machines"][0]
+        detailed_entry = detailed["testdata"][0]
+        detailed_entry["date"] = "2026-01-02T00:00:00+00:00"
+        detailed_entry["results"][0]["seconds"] = [9.0]
+        detailed_entry["tools"]["zip"]["version"] = "detailed"
+
+        sparse = copy.deepcopy(detailed)
+        sparse["id"] = "machine-sparse"
+        sparse["cpu"]["architecture"] = "unknown"
+        sparse["cpu"]["logical_cpus"] = None
+        sparse_entry = sparse["testdata"][0]
+        sparse_entry["date"] = "2026-01-03T00:00:00+00:00"
+        sparse_entry["results"][0]["seconds"] = [5.0]
+        sparse_entry["tools"]["zip"]["version"] = "sparse"
+        payload["machines"] = [detailed, sparse]
+
+        merged = merge.merge_payload(
+            payload, [], dt.datetime(2026, 1, 4, tzinfo=UTC)
+        )
+
+        self.assertEqual(len(merged["machines"]), 1)
+        machine = merged["machines"][0]
+        self.assertEqual(machine["id"], "machine-a")
+        self.assertEqual(machine["cpu"]["logical_cpus"], 8)
+        entry = machine["testdata"][0]
+        self.assertEqual(entry["results"][0]["seconds"], [5.0])
+        self.assertEqual(entry["date"], "2026-01-03T00:00:00+00:00")
+        self.assertEqual(entry["tools"]["zip"]["version"], "sparse")
+
+        newer_result = benchmark._web_result_data(make_result(seconds=[7.0]))
+        bundle = make_bundle(
+            payload, [newer_result], dt.datetime(2026, 1, 4, 12, tzinfo=UTC)
+        )
+        bundle.machine = sparse
+        bundle.testdata["date"] = "2026-01-04T12:00:00+00:00"
+        merged_again = merge.merge_payload(
+            merged, [bundle], dt.datetime(2026, 1, 5, tzinfo=UTC)
+        )
+
+        self.assertEqual(len(merged_again["machines"]), 1)
+        machine = merged_again["machines"][0]
+        self.assertEqual(machine["id"], "machine-a")
+        self.assertEqual(machine["cpu"]["logical_cpus"], 8)
+        entry = machine["testdata"][0]
+        self.assertEqual(entry["results"][0]["seconds"], [7.0])
+        self.assertEqual(entry["date"], "2026-01-04T12:00:00+00:00")
 
     def test_result_conversion_and_order(self) -> None:
         result = make_result(seconds=[2.0, 1.0, 3.0])
