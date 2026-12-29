@@ -338,7 +338,7 @@ def benchmark_runner(tmp_path, monkeypatch, request):
         "resolve_cache_modes", "ensure_dataset_source", "build_zarc", "source_manifest",
         "source_fingerprint",
         "seven_zip_supports_zstd", "tool_versions", "run_command", "run_with_password",
-        "wait_between_benchmark_runs", "read_files", "drop_caches",
+        "wait_between_benchmark_runs", "read_files", "drop_caches", "sync_between_steps",
         "archive_path", "compress_zarlib", "compress_zip", "compress_7z", "compress_rar", "compress_tar",
         "extract_archive", "verify_extraction", "verify_partial_extraction",
         "clean_testresults", "write_report", "measure_with_disk_peak",
@@ -829,6 +829,43 @@ def test_command_failure_removes_password_from_report_and_cache(benchmark_runner
     assert "secret-password" not in next(
         benchmark_archivers.BENCHMARKS_DIR.glob("*report*.md")
     ).read_text()
+
+
+def test_measure_syncs_after_timed_action(monkeypatch) -> None:
+    events = []
+    monkeypatch.setattr(
+        benchmark_archivers, "sync_between_steps", lambda: events.append("sync")
+    )
+    with patch.object(
+        benchmark_archivers.time, "perf_counter", side_effect=[1.0, 1.25]
+    ):
+        elapsed = benchmark_archivers.measure(lambda: events.append("action"))
+
+    assert elapsed == pytest.approx(0.25)
+    assert events == ["action", "sync"]
+
+
+def test_sync_between_steps_ignores_errors(monkeypatch) -> None:
+    calls = []
+
+    def fail(command, **kwargs):
+        calls.append((command, kwargs))
+        return subprocess.CompletedProcess(command, 1, b"ignored")
+
+    monkeypatch.setattr(benchmark_archivers.subprocess, "run", fail)
+    benchmark_archivers.sync_between_steps()
+
+    assert len(calls) == 1
+    command, kwargs = calls[0]
+    assert command == ["sync"]
+    assert kwargs["check"] is False
+    assert kwargs["stdin"] == subprocess.DEVNULL
+    assert kwargs["stdout"] == subprocess.DEVNULL
+    assert kwargs["stderr"] == subprocess.DEVNULL
+
+    for error in (OSError("missing"), subprocess.TimeoutExpired(["sync"], 1)):
+        with patch.object(benchmark_archivers.subprocess, "run", side_effect=error):
+            benchmark_archivers.sync_between_steps()
 
 
 def test_run_command_reports_real_nonzero_exit() -> None:

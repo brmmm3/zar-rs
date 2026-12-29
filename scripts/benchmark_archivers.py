@@ -892,6 +892,20 @@ def resolve_cache_modes(mode: str, accept_eula: bool) -> tuple[list[str], Path |
     return modes, rammap
 
 
+def sync_between_steps() -> None:
+    """Flush pending writes without letting sync failures fail a benchmark."""
+    try:
+        subprocess.run(
+            ["sync"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def drop_caches(rammap: Path | None, accept_eula: bool) -> None:
     if os.name == "nt":
         assert rammap is not None
@@ -900,7 +914,7 @@ def drop_caches(rammap: Path | None, accept_eula: bool) -> None:
             command.append("-accepteula")
         run_command([*command, "-Et"])
     else:
-        run_command(["sync"])
+        sync_between_steps()
         Path("/proc/sys/vm/drop_caches").write_text("3\n", encoding="ascii")
 
 
@@ -1402,7 +1416,9 @@ def verify_extraction(
 def measure(action: Callable[[], None]) -> float:
     start = time.perf_counter()
     action()
-    return time.perf_counter() - start
+    elapsed = time.perf_counter() - start
+    sync_between_steps()
+    return elapsed
 
 
 def archive_path(method: str, encrypted: bool, dataset_name: str = SOURCE_NAME) -> Path:

@@ -794,6 +794,7 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
                 "extraction_command": fake_extraction_command,
                 "extraction_command_for_tool": fake_extraction_for_tool,
                 "run": fake_run,
+                "sync_between_steps": lambda: None,
                 "write_benchmark_reports": fake_write_reports,
             }
             with contextlib.ExitStack() as stack:
@@ -958,6 +959,7 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
                     side_effect=AssertionError("cached extraction was executed"),
                 ),
                 patch.object(benchmark, "run", side_effect=fake_run),
+                patch.object(benchmark, "sync_between_steps") as sync,
                 patch.object(
                     benchmark, "write_benchmark_reports", side_effect=fake_reports
                 ),
@@ -978,6 +980,7 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
                 )
 
             self.assertEqual(status, 0)
+            sync.assert_called_once_with()
             self.assertEqual(len(commands), 1)
             self.assertEqual(commands[0][0], "setup-extract")
             self.assertEqual(len(captured["create"]), 3)
@@ -3193,13 +3196,35 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
             self.assertEqual(len(temporary_files), 1)
             self.assertTrue(temporary_files[0].name.startswith("decrypted-"))
 
+    def test_sync_between_steps_ignores_errors(self) -> None:
+        with patch.object(
+            benchmark.subprocess,
+            "run",
+            return_value=subprocess.CompletedProcess(["sync"], 1, ""),
+        ) as run:
+            benchmark.sync_between_steps()
+        run.assert_called_once_with(
+            ["sync"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+
+        for error in (OSError("missing"), subprocess.TimeoutExpired(["sync"], 1)):
+            with self.subTest(error=error):
+                with patch.object(benchmark.subprocess, "run", side_effect=error):
+                    benchmark.sync_between_steps()
+
     def test_run_invocations_combines_resources_and_redacts_errors(self) -> None:
         calls: list[tuple[list[str], dict[str, object]]] = []
+        events: list[list[str]] = []
 
         def fake_execute(
             command: list[str], **kwargs: object
         ) -> tuple[object, int, list[object], benchmark.ProcessTotals]:
             calls.append((command, kwargs))
+            events.append(command)
             first = command == ["first"]
             return (
                 subprocess.CompletedProcess(command, 0, ""),
@@ -3219,9 +3244,17 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
         with (
             patch.object(benchmark, "_execute", side_effect=fake_execute),
             patch.object(
+                benchmark,
+                "sync_between_steps",
+                side_effect=lambda: events.append(["sync"]),
+            ) as sync,
+            patch.object(
                 benchmark.time,
                 "perf_counter",
-                side_effect=(0.0, 0.1, 0.2, 0.4, 0.5, 0.6),
+                side_effect=(
+                    0.0, 0.1, 0.2, 0.25, 0.35,
+                    0.4, 0.5, 0.55, 0.65, 0.8,
+                ),
             ),
         ):
             elapsed, peak = benchmark.run_invocations(
@@ -3236,6 +3269,8 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
         self.assertEqual(peak, 200)
         self.assertEqual(totals.total_cpu_seconds, 3.0)
         self.assertEqual(len(calls), 2)
+        self.assertEqual(sync.call_count, 2)
+        self.assertEqual(events, [["first"], ["sync"], ["second"], ["sync"]])
         self.assertEqual(calls[1][1]["input_data"], b"test-secret\n")
         self.assertTrue(calls[1][1]["interactive"])
         self.assertEqual(

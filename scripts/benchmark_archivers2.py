@@ -639,6 +639,20 @@ def _accumulate_totals(target: ProcessTotals | None, totals: ProcessTotals) -> N
         ) + totals.total_cpu_seconds
 
 
+def sync_between_steps() -> None:
+    """Flush pending writes without letting sync failures fail a benchmark."""
+    try:
+        subprocess.run(
+            ["sync"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def run(
     command: Sequence[str],
     *,
@@ -1713,10 +1727,11 @@ def run_invocations(
     runner: Callable[..., int | None] | None = None,
     expected_link_warnings: int | None = None,
 ) -> tuple[float, int | None]:
-    """Run one case's commands and return combined wall time and peak RSS."""
+    """Run one case's commands and return wall time excluding sync and peak RSS."""
     selected_runner = runner or run
     started = time.perf_counter()
     sample_offset = 0.0
+    sync_seconds = 0.0
     peak_rss_bytes: int | None = None
     for index, invocation in enumerate(invocations):
         command_started = time.perf_counter()
@@ -1743,7 +1758,10 @@ def run_invocations(
         if current_peak is not None:
             peak_rss_bytes = max(peak_rss_bytes or 0, current_peak)
         sample_offset += time.perf_counter() - command_started
-    return time.perf_counter() - started, peak_rss_bytes
+        sync_started = time.perf_counter()
+        sync_between_steps()
+        sync_seconds += time.perf_counter() - sync_started
+    return time.perf_counter() - started - sync_seconds, peak_rss_bytes
 
 
 def locate_tools(zarc: str | None = None) -> dict[str, str]:
@@ -4664,6 +4682,7 @@ def benchmark(
                         resource_totals=iteration_totals if measure_source else None,
                     )
                     elapsed = time.perf_counter() - start
+                    sync_between_steps()
                     if iteration == 0:
                         source = source_root(destination)
                         expected, expected_folders = manifest_and_folders(
