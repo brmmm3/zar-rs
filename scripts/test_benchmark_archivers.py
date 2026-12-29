@@ -1746,8 +1746,10 @@ def test_tool_versions_records_rar_and_unrar_versions(monkeypatch):
             return subprocess.CompletedProcess(
                 arguments, 0, b'{"packages":[{"name":"zarlib","version":"0.8.0"}]}'
             )
-        if arguments[1] == "-iver":
-            return subprocess.CompletedProcess(arguments, 0, b"7.20\n")
+        if arguments in (["rar"], ["unrar"]):
+            return subprocess.CompletedProcess(
+                arguments, 0, b"\n  \n  7.20  \nCopyright\n"
+            )
         if arguments[1:] == ["--version"]:
             return subprocess.CompletedProcess(arguments, 0, b"zarc 0.8.0\n")
         return subprocess.CompletedProcess(arguments, 0, b"cargo 1.99.1\\n")

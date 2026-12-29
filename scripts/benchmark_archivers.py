@@ -3486,8 +3486,8 @@ def tool_versions(tools: dict[str, str]) -> dict[str, str]:
         "tar": ["--version"],
         "openssl": ["version"],
         "gzip": ["--version"],
-        "rar": ["-iver"],
-        "unrar": ["-iver"],
+        "rar": [],
+        "unrar": [],
         "zarc": ["--version"],
     }
     versions: dict[str, str] = {}

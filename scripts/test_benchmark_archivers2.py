@@ -2162,6 +2162,32 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
         )
         self.assertGreaterEqual(heading_top - legend_bottom, 8)
 
+    def test_rar_tool_versions_use_no_arguments_and_first_nonempty_line(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tools = {}
+            for name in ("rar", "unrar"):
+                executable = root / name
+                executable.write_text("tool", encoding="utf-8")
+                tools[name] = str(executable)
+
+            commands = []
+
+            def fake_run(command: list[str], **kwargs: object) -> SimpleNamespace:
+                commands.append(command)
+                name = Path(command[0]).name
+                return SimpleNamespace(
+                    returncode=0,
+                    stdout=f"\n  \n  {name} 7.12  \nCopyright line\n",
+                )
+
+            with patch.object(benchmark.subprocess, "run", side_effect=fake_run):
+                metadata = benchmark.tool_cache_metadata(tools)
+
+            self.assertEqual(commands, [[tools["rar"]], [tools["unrar"]]])
+            self.assertEqual(metadata["rar"]["version"], "rar 7.12")
+            self.assertEqual(metadata["unrar"]["version"], "unrar 7.12")
+
     def test_used_tool_information_filters_formats_and_includes_versions(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -2340,7 +2366,7 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
                 "cpu-legend",
                 "ram-legend",
                 "totals-body",
-                "failure-popover",
+                "result-popover",
                 "timeline-popover",
             }.issubset(parser.ids)
         )
@@ -2359,6 +2385,16 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
         self.assertIn("comparison-better", page)
         self.assertIn("comparison-worse", page)
         self.assertIn("cell.colSpan = 10", page)
+        self.assertIn(
+            "#totals-body tr.operation-separator td { border-top: 2px solid var(--accent); }",
+            page,
+        )
+        self.assertIn("items.forEach((result, index) => {", page)
+        self.assertIn(
+            "if (index > 0 && result.operation !== items[index - 1].operation) {",
+            page,
+        )
+        self.assertIn("row.classList.add('operation-separator');", page)
         self.assertIn("const totalWallSeconds = result =>", page)
         self.assertIn("formatOptional(totalWallSeconds(result), ' s', 3)", page)
         self.assertIn("value <= 1 ? 'comparison-better' : 'comparison-worse'", page)
@@ -2438,9 +2474,21 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
             self.assertIn(text, page)
         self.assertNotIn("__WEB_", page)
 
-    def test_interactive_web_report_failure_popup_data_and_interactions(self) -> None:
+    def test_interactive_web_report_result_popup_data_and_interactions(self) -> None:
         failure = 'exit 42\n</script><script>alert("failure")</script>'
         commandline = "zarc create 'output file.tar' source"
+        success_command = "zip -r output.zip source"
+        created = benchmark.Result(
+            "create",
+            "zip",
+            "native: zip",
+            status="ok",
+            seconds=[0.5],
+            archive_bytes=456,
+            detail="informational detail, not an error",
+            commandline=success_command,
+            cwd="/tmp/success",
+        )
         failed = benchmark.Result(
             "create",
             "tar",
@@ -2452,30 +2500,41 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
             commandline=commandline,
             cwd="/tmp/source parent",
         )
-        page = benchmark.interactive_web_report([failed], [], 1024)
-        result = _web_payload(page)["machines"][0]["testdata"][0]["results"][0]
-        self.assertEqual(result["failureReason"], failure)
-        self.assertEqual(result["commandline"], commandline)
-        self.assertEqual(result["cwd"], "/tmp/source parent")
+        page = benchmark.interactive_web_report([created, failed], [], 1024)
+        results = _web_payload(page)["machines"][0]["testdata"][0]["results"]
+        self.assertEqual(results[0]["commandline"], success_command)
+        self.assertEqual(results[0]["failureReason"], "")
+        self.assertEqual(results[1]["failureReason"], failure)
+        self.assertEqual(results[1]["commandline"], commandline)
+        self.assertEqual(results[1]["cwd"], "/tmp/source parent")
         for text in (
-            'id="failure-popover" role="tooltip" hidden',
+            'id="result-popover" role="tooltip" hidden',
             "<th>Status</th>",
-            "if (result.status === 'failed')",
             "if (result.status !== 'ok') return null;",
             "row.classList.add('failure-row')",
-            "row.dataset.failureReason = result.failureReason",
             "row.dataset.actionId = result.actionId",
-            "bindFailurePopup(row);",
-            "row.addEventListener('mouseenter', () => showFailure(row))",
-            "row.addEventListener('focus', () => showFailure(row))",
-            "failurePopover.addEventListener('mouseenter', cancelFailureHide)",
-            "failurePopover.addEventListener('mouseleave', () => scheduleFailureHide())",
+            "const showResult = row =>",
+            "const failed = Boolean(row.dataset.failureReason);",
+            "if (failed) {",
+            "if (row.dataset.commandline) {",
+            "const bindResultPopup = (row, result) => {",
+            "if (result.status === 'failed') {",
+            "row.dataset.failureReason = result.failureReason",
+            "if (!row.dataset.commandline && !row.dataset.failureReason) return;",
+            "row.classList.add('has-details');",
+            "bindResultPopup(row, result);",
+            "row.addEventListener('mouseenter', () => showResult(row))",
+            "row.addEventListener('focus', () => showResult(row))",
+            "resultPopover.addEventListener('mouseenter', cancelResultHide)",
+            "resultPopover.addEventListener('mouseleave', () => scheduleResultHide())",
             "if (event.key === 'Escape') {",
-            "const positionFailure = () =>",
+            "hideResult();",
+            "const positionResult = () =>",
             "window.innerWidth - width - 12",
             "window.innerHeight - 12",
         ):
             self.assertIn(text, page)
+        self.assertNotIn('id="failure-popover"', page)
 
     def test_web_report_merges_matching_hash_and_preserves_template(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

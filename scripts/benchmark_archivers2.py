@@ -702,6 +702,8 @@ def tool_cache_metadata(tools: dict[str, str]) -> dict[str, object]:
         "zip": ["-v"],
         "unzip": ["-v"],
         "7z": [],
+        "rar": [],
+        "unrar": [],
     }
     metadata: dict[str, object] = {}
     for name, executable in sorted(tools.items()):
@@ -2697,8 +2699,8 @@ def interactive_web_report(
         }
     )
     if not current_testdata.get("date"):
-        current_testdata["date"] = dt.datetime.now().astimezone().isoformat(
-            timespec="seconds"
+        current_testdata["date"] = (
+            dt.datetime.now().astimezone().isoformat(timespec="seconds")
         )
     current_testdata.setdefault("sourceFiles", None)
     current_testdata.setdefault("sourceFolders", None)
@@ -2871,7 +2873,7 @@ select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus); 
 .bar-row { display: grid; grid-template-columns: minmax(9rem, 1.4fr) minmax(7rem, 2fr) auto; align-items: center; gap: 10px; padding: 8px; border-radius: var(--radius-small); transition: background 150ms ease, transform 150ms ease; }
 .bar-row:hover { background: var(--row-hover); transform: translateX(2px); }
 .bar-row.highlighted .bar-value { color: var(--accent); font-weight: 750; }
-.bar-row.failure-row { cursor: help; }
+.bar-row.has-details { cursor: help; }
 .bar-row.failure-row .bar-value { color: var(--error); font-weight: 750; }
 .bar-label { overflow-wrap: anywhere; font-size: 12px; font-weight: 550; }
 .bar-track { height: 10px; overflow: hidden; border-radius: 999px; background: var(--track); box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.08); }
@@ -2910,20 +2912,23 @@ th:nth-child(-n+3), td:nth-child(-n+3) { text-align: left; }
 tbody tr { transition: background 140ms ease; }
 tbody tr:hover { background: var(--row-hover); }
 tbody tr:last-child td { border-bottom: 0; }
+#totals-body tr.operation-separator td { border-top: 2px solid var(--accent); }
 .footnote { margin-top: 16px; }
 .error { color: var(--error); font-weight: 650; }
-tbody tr.failure-row { cursor: help; }
+tbody tr.has-details { cursor: help; }
 tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
-#failure-popover {
+#result-popover {
   position: fixed; z-index: 100; max-width: min(36rem, calc(100vw - 24px));
   max-height: min(20rem, calc(100vh - 24px)); overflow: auto; padding: 10px 12px;
-  border: 1px solid var(--error); border-radius: 6px; background: var(--panel-solid);
+  border: 1px solid var(--accent); border-radius: 6px; background: var(--panel-solid);
   color: var(--text); box-shadow: var(--shadow-hover); pointer-events: auto;
   white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5;
 }
-#failure-popover[hidden] { display: none; }
-#failure-popover .popover-title { margin-bottom: 4px; color: var(--error); font-weight: 750; }
-#failure-popover .popover-command { display: block; margin-top: 8px; color: var(--muted); }
+#result-popover.failure { border-color: var(--error); }
+#result-popover[hidden] { display: none; }
+#result-popover .popover-title { margin-bottom: 4px; color: var(--error); font-weight: 750; }
+#result-popover .popover-command { display: block; margin-top: 8px; color: var(--muted); }
+#result-popover .popover-command:first-child { margin-top: 0; }
 #timeline-popover {
   position: fixed; z-index: 100; max-width: min(30rem, calc(100vw - 24px));
   padding: 10px 12px; border: 1px solid var(--accent); border-radius: 6px;
@@ -3034,9 +3039,9 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
     <tbody id="tools-body"></tbody>
   </table></div>
 </section>
-<p class="footnote">Resource counters are best-effort samples. Short-lived processes and counter updates between samples can be missed. Hover over or focus a failed bar or table row to see its failure reason and command; Escape dismisses the popup. Timeline tooltips show plotted-point maximum, linear average, and final elapsed time.</p>
+<p class="footnote">Resource counters are best-effort samples. Short-lived processes and counter updates between samples can be missed. Hover over or focus a bar to see its command and, for failed results, its error; failed table rows show the same details. Escape dismisses the popup. Timeline tooltips show plotted-point maximum, linear average, and final elapsed time.</p>
 </main>
-<div id="failure-popover" role="tooltip" hidden></div>
+<div id="result-popover" role="tooltip" hidden></div>
 <div id="timeline-popover" role="tooltip" hidden></div>
 <script type="application/octet-stream" id="benchmark-data">__BENCHMARK_DATA__</script>
 <script>
@@ -3125,78 +3130,89 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
     if (text !== undefined) node.textContent = text;
     return node;
   };
-  const failurePopover = byId('failure-popover');
-  let activeFailureRow = null;
-  let failureHideTimer = 0;
-  const cancelFailureHide = () => {
-    if (failureHideTimer) window.clearTimeout(failureHideTimer);
-    failureHideTimer = 0;
+  const resultPopover = byId('result-popover');
+  let activeResultRow = null;
+  let resultHideTimer = 0;
+  const cancelResultHide = () => {
+    if (resultHideTimer) window.clearTimeout(resultHideTimer);
+    resultHideTimer = 0;
   };
-  const hideFailure = row => {
-    if (row && activeFailureRow !== row) return;
-    cancelFailureHide();
-    activeFailureRow = null;
-    failurePopover.hidden = true;
-    failurePopover.style.visibility = '';
+  const hideResult = row => {
+    if (row && activeResultRow !== row) return;
+    cancelResultHide();
+    activeResultRow = null;
+    resultPopover.hidden = true;
+    resultPopover.style.visibility = '';
   };
-  const scheduleFailureHide = row => {
-    cancelFailureHide();
-    failureHideTimer = window.setTimeout(() => {
-      failureHideTimer = 0;
-      hideFailure(row);
+  const scheduleResultHide = row => {
+    cancelResultHide();
+    resultHideTimer = window.setTimeout(() => {
+      resultHideTimer = 0;
+      hideResult(row);
     }, 150);
   };
-  const positionFailure = () => {
-    if (!activeFailureRow) return;
-    const rect = activeFailureRow.getBoundingClientRect();
-    failurePopover.style.visibility = 'hidden';
-    failurePopover.hidden = false;
-    const width = failurePopover.offsetWidth;
-    const height = failurePopover.offsetHeight;
+  const positionResult = () => {
+    if (!activeResultRow) return;
+    const rect = activeResultRow.getBoundingClientRect();
+    resultPopover.style.visibility = 'hidden';
+    resultPopover.hidden = false;
+    const width = resultPopover.offsetWidth;
+    const height = resultPopover.offsetHeight;
     const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
     const below = rect.bottom + 8;
     const top = below + height <= window.innerHeight - 12
       ? below : Math.max(12, rect.top - height - 8);
-    failurePopover.style.left = `${left}px`;
-    failurePopover.style.top = `${top}px`;
-    failurePopover.style.visibility = 'visible';
+    resultPopover.style.left = `${left}px`;
+    resultPopover.style.top = `${top}px`;
+    resultPopover.style.visibility = 'visible';
   };
-  const showFailure = row => {
-    cancelFailureHide();
-    activeFailureRow = row;
-    clearNode(failurePopover);
-    failurePopover.append(element('div', 'popover-title', 'Failure reason'));
-    failurePopover.append(element('div', '',
-      row.dataset.failureReason || 'No failure reason was recorded.'));
+  const showResult = row => {
+    cancelResultHide();
+    activeResultRow = row;
+    clearNode(resultPopover);
+    const failed = Boolean(row.dataset.failureReason);
+    resultPopover.classList.toggle('failure', failed);
+    if (failed) {
+      resultPopover.append(element('div', 'popover-title', 'Failure reason'));
+      resultPopover.append(element('div', '', row.dataset.failureReason));
+    }
     if (row.dataset.commandline) {
       const cwd = row.dataset.cwd ? `\nWorking directory: ${row.dataset.cwd}` : '';
-      failurePopover.append(element('div', 'popover-command',
+      resultPopover.append(element('div', 'popover-command',
         `Command: ${row.dataset.commandline}${cwd}`));
     }
-    failurePopover.hidden = false;
-    positionFailure();
+    resultPopover.hidden = false;
+    positionResult();
   };
-  const bindFailurePopup = row => {
+  const bindResultPopup = (row, result) => {
+    if (result.status === 'failed') {
+      row.dataset.failureReason = result.failureReason || result.detail ||
+        'No failure reason was recorded.';
+    }
+    if (result.commandline) row.dataset.commandline = result.commandline;
+    if (result.cwd) row.dataset.cwd = result.cwd;
+    if (!row.dataset.commandline && !row.dataset.failureReason) return;
+    row.classList.add('has-details');
     row.tabIndex = 0;
-    row.setAttribute('aria-describedby', 'failure-popover');
-    row.addEventListener('mouseenter', () => showFailure(row));
-    row.addEventListener('mouseleave', () => scheduleFailureHide(row));
-    row.addEventListener('focus', () => showFailure(row));
-    row.addEventListener('blur', () => scheduleFailureHide(row));
+    row.setAttribute('aria-describedby', 'result-popover');
+    row.addEventListener('mouseenter', () => showResult(row));
+    row.addEventListener('mouseleave', () => scheduleResultHide(row));
+    row.addEventListener('focus', () => showResult(row));
+    row.addEventListener('blur', () => scheduleResultHide(row));
   };
-  failurePopover.addEventListener('mouseenter', cancelFailureHide);
-  failurePopover.addEventListener('mouseleave', () => scheduleFailureHide());
+  resultPopover.addEventListener('mouseenter', cancelResultHide);
+  resultPopover.addEventListener('mouseleave', () => scheduleResultHide());
   window.addEventListener('resize', () => {
-    positionFailure();
+    positionResult();
     positionTimelineTooltip();
   });
   window.addEventListener('scroll', () => {
-    positionFailure();
+    positionResult();
     positionTimelineTooltip();
   }, true);
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
-      hideFailure();
+      hideResult();
       hideTimelineTooltip();
       clearHighlight();
     }
@@ -3330,14 +3346,8 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
       row.setAttribute('role', 'group');
       row.setAttribute('aria-label', labelText);
       bindHighlight(row, 'actionId', result.actionId);
-      if (result.status === 'failed') {
-        row.classList.add('failure-row');
-        row.dataset.failureReason = result.failureReason || result.detail ||
-          'No failure reason was recorded.';
-        if (result.commandline) row.dataset.commandline = result.commandline;
-        if (result.cwd) row.dataset.cwd = result.cwd;
-        bindFailurePopup(row);
-      }
+      if (result.status === 'failed') row.classList.add('failure-row');
+      bindResultPopup(row, result);
       const label = element('span', 'bar-label', labelText);
       label.title = labelText;
       const track = element('div', 'bar-track');
@@ -3691,7 +3701,7 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
   }
   function renderTotals() {
     const body = byId('totals-body');
-    hideFailure();
+    hideResult();
     clearNode(body);
     const items = selectedResults();
     if (!items.length) {
@@ -3702,15 +3712,14 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
       body.append(row);
       return;
     }
-    items.forEach(result => {
+    items.forEach((result, index) => {
       const row = document.createElement('tr');
+      if (index > 0 && ((result.operation !== items[index - 1].operation) || (items[index - 1].tool == "zarc create" && result.tool == "zarc export"))) {
+        row.classList.add('operation-separator');
+      }
       if (result.status === 'failed') {
         row.classList.add('failure-row');
-        row.dataset.failureReason = result.failureReason || result.detail ||
-          'No failure reason was recorded.';
-        if (result.commandline) row.dataset.commandline = result.commandline;
-        if (result.cwd) row.dataset.cwd = result.cwd;
-        bindFailurePopup(row);
+        bindResultPopup(row, result);
       }
       const values = [
         result.operation, result.label, result.tool,

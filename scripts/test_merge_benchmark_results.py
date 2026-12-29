@@ -327,6 +327,28 @@ class MergeBenchmarkResultsTests(unittest.TestCase):
             updated,
         )
 
+    def test_stale_html_template_is_rebuilt_with_result_command_popup(self) -> None:
+        text = (
+            '<html><head><meta name="viewport" content="width=device-width">'
+            '<meta name="benchmark-data-encoding" content="json">'
+            f'<meta name="benchmark-script-sha256" content="{"0" * 64}">'
+            '</head><body><div id="failure-popover"></div>'
+            '<script type="application/json" id="benchmark-data">{}</script>'
+            '</body></html>'
+        )
+
+        updated = merge.replace_payload(text, make_payload())
+
+        self.assertIn('id="result-popover" role="tooltip" hidden', updated)
+        self.assertIn("const bindResultPopup = (row, result) =>", updated)
+        self.assertIn("bindResultPopup(row, result);", updated)
+        self.assertIn("if (row.dataset.commandline) {", updated)
+        self.assertIn("if (failed) {", updated)
+        self.assertIn("#totals-body tr.operation-separator td", updated)
+        self.assertIn("result.operation !== items[index - 1].operation", updated)
+        self.assertIn("row.classList.add('operation-separator');", updated)
+        self.assertNotIn('id="failure-popover"', updated)
+
     def test_real_zarc_archive_round_trip(self) -> None:
         try:
             zarc = merge.default_zarc()
