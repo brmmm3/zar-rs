@@ -13,7 +13,8 @@ Encrypted RAR imports through `zarc` need a POSIX terminal and are skipped elsew
 Temporary random passwords are redacted from logs and reports. TGZ and TXZ aliases
 are not benchmarked separately. Extraction is checked against
 the source tree's regular-file paths and sizes after each timed run. Timings are
-wall-clock measurements; cache state is not forcibly changed. Process-tree RSS
+wall-clock measurements; with multiple iterations, only the fastest complete
+iteration is retained. Cache state is not forcibly changed. Process-tree RSS
 and CPU time are sampled where supported. The script writes a mergeable
 interactive HTML report with machine, testdata and archive filters, system/tool
 details, and resource timelines. Use `--archives` with one or more source ZARs,
@@ -196,12 +197,35 @@ class Result:
         return statistics.median(self.seconds) if self.seconds else None
 
     @property
+    def fastest(self) -> float | None:
+        """Return the fastest retained wall-clock time."""
+        return min(self.seconds) if self.seconds else None
+
+    @property
     def average_cpu_percent(self) -> float | None:
         """Return CPU seconds per wall-clock second, multiplied by 100."""
         wall_seconds = sum(self.seconds)
         if self.total_cpu_seconds is None or wall_seconds <= 0:
             return None
         return self.total_cpu_seconds / wall_seconds * 100.0
+
+    def keep_fastest(self, iteration: Result) -> None:
+        """Keep a complete iteration only when its wall time is the fastest so far.
+
+        Both results contain one completed iteration. Ties retain the earlier run.
+        """
+        if not iteration.seconds:
+            return
+        candidate = iteration.seconds[0]
+        if self.seconds and self.seconds[0] <= candidate:
+            return
+        self.seconds = [candidate]
+        self.archive_bytes = iteration.archive_bytes
+        self.peak_rss_bytes = iteration.peak_rss_bytes
+        self.memory_samples = list(iteration.memory_samples)
+        self.total_cpu_seconds = iteration.total_cpu_seconds
+        self.commandline = iteration.commandline
+        self.cwd = iteration.cwd
 
     @property
     def format_id(self) -> str:
@@ -317,6 +341,42 @@ def _record_memory(
 def report_progress(phase: str, current: int, total: int, message: str) -> None:
     """Print a flushed progress update that remains visible during captured commands."""
     print(f"[{phase} {current}/{total}] {message}", file=sys.stderr, flush=True)
+
+
+class TotalProgress:
+    """Report completed benchmark test cases across the whole invocation."""
+
+    def __init__(self, total: int) -> None:
+        if total < 1:
+            raise ValueError("total progress count must be at least one")
+        self.total = total
+        self.completed = 0
+
+    def _report(self, message: str) -> None:
+        percentage = self.completed / self.total * 100
+        print(
+            f"[total {self.completed}/{self.total} ({percentage:.1f}%)] {message}",
+            file=sys.stderr,
+            flush=True,
+        )
+
+    def start(self, message: str) -> None:
+        """Report the initial aggregate progress state."""
+        self._report(f"starting {message}")
+
+    def _advance(self, message: str) -> None:
+        if self.completed >= self.total:
+            raise RuntimeError("total progress completed count exceeds its total")
+        self.completed += 1
+        self._report(message)
+
+    def finish(self, message: str) -> None:
+        """Mark one benchmark test case as completed."""
+        self._advance(f"finished {message}")
+
+    def skip(self, message: str) -> None:
+        """Mark one planned benchmark test case as skipped."""
+        self._advance(f"skipped {message}")
 
 
 def _start_heartbeat(
@@ -1672,6 +1732,25 @@ def extraction_tools(
     return selected
 
 
+def count_benchmark_tests(
+    formats: Collection[str], tools: dict[str, str], *, zarc_only: bool = False
+) -> int:
+    """Count planned result cases for one plain or encrypted archive run.
+
+    Repetitions belong to their case and are not counted separately. Cached and
+    skipped cases remain in the total because they still complete a planned case.
+    """
+    selected = normalize_formats(formats)
+    foreign_formats = [fmt for fmt in selected if fmt != "zar"]
+    source_extraction = 1 if "zar" in selected else 0
+    creations = len(creation_specs(selected, zarc_only=zarc_only))
+    extractions = sum(
+        len(extraction_tools(fmt, tools, zarc_only=zarc_only))
+        for fmt in foreign_formats
+    )
+    return source_extraction + creations + extractions
+
+
 def run_7z_extract(
     command: list[str],
     *,
@@ -2146,7 +2225,7 @@ def used_tool_information(
 def _average_series(
     samples: Sequence[tuple[float, float]],
 ) -> list[tuple[float, float]]:
-    """Average elapsed/value pairs into 100 ms buckets across repetitions."""
+    """Average elapsed/value pairs into 100 ms buckets."""
     buckets: dict[int, list[float]] = {}
     for elapsed, value in samples:
         bucket = round(elapsed / MEMORY_SAMPLE_INTERVAL_SECONDS)
@@ -2528,6 +2607,7 @@ def _web_result_data(result: Result) -> dict[str, object]:
         "commandline": result.commandline,
         "cwd": result.cwd,
         "seconds": result.seconds,
+        "fastest": result.fastest,
         "minimum": min(result.seconds) if result.seconds else None,
         "median": result.median,
         "maximum": max(result.seconds) if result.seconds else None,
@@ -2574,15 +2654,21 @@ def _add_native_comparison_factors(results: list[dict[str, object]]) -> None:
             ) and result.get("status") == "ok":
                 native_seconds = native.get("seconds") if native is not None else None
                 zar_seconds = result.get("seconds")
-                native_total = (
-                    sum(native_seconds) if isinstance(native_seconds, list) else 0
+                native_fastest = (
+                    min(native_seconds)
+                    if isinstance(native_seconds, list) and native_seconds
+                    else 0
                 )
-                zar_total = sum(zar_seconds) if isinstance(zar_seconds, list) else 0
+                zar_fastest = (
+                    min(zar_seconds)
+                    if isinstance(zar_seconds, list) and zar_seconds
+                    else 0
+                )
                 native_rss = native.get("peakRssBytes") if native is not None else None
                 zar_rss = result.get("peakRssBytes")
                 result["timeFactor"] = (
-                    zar_total / native_total
-                    if native_total > 0 and zar_total >= 0
+                    zar_fastest / native_fastest
+                    if native_fastest > 0 and zar_fastest >= 0
                     else None
                 )
                 result["ramFactor"] = (
@@ -3032,7 +3118,7 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
 </section>
 <section aria-labelledby="timelines-heading">
   <h2 id="timelines-heading">Resource timelines</h2>
-  <p class="subtitle">Samples are averaged into 100 ms buckets across repetitions. Activate a legend button to show or hide its series. Hover or focus a series for statistics; use the mouse wheel to zoom, drag to pan, and double-click or press 0 to reset.</p>
+  <p class="subtitle">Samples from the fastest iteration are averaged into 100 ms buckets. Activate a legend button to show or hide its series. Hover or focus a series for statistics; use the mouse wheel to zoom, drag to pan, and double-click or press 0 to reset.</p>
   <div class="timeline-grid">
     <section class="panel"><h3>CPU load</h3><p class="unit">Percent of one logical CPU; multicore totals can exceed 100%</p><svg id="cpu-chart" class="timeline-chart" viewBox="0 0 640 220" role="img" tabindex="0" aria-label="CPU load timeline. Mouse wheel zooms and dragging pans"></svg><div id="cpu-legend" class="legend" aria-label="CPU load series"></div></section>
     <section class="panel"><h3>RAM usage</h3><p class="unit">Process-tree resident set size (GiB)</p><svg id="ram-chart" class="timeline-chart" viewBox="0 0 640 220" role="img" tabindex="0" aria-label="RAM usage timeline. Mouse wheel zooms and dragging pans"></svg><div id="ram-legend" class="legend" aria-label="RAM usage series"></div></section>
@@ -3040,9 +3126,9 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
 </section>
 <section class="panel totals-panel" aria-labelledby="totals-heading">
   <h2 id="totals-heading">Measured totals</h2>
-  <p class="subtitle">CPU totals sum user and system time across process trees and repetitions; Time totals sum wall-clock seconds across repetitions. Time ratio and RAM are zarc/native ratios; ≤1.00× is no worse than native, >1.00× is higher. — means unavailable.</p>
+  <p class="subtitle">CPU and time totals use the fastest iteration. Time ratio compares fastest wall-clock times and RAM compares peak RSS; ≤1.00× is no worse than native, >1.00× is higher. — means unavailable.</p>
   <div class="table-wrapper"><table>
-    <thead><tr><th>Operation</th><th>Archive</th><th>Tool</th><th>CPU total (s)</th><th>Time (s)</th><th>Avg CPU (%)</th><th>Max RSS</th><th>Time ratio</th><th>RAM ratio</th><th>Status</th></tr></thead>
+    <thead><tr><th>Operation</th><th>Archive</th><th>Tool</th><th>CPU (s)</th><th>Fastest (s)</th><th>Avg CPU (%)</th><th>Max RSS</th><th>Time ratio</th><th>RAM ratio</th><th>Status</th></tr></thead>
     <tbody id="totals-body"></tbody>
   </table></div>
 </section>
@@ -3243,11 +3329,11 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
   };
   const formatOptional = (value, suffix = '', digits = 2) =>
     value === null || value === undefined ? '—' : `${value.toFixed(digits)}${suffix}`;
-  const totalWallSeconds = result => {
+  const fastestWallSeconds = result => {
     const seconds = Array.isArray(result.seconds) ? result.seconds : [];
     if (!seconds.length || seconds.some(value => typeof value !== 'number' || !Number.isFinite(value))) return null;
-    const total = seconds.reduce((sum, value) => sum + value, 0);
-    return Number.isFinite(total) ? total : null;
+    const fastest = Math.min(...seconds);
+    return Number.isFinite(fastest) ? fastest : null;
   };
   const formatBytes = value => {
     if (value === null || value === undefined) return '—';
@@ -3351,7 +3437,7 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
       if (result.status !== 'ok') return null;
       return kind === 'size'
         ? (result.archiveBytes === null ? null : result.archiveBytes / MIB)
-        : result.median;
+        : (result.fastest ?? result.minimum);
     };
     const values = items.map(measure).filter(value => value !== null && Number.isFinite(value));
     const scale = Math.max(...values, kind === 'size' ? 1 : 0.001);
@@ -3381,7 +3467,7 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
       } else if (kind === 'size') {
         valueText = `${value.toFixed(2)} MiB`;
       } else {
-        valueText = `${formatOptional(result.minimum)} / ${formatOptional(result.median)} / ${formatOptional(result.maximum)} s`;
+        valueText = `${formatOptional(result.fastest ?? result.minimum)} s`;
       }
       row.append(label, track, element('span', 'bar-value', valueText));
       container.append(row);
@@ -3742,13 +3828,13 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
       const values = [
         result.operation, result.label, result.tool,
         formatOptional(result.totalCpuSeconds, ' s', 3),
-        formatOptional(totalWallSeconds(result), ' s', 3),
+        formatOptional(fastestWallSeconds(result), ' s', 3),
         formatOptional(result.averageCpuPercent, ' %', 1),
         formatBytes(result.peakRssBytes),
       ];
       values.forEach(value => row.append(element('td', '', value)));
       for (const [factor, label] of [
-        [result.timeFactor, 'zarc total execution time compared with native'],
+        [result.timeFactor, 'zarc fastest execution time compared with native'],
         [result.ramFactor, 'zarc peak RSS compared with native'],
       ]) {
         const cell = document.createElement('td');
@@ -4070,8 +4156,8 @@ def markdown_report(
                 if zarc_only
                 else "- Extraction input names are plain because only native-tool outputs are extracted; direct-create and export outputs are deleted without extraction. The Tool column identifies the extractor."
             ),
-            "- Max RSS is the maximum sampled resident set size of each archiver process tree, and the maximum across repetitions. RAM charts average samples into 100 ms buckets across repetitions. Short operations may have no samples and show —.",
-            "- CPU totals sum user and system CPU seconds across each process tree and all repetitions. Average CPU percentage is total CPU seconds divided by summed wall-clock seconds times 100, so multicore results can exceed 100%.",
+            "- Max RSS is the maximum sampled resident set size within the fastest iteration. RAM charts average those samples into 100 ms buckets. Short operations may have no samples and show —.",
+            "- CPU totals sum user and system CPU seconds across process trees within the fastest iteration. Average CPU percentage is those CPU seconds divided by the fastest wall-clock seconds times 100, so multicore results can exceed 100%.",
             "- A failed native creation (or zarc creation in zarc-only mode) prevents extraction tests for that format; error details are retained with the result.",
             "",
         ]
@@ -4212,6 +4298,7 @@ def benchmark(
     include_encrypted: bool = False,
     commandline: str | None = None,
     result_collection: Path | None = None,
+    total_progress: TotalProgress | None = None,
 ) -> int:
     if include_encrypted:
         selected = normalize_formats(formats)
@@ -4228,6 +4315,7 @@ def benchmark(
             "zarc_only": zarc_only,
             "commandline": commandline,
             "result_collection": result_collection,
+            "total_progress": total_progress,
         }
         plain_status = benchmark(
             archive, zarc, report, repetitions, encrypted=False, **options
@@ -4238,6 +4326,7 @@ def benchmark(
         return plain_status | encrypted_status
     if timeout <= 0:
         raise ValueError("timeout must be greater than zero")
+    progress_label = f"{archive.name} ({'encrypted' if encrypted else 'plain'})"
     selected_formats = normalize_formats(formats)
     tools = locate_tools(zarc)
     require_benchmark_tools(
@@ -4276,9 +4365,14 @@ def benchmark(
         commandline=commandline or shlex.join([sys.executable, *sys.argv]),
     )
 
+    def complete(results: list[Result], result: Result) -> None:
+        results.append(result)
+        if total_progress is not None:
+            total_progress.finish(f"{progress_label}: {cache.identity(result)}")
+
     def record(results: list[Result], result: Result) -> None:
         cache.store(result)
-        results.append(result)
+        complete(results, result)
 
     def load_cached(result: Result) -> Result | None:
         cached = cache.load(result)
@@ -4367,7 +4461,7 @@ def benchmark(
                         pass
                 usable = cached.status == "ok" and archive_needed and archive_valid
                 if cached.status != "ok" or not archive_needed or archive_valid:
-                    create_results.append(cached)
+                    complete(create_results, cached)
                     report_progress(
                         phase,
                         index,
@@ -4391,6 +4485,9 @@ def benchmark(
                 if encrypted and command_format in TAR_FORMATS:
                     ensure_certificate(tools, certificate, private_key, timeout=timeout)
                 for iteration in range(repetitions):
+                    iteration_result = Result(
+                        result.operation, result.archive_format, result.tool
+                    )
                     report_progress(
                         phase,
                         index,
@@ -4421,7 +4518,7 @@ def benchmark(
                             private_key=private_key,
                             temporary_directory=work,
                         )
-                        _set_command_sequence(result, invocations, redactions)
+                        _set_command_sequence(iteration_result, invocations, redactions)
                         print_invocations(invocations, redactions)
                         iteration_memory: list[MonitorSample | tuple[float, int]] = []
                         iteration_totals = ProcessTotals()
@@ -4436,14 +4533,16 @@ def benchmark(
                     finally:
                         for path in temporary_files:
                             path.unlink(missing_ok=True)
-                    result.seconds.append(elapsed)
+                    iteration_result.seconds.append(elapsed)
+                    iteration_result.archive_bytes = output.stat().st_size
                     _record_memory(
-                        result,
+                        iteration_result,
                         iteration,
                         peak_rss_bytes,
                         iteration_memory,
                         iteration_totals,
                     )
+                    result.keep_fastest(iteration_result)
                     report_progress(
                         phase,
                         index,
@@ -4451,7 +4550,6 @@ def benchmark(
                         f"{fmt}/{tool_name} iteration {iteration + 1}: {elapsed:.3f} s",
                     )
                 result.status = "ok"
-                result.archive_bytes = output.stat().st_size
             except (
                 OSError,
                 RuntimeError,
@@ -4463,8 +4561,8 @@ def benchmark(
                 result.detail = redact_text(str(error), redactions)
             record(create_results, result)
             summary = result.status.upper()
-            if result.median is not None:
-                summary += f", median {result.median:.3f} s"
+            if result.fastest is not None:
+                summary += f", fastest {result.fastest:.3f} s"
                 if result.archive_bytes is not None:
                     summary += f", archive {result.archive_bytes / MIB:.1f} MiB"
             if result.detail:
@@ -4517,7 +4615,7 @@ def benchmark(
                 return
             cached = load_cached(result)
             if cached is not None:
-                extract_results.append(cached)
+                complete(extract_results, cached)
                 report_progress(
                     "extract",
                     index,
@@ -4533,6 +4631,12 @@ def benchmark(
             )
             try:
                 for iteration in range(repetitions):
+                    iteration_result = Result(
+                        result.operation,
+                        result.archive_format,
+                        result.tool,
+                        archive_bytes=result.archive_bytes,
+                    )
                     report_progress(
                         "extract",
                         index,
@@ -4570,7 +4674,7 @@ def benchmark(
                             private_key=private_key,
                             temporary_directory=work,
                         )
-                        _set_command_sequence(result, invocations, redactions)
+                        _set_command_sequence(iteration_result, invocations, redactions)
                         print_invocations(invocations, redactions)
                         task = f"extracting {case_format(fmt)} with {label} ({iteration + 1}/{repetitions})"
                         iteration_memory: list[MonitorSample | tuple[float, int]] = []
@@ -4588,9 +4692,9 @@ def benchmark(
                                 expected_link_warnings if special_7z else None
                             ),
                         )
-                        result.seconds.append(elapsed)
+                        iteration_result.seconds.append(elapsed)
                         _record_memory(
-                            result,
+                            iteration_result,
                             iteration,
                             peak_rss_bytes,
                             iteration_memory,
@@ -4601,6 +4705,7 @@ def benchmark(
                             expected,
                             progress_task=f"verifying {fmt}/{label}",
                         )
+                        result.keep_fastest(iteration_result)
                         report_progress(
                             "extract",
                             index,
@@ -4623,8 +4728,8 @@ def benchmark(
                 result.detail = redact_text(str(error), redactions)
             record(extract_results, result)
             summary = result.status.upper()
-            if result.median is not None:
-                summary += f", median {result.median:.3f} s"
+            if result.fastest is not None:
+                summary += f", fastest {result.fastest:.3f} s"
             if result.detail:
                 summary += f": {result.detail.splitlines()[0]}"
             report_progress("extract", index, total, f"{fmt}/{label} result: {summary}")
@@ -4638,7 +4743,7 @@ def benchmark(
         source_case_enabled = "zar" in selected_formats
         cached_source = load_cached(source_result) if source_case_enabled else None
         if cached_source is not None:
-            extract_results.append(cached_source)
+            complete(extract_results, cached_source)
         measure_source = source_case_enabled and cached_source is None
         source_iterations = repetitions if measure_source else 1
         expected: dict[str, int] = {}
@@ -4647,6 +4752,12 @@ def benchmark(
         source = source_extract
         try:
             for iteration in range(source_iterations):
+                iteration_result = Result(
+                    source_result.operation,
+                    source_result.archive_format,
+                    source_result.tool,
+                    archive_bytes=source_result.archive_bytes,
+                )
                 destination = (
                     source_extract
                     if iteration == 0
@@ -4668,7 +4779,7 @@ def benchmark(
                         force_overwrite=force_overwrite,
                     )
                     if measure_source:
-                        _set_command(source_result, command, cwd)
+                        _set_command(iteration_result, command, cwd)
                     print("Run command:", " ".join(command), flush=True)
                     start = time.perf_counter()
                     iteration_memory: list[MonitorSample | tuple[float, int]] = []
@@ -4706,14 +4817,15 @@ def benchmark(
                             progress_task="verifying source ZAR repetition",
                         )
                     if measure_source:
-                        source_result.seconds.append(elapsed)
+                        iteration_result.seconds.append(elapsed)
                         _record_memory(
-                            source_result,
+                            iteration_result,
                             iteration,
                             peak_rss_bytes,
                             iteration_memory,
                             iteration_totals,
                         )
+                        source_result.keep_fastest(iteration_result)
                 finally:
                     if iteration != 0 and destination.exists():
                         shutil.rmtree(destination)
@@ -4827,7 +4939,7 @@ def benchmark(
                     )
                     continue
                 if cached is not None:
-                    extract_results.append(cached)
+                    complete(extract_results, cached)
                     report_progress(
                         "extract",
                         extraction_index,
@@ -4844,6 +4956,11 @@ def benchmark(
                         label,
                         index=extraction_index,
                         total=total_extractions,
+                    )
+                elif total_progress is not None:
+                    total_progress.skip(
+                        f"{progress_label}: {cache.identity(result)} "
+                        "(input archive unavailable)"
                     )
             if input_archive is not None:
                 _discard_archive(cache, input_archive)
@@ -4942,7 +5059,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--iterations",
         type=int,
         default=1,
-        help="timed repetitions per case (default: %(default)s)",
+        help=(
+            "timed repetitions per case; only the fastest complete iteration is retained "
+            "(default: %(default)s)"
+        ),
     )
     parser.add_argument(
         "--timeout",
@@ -5065,6 +5185,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         started = time.monotonic()
         rc = 0
+        tests_per_mode = count_benchmark_tests(
+            selected_formats, tools, zarc_only=args.zarc_only
+        )
+        total_progress = TotalProgress(len(args.archives) * 2 * tests_per_mode)
+        total_progress.start("all benchmark tests")
         with tempfile.TemporaryDirectory(prefix="zar-benchmark-results-") as temporary:
             collection = Path(temporary) / "benchmark-results"
             collection.mkdir()
@@ -5097,6 +5222,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     ),
                     commandline=invocation,
                     result_collection=collection,
+                    total_progress=total_progress,
                 )
             pack_benchmark_results(collection, tools["zarc"], timeout=args.timeout)
         elapsed = time.monotonic() - started

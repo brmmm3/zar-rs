@@ -83,6 +83,48 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
                     )
                 )
 
+    def test_keep_fastest_retains_only_the_complete_fastest_iteration(self) -> None:
+        def iteration(
+            seconds: float,
+            run: int,
+            size: int,
+            rss: int,
+            cpu: float,
+            command: str,
+        ) -> benchmark.Result:
+            return benchmark.Result(
+                "create",
+                "zip",
+                "zarc",
+                seconds=[seconds],
+                archive_bytes=size,
+                peak_rss_bytes=rss,
+                memory_samples=[benchmark.MemorySample(run, 0.1, rss, 50.0)],
+                total_cpu_seconds=cpu,
+                commandline=command,
+                cwd=f"/{command}",
+            )
+
+        slow = iteration(5.0, 0, 500, 500, 10.0, "slow")
+        fast = iteration(2.0, 1, 200, 200, 3.0, "fast")
+        result = benchmark.Result("create", "zip", "zarc")
+        result.keep_fastest(slow)
+        result.keep_fastest(fast)
+        result.keep_fastest(slow)
+
+        self.assertEqual(result.seconds, [2.0])
+        self.assertEqual(result.archive_bytes, 200)
+        self.assertEqual(result.peak_rss_bytes, 200)
+        self.assertEqual(result.memory_samples, fast.memory_samples)
+        self.assertEqual(result.total_cpu_seconds, 3.0)
+        self.assertEqual(result.commandline, "fast")
+        self.assertEqual(result.cwd, "/fast")
+        self.assertEqual(result.average_cpu_percent, 150.0)
+
+        result.keep_fastest(iteration(2.0, 2, 999, 999, 9.0, "tie"))
+        self.assertEqual(result.archive_bytes, 200)
+        self.assertEqual(result.commandline, "fast")
+
     def test_native_comparison_factors_pair_by_operation_and_format(self) -> None:
         results = [
             {
@@ -138,9 +180,9 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
         benchmark._add_native_comparison_factors(results)
 
         self.assertEqual(results[0]["timeFactor"], None)
-        self.assertEqual(results[1]["timeFactor"], 0.6)
+        self.assertEqual(results[1]["timeFactor"], 0.5)
         self.assertEqual(results[1]["ramFactor"], 0.8)
-        self.assertEqual(results[2]["timeFactor"], 1.2)
+        self.assertEqual(results[2]["timeFactor"], 3.0)
         self.assertEqual(results[2]["ramFactor"], 1.2)
         self.assertEqual(results[3]["timeFactor"], None)
         self.assertEqual(results[4]["timeFactor"], 1.5)
@@ -153,6 +195,54 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
         with contextlib.redirect_stderr(output):
             benchmark.report_progress("extract", 2, 5, "zip with unzip")
         self.assertEqual(output.getvalue(), "[extract 2/5] zip with unzip\n")
+
+    def test_total_progress_reports_completed_and_skipped_cases(self) -> None:
+        progress = benchmark.TotalProgress(3)
+        output = io.StringIO()
+        with contextlib.redirect_stderr(output):
+            progress.start("all benchmark tests")
+            progress.finish("create/zip/native: zip")
+            progress.skip("extract/zip/unzip (input archive unavailable)")
+            progress.finish("create/zip/zarc export")
+        self.assertEqual(progress.completed, 3)
+        self.assertEqual(
+            output.getvalue().splitlines(),
+            [
+                "[total 0/3 (0.0%)] starting all benchmark tests",
+                "[total 1/3 (33.3%)] finished create/zip/native: zip",
+                (
+                    "[total 2/3 (66.7%)] skipped extract/zip/unzip "
+                    "(input archive unavailable)"
+                ),
+                "[total 3/3 (100.0%)] finished create/zip/zarc export",
+            ],
+        )
+
+    def test_include_encrypted_forwards_total_progress(self) -> None:
+        original_benchmark = benchmark.benchmark
+        progress = benchmark.TotalProgress(2)
+        calls: list[dict[str, object]] = []
+
+        def fake_benchmark(*args: object, **kwargs: object) -> int:
+            calls.append(kwargs)
+            return 0
+
+        with (
+            patch.object(benchmark, "locate_tools", return_value={}),
+            patch.object(benchmark, "require_benchmark_tools"),
+            patch.object(benchmark, "benchmark", side_effect=fake_benchmark),
+        ):
+            status = original_benchmark(
+                Path("source.zar"),
+                None,
+                Path("report.md"),
+                1,
+                include_encrypted=True,
+                total_progress=progress,
+            )
+        self.assertEqual(status, 0)
+        self.assertEqual([call["encrypted"] for call in calls], [False, True])
+        self.assertTrue(all(call["total_progress"] is progress for call in calls))
 
     def test_run_emits_heartbeat_while_subprocess_is_running(self) -> None:
         finished = threading.Event()
@@ -687,6 +777,7 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
             case_checks: list[Path] = []
             overwrite_policies: list[bool] = []
             captured: dict[str, list[benchmark.Result]] = {}
+            total_progress = benchmark.TotalProgress(7)
 
             def fake_create_command(
                 fmt: str,
@@ -810,7 +901,7 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
                 )
                 with (
                     contextlib.redirect_stdout(io.StringIO()),
-                    contextlib.redirect_stderr(io.StringIO()),
+                    contextlib.redirect_stderr(io.StringIO()) as total_output,
                 ):
                     status = benchmark.benchmark(
                         archive,
@@ -821,9 +912,20 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
                         cache_base=root / "cache",
                         extract_base=extract_base,
                         export_base=export_base,
+                        total_progress=total_progress,
                     )
 
             self.assertEqual(status, 0)
+            self.assertEqual(total_progress.completed, total_progress.total)
+            self.assertIn(
+                "[total 1/7 (14.3%)] finished input.zar (plain): extract/zar/zarc",
+                total_output.getvalue(),
+            )
+            self.assertIn(
+                "[total 7/7 (100.0%)] finished input.zar (plain): "
+                "create/zip/zarc export",
+                total_output.getvalue(),
+            )
             self.assertEqual(case_checks, [extract_base])
             self.assertEqual(len(overwrite_policies), 3)
             self.assertTrue(all(overwrite_policies))
@@ -863,6 +965,148 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
             self.assertTrue(all(item.status == "ok" for item in captured["extract"]))
             self.assertEqual(list(export_base.iterdir()), [])
             self.assertEqual(list(extract_base.iterdir()), [])
+
+    def test_multiple_iterations_keep_only_fastest_complete_run(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive = root / "input.zar"
+            archive.write_bytes(b"source archive")
+            tools = {"zarc": "/bin/zarc"}
+            durations = [3.0, 1.0, 2.0]
+            peaks = [30, 10, 20]
+            sizes = [101, 102, 103]
+            creation_runs: list[int] = []
+            source_runs: list[int] = []
+            captured: dict[str, list[benchmark.Result]] = {}
+            total_progress = benchmark.TotalProgress(2)
+
+            def fake_extraction_command(
+                fmt: str,
+                input_archive: Path,
+                destination: Path,
+                tools: dict[str, str],
+                **kwargs: object,
+            ) -> tuple[list[str], None]:
+                return ["extract", str(input_archive), str(destination)], None
+
+            def fake_create_command(
+                fmt: str,
+                output: Path,
+                source: Path,
+                tools: dict[str, str],
+                **kwargs: object,
+            ) -> tuple[list[str], None]:
+                command = ["create", str(output), f"iteration-{len(creation_runs)}"]
+                return command, None
+
+            def fake_run_invocations(
+                invocations: list[benchmark.CommandInvocation], **kwargs: object
+            ) -> tuple[float, int]:
+                index = len(creation_runs)
+                creation_runs.append(index)
+                output = Path(invocations[0].command[1])
+                output.write_bytes(b"x" * sizes[index])
+                memory_samples = kwargs["memory_samples"]
+                assert isinstance(memory_samples, list)
+                memory_samples.append(
+                    benchmark.MonitorSample(0.1, (index + 1) * 1000, 50.0 + index)
+                )
+                totals = kwargs["resource_totals"]
+                assert isinstance(totals, benchmark.ProcessTotals)
+                totals.total_cpu_seconds = float(index + 1)
+                return durations[index], peaks[index]
+
+            def fake_run(command: list[str], **kwargs: object) -> int:
+                index = len(source_runs)
+                source_runs.append(index)
+                destination = Path(command[-1])
+                source = destination / "root"
+                source.mkdir(parents=True)
+                (source / "payload.txt").write_bytes(b"data")
+                memory_samples = kwargs.get("memory_samples")
+                if isinstance(memory_samples, list):
+                    memory_samples.append(
+                        benchmark.MonitorSample(0.1, (index + 1) * 1000, 50.0 + index)
+                    )
+                totals = kwargs.get("resource_totals")
+                if isinstance(totals, benchmark.ProcessTotals):
+                    totals.total_cpu_seconds = float(index + 1)
+                return peaks[index]
+
+            def fake_reports(
+                report: Path,
+                archive: Path,
+                source: Path,
+                manifest: dict[str, int],
+                creates: list[benchmark.Result],
+                extracts: list[benchmark.Result],
+                tools: dict[str, str],
+                repetitions: int,
+                **kwargs: object,
+            ) -> tuple[Path, Path, Path]:
+                captured["create"] = list(creates)
+                captured["extract"] = list(extracts)
+                return report, report.with_suffix(".md"), report.with_suffix(".svg")
+
+            with (
+                patch.object(benchmark, "locate_tools", return_value=tools),
+                patch.object(benchmark, "tool_cache_metadata", return_value={}),
+                patch.object(
+                    benchmark, "filesystem_is_case_sensitive", return_value=True
+                ),
+                patch.object(
+                    benchmark, "extraction_command", side_effect=fake_extraction_command
+                ),
+                patch.object(
+                    benchmark, "create_command", side_effect=fake_create_command
+                ),
+                patch.object(
+                    benchmark, "run_invocations", side_effect=fake_run_invocations
+                ),
+                patch.object(benchmark, "run", side_effect=fake_run),
+                patch.object(benchmark, "sync_between_steps"),
+                patch.object(
+                    benchmark, "write_benchmark_reports", side_effect=fake_reports
+                ),
+                patch.object(
+                    benchmark.time,
+                    "perf_counter",
+                    side_effect=[0.0, 3.0, 10.0, 11.0, 20.0, 22.0],
+                ),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                status = benchmark.benchmark(
+                    archive,
+                    None,
+                    root / "report.html",
+                    3,
+                    formats=("zar",),
+                    cache_base=root / "cache",
+                    extract_base=root / "temporary",
+                    export_base=root / "archives",
+                    total_progress=total_progress,
+                )
+
+            self.assertEqual(status, 0)
+            self.assertEqual(creation_runs, [0, 1, 2])
+            self.assertEqual(source_runs, [0, 1, 2])
+            self.assertEqual(total_progress.completed, 2)
+            self.assertEqual(len(captured["create"]), 1)
+            self.assertEqual(len(captured["extract"]), 1)
+            created = captured["create"][0]
+            extracted = captured["extract"][0]
+            for result in (created, extracted):
+                self.assertEqual(result.seconds, [1.0])
+                self.assertEqual(result.peak_rss_bytes, 10)
+                self.assertEqual(result.total_cpu_seconds, 2.0)
+                self.assertEqual(result.average_cpu_percent, 200.0)
+                self.assertEqual(len(result.memory_samples), 1)
+                self.assertEqual(result.memory_samples[0].run, 1)
+                self.assertEqual(result.memory_samples[0].rss_bytes, 2000)
+            self.assertEqual(created.archive_bytes, 102)
+            self.assertIn("iteration-1", created.commandline)
+            self.assertIn("source-extract-1", extracted.commandline)
 
     def test_cached_cases_skip_commands_when_input_archive_is_missing(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -911,6 +1155,7 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
 
             commands: list[list[str]] = []
             captured: dict[str, list[benchmark.Result]] = {}
+            total_progress = benchmark.TotalProgress(5)
 
             def fake_setup_command(
                 fmt: str,
@@ -964,7 +1209,7 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
                     benchmark, "write_benchmark_reports", side_effect=fake_reports
                 ),
                 contextlib.redirect_stdout(io.StringIO()),
-                contextlib.redirect_stderr(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()) as total_output,
             ):
                 status = benchmark.benchmark(
                     archive,
@@ -977,9 +1222,16 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
                     cache_base=cache_base,
                     extract_base=root / "temporary",
                     export_base=export_base,
+                    total_progress=total_progress,
                 )
 
             self.assertEqual(status, 0)
+            self.assertEqual(total_progress.completed, total_progress.total)
+            self.assertIn(
+                "[total 5/5 (100.0%)] finished input.zar (plain): "
+                "create/zip/zarc export",
+                total_output.getvalue(),
+            )
             sync.assert_called_once_with()
             self.assertEqual(len(commands), 1)
             self.assertEqual(commands[0][0], "setup-extract")
@@ -1542,6 +1794,33 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
             with patch.object(benchmark.shutil, "which", return_value=None):
                 tools = benchmark.locate_tools(relative)
             self.assertEqual(Path(tools["zarc"]), executable.resolve())
+
+    def test_count_benchmark_tests_matches_all_planned_cases(self) -> None:
+        tools = {
+            name: f"/bin/{name}"
+            for name in (
+                "zarc",
+                "zip",
+                "unzip",
+                "7z",
+                "tar",
+                "rar",
+                "unrar",
+                "openssl",
+            )
+        }
+        self.assertEqual(
+            benchmark.count_benchmark_tests(benchmark.BENCHMARK_FORMATS, tools), 32
+        )
+        self.assertEqual(
+            benchmark.count_benchmark_tests(
+                benchmark.BENCHMARK_FORMATS, tools, zarc_only=True
+            ),
+            20,
+        )
+        self.assertEqual(benchmark.count_benchmark_tests(("zip", "zar"), tools), 7)
+        self.assertEqual(benchmark.count_benchmark_tests(("zip",), tools), 5)
+        self.assertEqual(benchmark.count_benchmark_tests(("zar",), tools), 2)
 
     def test_creation_specs_include_both_zarc_creation_paths(self) -> None:
         specs = benchmark.creation_specs()
@@ -2379,9 +2658,7 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
             )
         )
         self.assertEqual(parser.external, [])
-        self.assertIn(
-            "<th>CPU total (s)</th><th>Time (s)</th><th>Avg CPU (%)</th>", page
-        )
+        self.assertIn("<th>CPU (s)</th><th>Fastest (s)</th><th>Avg CPU (%)</th>", page)
         self.assertIn("<th>Time ratio</th>", page)
         self.assertIn("result.timeFactor", page)
         self.assertIn("result.ramFactor", page)
@@ -2398,8 +2675,8 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
             page,
         )
         self.assertIn("row.classList.add('operation-separator');", page)
-        self.assertIn("const totalWallSeconds = result =>", page)
-        self.assertIn("formatOptional(totalWallSeconds(result), ' s', 3)", page)
+        self.assertIn("const fastestWallSeconds = result =>", page)
+        self.assertIn("formatOptional(fastestWallSeconds(result), ' s', 3)", page)
         self.assertIn("value <= 1 ? 'comparison-better' : 'comparison-worse'", page)
         match = re.search(
             r'<script\b[^>]*\bid="benchmark-data"[^>]*>(.*?)</script>',
@@ -2430,6 +2707,7 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
         self.assertEqual(zip_result["tool"], tool)
         self.assertEqual(zip_result["actionId"], "create:zip")
         self.assertEqual(zip_result["totalCpuSeconds"], 1.5)
+        self.assertEqual(zip_result["fastest"], 2.0)
         self.assertEqual(zip_result["averageCpuPercent"], 75.0)
         self.assertNotIn("bytesRead", zip_result)
         self.assertNotIn("bytesWritten", zip_result)
@@ -2898,6 +3176,54 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
         ):
             benchmark.main(["--archive", "old.zar"])
         self.assertEqual(error.exception.code, 2)
+
+    def test_main_reports_total_progress_for_all_benchmark_tests(self) -> None:
+        tools = {"zarc": "/bin/zarc"}
+        cases_per_mode = benchmark.count_benchmark_tests(("zar",), tools)
+        progress_instances: list[benchmark.TotalProgress] = []
+
+        def fake_benchmark(archive: Path, *args: object, **kwargs: object) -> int:
+            progress = kwargs["total_progress"]
+            assert isinstance(progress, benchmark.TotalProgress)
+            progress_instances.append(progress)
+            for encrypted in (False, True):
+                mode = "encrypted" if encrypted else "plain"
+                for case in range(1, cases_per_mode + 1):
+                    progress.finish(f"{archive.name} ({mode}) test {case}")
+            return 0
+
+        output = io.StringIO()
+        with (
+            patch.object(benchmark, "locate_tools", return_value=tools),
+            patch.object(
+                benchmark, "benchmark", side_effect=fake_benchmark
+            ) as run_benchmark,
+            patch.object(benchmark, "pack_benchmark_results"),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(output),
+        ):
+            self.assertEqual(
+                benchmark.main(
+                    [
+                        "--format",
+                        "zar",
+                        "--archives",
+                        "first.zar",
+                        "second.zar",
+                    ]
+                ),
+                0,
+            )
+        self.assertEqual(run_benchmark.call_count, 2)
+        self.assertIs(progress_instances[0], progress_instances[1])
+        self.assertEqual(progress_instances[0].completed, 8)
+        lines = output.getvalue().splitlines()
+        self.assertEqual(len(lines), 9)
+        self.assertEqual(lines[0], "[total 0/8 (0.0%)] starting all benchmark tests")
+        self.assertEqual(
+            lines[-1],
+            "[total 8/8 (100.0%)] finished second.zar (encrypted) test 2",
+        )
 
     def test_main_packs_results_after_all_archives(self) -> None:
         tools = {"zarc": "/bin/zarc"}
