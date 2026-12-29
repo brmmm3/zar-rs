@@ -36,23 +36,53 @@ def clear_repository(root: Path, *, dry_run: bool = False) -> None:
                 )
                 or relative
                 in {
+                    Path(".build"),
+                    Path(".flatpak-builder"),
+                    Path(".ruff-cache"),
+                    Path(".rumdl-cache"),
+                    Path("apps/zar-archive-manager/.gradle"),
+                    Path("apps/zar-archive-manager/build"),
+                    Path("apps/zar-archive-manager/app/build"),
+                    Path("apps/zar-archive-manager/app/release"),
+                    Path("apps/zarlib-android-example/.gradle"),
+                    Path("apps/zarlib-android-example/build"),
+                    Path("apps/zarlib-android-example/app/build"),
+                    Path("apps/zarlib-android-example/app/release"),
+                    Path("bindings/android/.gradle"),
+                    Path("bindings/android/build"),
+                    Path("bindings/luazarlib/build"),
+                    Path("bindings/pyzarlib/dist"),
+                    Path("bindings/target"),
                     Path("bindings/jzarlib-ffm/target"),
                     Path("bindings/jzarlib-jni/target"),
                     Path("bindings/wasizarlib/nodejs/dist"),
                     Path("bindings/wasizarlib/nodejs/node_modules"),
+                    Path("fuzz/artifacts"),
+                    Path("fuzz/corpus"),
+                    Path("fuzz/target"),
+                    Path("jzarlib-ffm"),
+                    Path("jzarlib-jni"),
+                    Path("vendor/eframe/target"),
+                    Path("vendor/lzma-turbo/target"),
+                    Path("vendor/zip/target"),
+                    Path("builddir"),
+                    Path("dist"),
                     Path("testresults"),
                     Path("tmpdata"),
                     Path("userdata"),
+                    Path("target"),
                 }
-                or parent == root / "testdata"
             )
             if remove:
                 print(
                     f"{'Would remove' if dry_run else 'Removing'}: {relative.as_posix()}"
                 )
-                if not dry_run:
-                    shutil.rmtree(path)
-                dirs.remove(name)
+                try:
+                    if not dry_run:
+                        shutil.rmtree(path)
+                    dirs.remove(name)
+                except Exception as e:
+                    print(f"Failed to remove {relative.as_posix()}: {e}")
 
 
 def main(argv: list[str] | None = None) -> int:
