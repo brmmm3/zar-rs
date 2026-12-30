@@ -1280,6 +1280,7 @@ def create_command(
     source_archive: Path | None = None,
     encrypted: bool = False,
     password: str = "",
+    force_overwrite: bool = False,
 ) -> tuple[list[str], Path | None]:
     parent = source.parent
     name = source.name
@@ -1302,7 +1303,9 @@ def create_command(
             "--existing",
             "overwrite",
         ]
-        if os.name == "nt":
+        # Export stages entries through a temporary extraction. Preserve
+        # case-only collisions when the destination filesystem cannot store both.
+        if force_overwrite or os.name == "nt":
             command.extend(["--collision", "rename"])
         if encrypted:
             command.append("--output-password-stdin")
@@ -1447,11 +1450,18 @@ def creation_commands(
     certificate: Path | None = None,
     private_key: Path | None = None,
     temporary_directory: Path | None = None,
+    force_overwrite: bool = False,
 ) -> list[CommandInvocation]:
     """Build one creation case, including the external TAR encryption step."""
     if not encrypted:
         command, cwd = create_command(
-            fmt, archive, source, tools, creator=creator, source_archive=source_archive
+            fmt,
+            archive,
+            source,
+            tools,
+            creator=creator,
+            source_archive=source_archive,
+            force_overwrite=force_overwrite,
         )
         return [CommandInvocation(command, cwd)]
     if fmt in TAR_FORMATS:
@@ -1461,7 +1471,13 @@ def creation_commands(
             )
         plain = temporary_directory / f"plain-{archive.name.removesuffix('.cms')}"
         command, cwd = create_command(
-            fmt, plain, source, tools, creator=creator, source_archive=source_archive
+            fmt,
+            plain,
+            source,
+            tools,
+            creator=creator,
+            source_archive=source_archive,
+            force_overwrite=force_overwrite,
         )
         return [
             CommandInvocation(command, cwd),
@@ -1479,6 +1495,7 @@ def creation_commands(
         source_archive=source_archive,
         encrypted=True,
         password=password,
+        force_overwrite=force_overwrite,
     )
     input_data: bytes | None = None
     if creator.startswith("zarc") or fmt == "zar":
@@ -4156,7 +4173,7 @@ def markdown_report(
                 if zarc_only
                 else "- RAR creation is timed with native `rar`, `zarc export`, and `zarc create`; only the native RAR output is extracted, using unrar when present or rar's own `x` command otherwise."
             ),
-            "- Every selected foreign output format is measured through `zarc export --existing overwrite` from the source ZAR and through direct `zarc create` from the extracted tree; Windows export adds `--collision rename`. Creation cases cover ZIP, 7z, TAR, TAR.GZ, TAR.XZ, and RAR in that order. Direct-create outputs are deleted before extraction, and exports run after source-tree cleanup. TGZ and TXZ aliases are not benchmarked separately.",
+            "- Every selected foreign output format is measured through `zarc export --existing overwrite` from the source ZAR and through direct `zarc create` from the extracted tree; export uses `--collision rename` on Windows and detected case-insensitive filesystems, including macOS. Creation cases cover ZIP, 7z, TAR, TAR.GZ, TAR.XZ, and RAR in that order. Direct-create outputs are deleted before extraction, and exports run after source-tree cleanup. TGZ and TXZ aliases are not benchmarked separately.",
             "- Compression levels match native benchmark settings where comparable: ZIP 6, 7z 5, RAR -m3 (zarc level 6), and TAR.GZ/TAR.XZ 6. TAR is uncompressed; ZAR uses ZAR defaults.",
             (
                 "- Extraction rows use only `zarc`'s importer; native extractors are excluded."
@@ -4531,6 +4548,7 @@ def benchmark(
                             certificate=certificate,
                             private_key=private_key,
                             temporary_directory=work,
+                            force_overwrite=force_overwrite,
                         )
                         _set_command_sequence(iteration_result, invocations, redactions)
                         print_invocations(invocations, redactions)

@@ -830,6 +830,7 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
             events: list[str] = []
             case_checks: list[Path] = []
             overwrite_policies: list[bool] = []
+            export_policies: list[bool] = []
             captured: dict[str, list[benchmark.Result]] = {}
             total_progress = benchmark.TotalProgress(7)
 
@@ -841,8 +842,11 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
                 *,
                 creator: str = "native",
                 source_archive: Path | None = None,
+                force_overwrite: bool = False,
             ) -> tuple[list[str], None]:
                 operation = "export" if creator == "zarc export" else "create"
+                if operation == "export":
+                    export_policies.append(force_overwrite)
                 return [operation, creator, fmt, str(output)], None
 
             def fake_extraction_command(
@@ -983,6 +987,7 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
             self.assertEqual(case_checks, [extract_base])
             self.assertEqual(len(overwrite_policies), 3)
             self.assertTrue(all(overwrite_policies))
+            self.assertEqual(export_policies, [True])
             self.assertEqual(
                 events,
                 [
@@ -1781,6 +1786,39 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
                 "zar", source_archive, Path("/tmp/extract"), tools
             )
         self.assertNotIn("--collision", extract)
+
+    def test_case_insensitive_export_uses_rename_on_macos(self) -> None:
+        tools = {"zarc": "/usr/bin/zarc"}
+        source = Path("/tmp/source")
+        source_archive = Path("/tmp/input.zar")
+        output = Path("/tmp/out/a.zip")
+        with (
+            patch.object(benchmark.os, "name", "posix"),
+            patch.object(benchmark.sys, "platform", "darwin"),
+        ):
+            invocations = benchmark.creation_commands(
+                "zip",
+                output,
+                source,
+                tools,
+                creator="zarc",
+                source_archive=source_archive,
+                force_overwrite=True,
+            )
+            default = benchmark.creation_commands(
+                "zip",
+                output,
+                source,
+                tools,
+                creator="zarc",
+                source_archive=source_archive,
+            )
+
+        command = invocations[0].command
+        pairs = [command[index : index + 2] for index in range(len(command) - 1)]
+        self.assertIn(["--collision", "rename"], pairs)
+        self.assertIn(["--existing", "overwrite"], pairs)
+        self.assertNotIn("--collision", default[0].command)
 
     def test_case_insensitive_extraction_forces_overwrites(self) -> None:
         tools = {name: f"/bin/{name}" for name in ("zarc", "unzip", "7z", "tar", "rar")}
@@ -3184,7 +3222,11 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
                 "direct `zarc create` from the extracted tree",
                 report,
             )
-            self.assertIn("Windows export adds `--collision rename`", report)
+            self.assertIn(
+                "export uses `--collision rename` on Windows and detected "
+                "case-insensitive filesystems, including macOS",
+                report,
+            )
             self.assertIn("only native-tool outputs are extracted", report)
             self.assertIn(
                 "direct-create and export outputs are deleted without extraction",
