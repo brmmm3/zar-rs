@@ -416,27 +416,43 @@ pub(super) fn append_tar_entries_from_pool<W: Write>(
     entries: &[ExportEntry],
     readers: &ExportReaderPool<'_>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    for batch in entries.chunks(readers.workers) {
-        let mut pending = Vec::with_capacity(batch.len());
-        for entry in batch {
-            if readers.progress.is_some_and(Progress::is_cancelled) {
-                return Err(
-                    io::Error::new(io::ErrorKind::Interrupted, "operation cancelled").into(),
-                );
-            }
-            let reader = if entry.is_file() {
-                Some(readers.reader(&entry.source, entry.size)?)
-            } else {
-                None
-            };
-            pending.push((entry, reader));
+    let read_entry = |entry: &ExportEntry| -> io::Result<Option<ExportChunkReader>> {
+        if readers.progress.is_some_and(Progress::is_cancelled) {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "operation cancelled",
+            ));
         }
-        for (entry, reader) in pending {
-            if let Some(reader) = reader {
-                append_tar_entry(archive, entry, reader)?;
-            } else {
-                append_tar_entry(archive, entry, io::empty())?;
-            }
+        if entry.is_file() {
+            readers.reader(&entry.source, entry.size).map(Some)
+        } else {
+            Ok(None)
+        }
+    };
+    // Keep a bounded sliding window of reads in flight. Replenishing one entry
+    // after each write avoids batch barriers while preserving archive order.
+    let queue_size = readers.workers.saturating_mul(2).max(1);
+    let mut pending = std::collections::VecDeque::with_capacity(queue_size);
+    let mut next = 0;
+    while next < entries.len() && pending.len() < queue_size {
+        pending.push_back(read_entry(&entries[next])?);
+        next += 1;
+    }
+    for entry in entries {
+        if readers.progress.is_some_and(Progress::is_cancelled) {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "operation cancelled").into());
+        }
+        let reader = pending
+            .pop_front()
+            .ok_or_else(|| io::Error::other("missing TAR read channel"))?;
+        if let Some(reader) = reader {
+            append_tar_entry(archive, entry, reader)?;
+        } else {
+            append_tar_entry(archive, entry, io::empty())?;
+        }
+        if next < entries.len() {
+            pending.push_back(read_entry(&entries[next])?);
+            next += 1;
         }
     }
     Ok(())

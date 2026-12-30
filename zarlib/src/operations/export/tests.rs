@@ -2447,6 +2447,107 @@ fn entry_readers_and_7z_metadata_preserve_payload_and_attributes() {
 
 #[cfg(not(target_os = "wasi"))]
 #[test]
+fn tar_reader_pool_feeds_writer_across_entry_boundaries() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[derive(Default)]
+    struct ReadProgress {
+        bytes: AtomicU64,
+    }
+
+    impl Progress for ReadProgress {
+        fn message(&self, _: &str) {}
+
+        fn advance(&self, amount: u64) {
+            self.bytes.fetch_add(amount, Ordering::Relaxed);
+        }
+    }
+
+    struct BlockingWriter {
+        written: usize,
+        blocked: bool,
+        started: crossbeam_channel::Sender<()>,
+        release: crossbeam_channel::Receiver<()>,
+    }
+
+    impl Write for BlockingWriter {
+        fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+            if self.written == 512 && !self.blocked {
+                self.blocked = true;
+                self.started.send(()).unwrap();
+                self.release.recv().unwrap();
+            }
+            self.written += buffer.len();
+            Ok(buffer.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let directory = tempfile::tempdir().unwrap();
+    let entries = ["one", "two", "three"].map(|name| {
+        let source = directory.path().join(name);
+        let contents = format!("contents-{name}");
+        fs::write(&source, &contents).unwrap();
+        ExportEntry {
+            source,
+            archive_path: format!("{name}.txt"),
+            kind: ExportEntryKind::File,
+            payload: None,
+            is_directory: false,
+            size: contents.len() as u64,
+            #[cfg(unix)]
+            mode: 0o644,
+            permissions: Some(0o644),
+            modified: None,
+            created: None,
+            accessed: None,
+        }
+    });
+    let total_bytes = entries.iter().map(|entry| entry.size).sum();
+    let progress = Arc::new(ReadProgress::default());
+    let helper_progress = Arc::clone(&progress);
+    let (started_sender, started_receiver) = crossbeam_channel::bounded(0);
+    let (release_sender, release_receiver) = crossbeam_channel::bounded(0);
+    let helper = std::thread::spawn(move || {
+        started_receiver
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while helper_progress.bytes.load(Ordering::Relaxed) < total_bytes
+            && Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let read_ahead = helper_progress.bytes.load(Ordering::Relaxed) >= total_bytes;
+        release_sender.send(()).unwrap();
+        read_ahead
+    });
+
+    let writer = BlockingWriter {
+        written: 0,
+        blocked: false,
+        started: started_sender,
+        release: release_receiver,
+    };
+    let mut builder = ::tar::Builder::new(writer);
+    with_export_reader_pool(2, Some(progress.as_ref()), |readers| {
+        append_tar_entries_from_pool(&mut builder, &entries, readers)
+    })
+    .unwrap();
+    drop(builder.into_inner().unwrap());
+
+    assert!(
+        helper.join().unwrap(),
+        "the next file was not read while the writer was blocked on the current file"
+    );
+}
+
+#[cfg(not(target_os = "wasi"))]
+#[test]
 fn parallel_tar_writer_preserves_file_order_and_data() {
     let directory = tempfile::tempdir().unwrap();
     let entries = ["one", "two"].map(|name| {
