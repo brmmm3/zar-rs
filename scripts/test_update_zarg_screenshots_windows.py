@@ -103,8 +103,8 @@ class WindowsScreenshotTests(unittest.TestCase):
         control.iface_invoke.Invoke.assert_not_called()
 
     def test_capture_uses_focused_desktop_region(self):
-        from PIL import ImageGrab
         import pywinauto
+        from PIL import ImageGrab
 
         rectangle = mock.Mock(left=10, top=20, right=510, bottom=320)
         window = mock.Mock(handle=123)

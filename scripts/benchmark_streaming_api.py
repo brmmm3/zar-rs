@@ -142,7 +142,7 @@ class ShapedConnection(socketserver.BaseRequestHandler):
                         while not proxy.stopped.is_set():
                             try:
                                 data = source.recv(64 * 1024)
-                            except socket.timeout:
+                            except TimeoutError:
                                 continue
                             if not data or not proxy.wait_for_rate(len(data)):
                                 break
@@ -150,7 +150,7 @@ class ShapedConnection(socketserver.BaseRequestHandler):
                             while remaining and not proxy.stopped.is_set():
                                 try:
                                     sent = destination.send(remaining)
-                                except socket.timeout:
+                                except TimeoutError:
                                     continue
                                 if not sent:
                                     return

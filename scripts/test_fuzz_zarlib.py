@@ -3,9 +3,9 @@ from __future__ import annotations
 import argparse
 import contextlib
 import io
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 

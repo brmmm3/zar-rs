@@ -3,10 +3,11 @@ from __future__ import annotations
 import copy
 import datetime as dt
 import json
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from scripts import benchmark_archivers2 as benchmark
 from scripts import merge_benchmark_results as merge
@@ -454,6 +455,58 @@ class MergeBenchmarkResultsTests(unittest.TestCase):
         self.assertIn("result.operation !== items[index - 1].operation", updated)
         self.assertIn("row.classList.add('operation-separator');", updated)
         self.assertNotIn('id="failure-popover"', updated)
+
+    def test_merge_files_creates_missing_html_from_current_template(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            input_dir = root / "input"
+            input_dir.mkdir()
+            archive = input_dir / "CPU_Ubuntu_22.04_LTS_ext4.zar"
+            archive.write_bytes(b"archive")
+            output = root / "nested" / "benchmarks.html"
+            backup = root / "backup.html"
+            source_payload = make_payload()
+            older = make_bundle(
+                source_payload,
+                [benchmark._web_result_data(make_result(seconds=[5.0]))],
+                dt.datetime(2026, 1, 2, tzinfo=UTC),
+                "older",
+            )
+            older.testdata["date"] = "2026-01-02T00:00:00+00:00"
+            newer = make_bundle(
+                source_payload,
+                [benchmark._web_result_data(make_result(seconds=[9.0]))],
+                dt.datetime(2026, 1, 3, tzinfo=UTC),
+                "newer",
+            )
+            newer.testdata["date"] = "2026-01-03T00:00:00+00:00"
+
+            with patch.object(
+                merge, "load_archive_bundles", return_value=[older, newer]
+            ) as loader:
+                merged, bundles = merge.merge_files(
+                    input_dir,
+                    output,
+                    root / "zarc",
+                    backup=backup,
+                    now=dt.datetime(2026, 1, 4, tzinfo=UTC),
+                )
+
+            self.assertEqual(len(bundles), 2)
+            self.assertEqual(loader.call_args.args[1]["machines"], [])
+            self.assertTrue(output.is_file())
+            self.assertFalse(backup.exists())
+            text = output.read_text(encoding="utf-8")
+            self.assertTrue(text.startswith("<!doctype html>"))
+            self.assertIn('<title>Archivers benchmarks</title>', text)
+            self.assertIn('id="result-popover" role="tooltip" hidden', text)
+            self.assertNotIn("__BENCHMARK_DATA__", text)
+            results = merged["machines"][0]["testdata"][0]["results"]
+            self.assertEqual(len(results), 1)
+            self.assertEqual(results[0]["seconds"], [9.0])
+            stored, _ = merge.read_payload(output)
+            self.assertEqual(stored, json.loads(json.dumps(merged)))
+            self.assertEqual(list(output.parent.glob("*.tmp")), [])
 
     def test_real_zarc_archive_round_trip(self) -> None:
         try:

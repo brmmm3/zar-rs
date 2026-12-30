@@ -4,9 +4,11 @@
 Every top-level .zar file in doc/benchmarks is extracted with zarc. Run and
 result JSON files are converted to the existing schema-2 web payload. Matching
 machine labels and dataset/result identities are merged, with the newest run winning.
-Only the embedded benchmark-data script is replaced; the HTML template and
-all other files are preserved. Writes are atomic and an optional backup can be
-created before replacement.
+If the HTML report does not exist, it is created from the current
+benchmark_archivers2.py template with an empty schema-2 payload. For an existing
+report, only the embedded benchmark-data script is replaced; its HTML template
+and all other files are preserved. Writes are atomic and an optional backup can
+be created before replacing an existing report.
 """
 
 from __future__ import annotations
@@ -17,14 +19,14 @@ import datetime as dt
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
+from pathlib import Path
 
 if __package__:
     from scripts import benchmark_archivers2 as benchmark
@@ -732,6 +734,30 @@ def merge_payload(
 
 
 
+def empty_report() -> tuple[dict[str, object], str]:
+    """Return an empty payload and the current standalone HTML template."""
+    payload: dict[str, object] = {
+        "schema": benchmark.WEB_REPORT_SCHEMA,
+        "machines": [],
+        "currentMachineId": "",
+        "currentTestdataId": "",
+        # Every packaged run must be newer than the empty report's baseline.
+        "updatedAt": MIN_TIME.isoformat(),
+    }
+    text = benchmark.interactive_web_report(
+        [],
+        [],
+        0,
+        machine={"id": "template"},
+        testdata={
+            "id": "template",
+            "name": "Benchmark template",
+            "date": MIN_TIME.isoformat(),
+        },
+    )
+    return payload, text
+
+
 def read_payload(path: Path) -> tuple[dict[str, object], str]:
     text = path.read_bytes().decode("utf-8")
     match = DATA_PATTERN.search(text)
@@ -798,7 +824,8 @@ def write_payload(
     backup: Path | None,
 ) -> None:
     updated = replace_payload(text, payload)
-    if backup is not None:
+    output_exists = output.exists()
+    if backup is not None and output_exists:
         backup.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(output, backup)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -811,7 +838,8 @@ def write_payload(
             target.write(updated)
             target.flush()
             os.fsync(target.fileno())
-        shutil.copymode(output, temporary)
+        if output_exists:
+            shutil.copymode(output, temporary)
         os.replace(temporary, output)
     except Exception:
         temporary.unlink(missing_ok=True)
@@ -844,7 +872,7 @@ def merge_files(
     archives = sorted(path for path in input_dir.glob("*.zar") if path.is_file())
     if not archives:
         raise ValueError(f"no .zar files found in {input_dir}")
-    payload, text = read_payload(output)
+    payload, text = read_payload(output) if output.exists() else empty_report()
     bundles = [
         bundle
         for archive in archives
@@ -871,6 +899,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--backup", type=Path, help="optional copy of the HTML before replacement")
     parser.add_argument("--dry-run", action="store_true", help="merge and summarize without writing HTML")
     args = parser.parse_args(argv)
+    output_existed = args.output.exists()
     try:
         merged, bundles = merge_files(
             args.input_dir,
@@ -901,8 +930,8 @@ def main(argv: list[str] | None = None) -> int:
         f"{datasets} datasets, {results} result records."
     )
     if not args.dry_run:
-        print(f"Updated {args.output}")
-        if args.backup is not None:
+        print(f"{'Updated' if output_existed else 'Created'} {args.output}")
+        if args.backup is not None and output_existed:
             print(f"Backup written to {args.backup}")
     return 0
 

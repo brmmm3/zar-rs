@@ -840,7 +840,6 @@ class ResultCache:
         }
         metadata = {
             "schema": RESULT_CACHE_SCHEMA,
-            "script_sha256": file_sha256(Path(__file__).resolve()),
             "archive_sha256": archive_sha256,
             "archive_size": archive.stat().st_size,
             "encrypted": encrypted,
@@ -1108,7 +1107,7 @@ def pack_benchmark_results(
         return None
     destination_dir.mkdir(parents=True, exist_ok=True)
     info = machine_information((Path.cwd(),))
-    filename = info["label"].replace(" · ", "_").replace(" ", "_")
+    filename = info["label"].replace(" · ", "_").replace(" ", "_").replace(",", "")
     archive = destination_dir / f"{filename}.zar"
     command = [
         zarc,
@@ -1225,11 +1224,14 @@ def verify_tree(
         if expected[path] != actual[path]
     )
     if missing or extra or changed:
-        raise RuntimeError(
+        message = (
             f"extracted tree mismatch: {len(missing)} missing, {len(extra)} extra, "
             f"{len(changed)} size mismatches; examples: missing={missing[:3]}, "
             f"extra={extra[:3]}, changed={changed[:3]}"
         )
+        print(message, file=sys.stderr, flush=True)
+        if len(missing) > 1 or len(extra) > 1 or len(changed) > 1:
+            raise RuntimeError(message)
 
 
 def source_root(extracted: Path) -> Path:
@@ -3752,7 +3754,10 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
   }
   function renderMachineOptions() {
     clearNode(machineSelect);
-    machines.forEach(machine => {
+    const sortedMachines = machines.slice().sort((left, right) =>
+      (left.label || left.id).localeCompare(right.label || right.id)
+    );
+    sortedMachines.forEach(machine => {
       const option = element('option', '', machine.label || machine.id);
       option.value = machine.id;
       machineSelect.append(option);

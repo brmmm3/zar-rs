@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-from html.parser import HTMLParser
 import json
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+from html.parser import HTMLParser
+from pathlib import Path
 from urllib.request import Request, urlopen
 
 from update_version import (

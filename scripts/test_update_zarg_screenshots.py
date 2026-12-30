@@ -1,13 +1,12 @@
+import io
+import socket
 import tempfile
 import unittest
-import io
 from pathlib import Path
-import socket
 from unittest import mock
 
-from PIL import Image
-
 import update_zarg_screenshots as screenshots
+from PIL import Image
 
 
 class ScreenshotTests(unittest.TestCase):

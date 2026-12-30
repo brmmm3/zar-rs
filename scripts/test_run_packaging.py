@@ -1,5 +1,5 @@
-import importlib.util
 import configparser
+import importlib.util
 import json
 import os
 import platform
@@ -1485,9 +1485,7 @@ class PackagingDispatchTests(unittest.TestCase):
                     "build_macos_packages": macos,
                 }
                 builder = builders[builder_name]
-                if system == "Linux":
-                    builder.assert_called_once_with(formats=packages)
-                elif system == "Darwin":
+                if system == "Linux" or system == "Darwin":
                     builder.assert_called_once_with(formats=packages)
                 else:
                     builder.assert_called_once_with()

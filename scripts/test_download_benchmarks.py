@@ -1,10 +1,10 @@
 import contextlib
 import io
 import json
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import download_benchmarks
@@ -78,15 +78,14 @@ class DownloadBenchmarksTests(unittest.TestCase):
                 download_benchmarks.latest_run_id(-1)
 
         for value in ("0", "1"):
-            with contextlib.redirect_stderr(io.StringIO()):
-                with (
-                    self.subTest(value=value),
-                    self.assertRaises(SystemExit) as error,
-                    patch.object(
-                        download_benchmarks, "download_latest_benchmarks"
-                    ) as download,
-                ):
-                    download_benchmarks.main([value])
+            with (
+                contextlib.redirect_stderr(io.StringIO()), self.subTest(value=value),
+                self.assertRaises(SystemExit) as error,
+                patch.object(
+                    download_benchmarks, "download_latest_benchmarks"
+                ) as download,
+            ):
+                download_benchmarks.main([value])
             self.assertEqual(error.exception.code, 2)
             download.assert_not_called()
 

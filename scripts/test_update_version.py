@@ -1,14 +1,14 @@
 import contextlib
 import io
 import json
-from pathlib import Path
 import re
 import shutil
 import tempfile
-import tomllib
 import unittest
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
+import tomllib
 import update_version
 
 

@@ -21,11 +21,9 @@ Example from the repository root:
     /usr/bin/python3 scripts/update_zarg_screenshots.py [--weston]
 """
 
-import json
 import importlib
-from itertools import islice
+import json
 import os
-from pathlib import Path
 import re
 import secrets
 import select
@@ -35,6 +33,8 @@ import subprocess
 import sys
 import tempfile
 import time
+from itertools import islice
+from pathlib import Path
 
 if sys.platform != "win32":
     import pty

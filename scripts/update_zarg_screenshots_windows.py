@@ -13,13 +13,13 @@ Tab and Change commits action captures are added with lowercase suffixes.
 
 import ctypes
 import os
-from pathlib import Path
 import secrets
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 import update_zarg_screenshots as shared
 

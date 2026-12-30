@@ -1944,12 +1944,11 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
         self.assertEqual(missing, ["zip", "unzip", "7z", "rar"])
         with (
             patch.object(benchmark, "locate_tools", return_value={"tar": "/bin/tar"}),
-            patch.object(benchmark, "run") as run,
+            patch.object(benchmark, "run") as run,self.assertRaisesRegex(
+            RuntimeError, "Missing required benchmark tools"
+        ) as error
         ):
-            with self.assertRaisesRegex(
-                RuntimeError, "Missing required benchmark tools"
-            ) as error:
-                benchmark.benchmark(Path("source.zar"), None, Path("report.md"), 1)
+            benchmark.benchmark(Path("source.zar"), None, Path("report.md"), 1)
         for tool in ("zarc", "zip", "unzip", "7z", "rar"):
             self.assertIn(tool, str(error.exception))
         run.assert_not_called()
@@ -2754,6 +2753,21 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
         ):
             self.assertIn(text, page)
         self.assertNotIn("__WEB_", page)
+
+    def test_interactive_web_report_sorts_machine_options_alphabetically(self) -> None:
+        page = benchmark.interactive_web_report(
+            [],
+            [],
+            0,
+            machine={"id": "machine"},
+            testdata={"id": "dataset", "name": "Dataset"},
+        )
+        for text in (
+            "const sortedMachines = machines.slice().sort((left, right) =>",
+            "(left.label || left.id).localeCompare(right.label || right.id)",
+            "sortedMachines.forEach(machine => {",
+        ):
+            self.assertIn(text, page)
 
     def test_interactive_web_report_result_popup_data_and_interactions(self) -> None:
         failure = 'exit 42\n</script><script>alert("failure")</script>'
@@ -3613,9 +3627,8 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
                 [],
                 benchmark.ProcessTotals(),
             ),
-        ):
-            with self.assertRaises(RuntimeError) as error:
-                benchmark.run(["bad"], redactions=("test-secret",))
+        ), self.assertRaises(RuntimeError) as error:
+            benchmark.run(["bad"], redactions=("test-secret",))
         self.assertNotIn("test-secret", str(error.exception))
         self.assertIn("[redacted]", str(error.exception))
 

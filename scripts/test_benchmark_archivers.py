@@ -240,9 +240,8 @@ def test_main_rejects_invalid_iterations_before_setup(monkeypatch, value) -> Non
     )
     with patch.multiple(
         benchmark_archivers, install_missing_tools=DEFAULT, require_tools=DEFAULT,
-    ) as mocks:
-        with pytest.raises(SystemExit) as error:
-            benchmark_archivers.main()
+    ) as mocks, pytest.raises(SystemExit) as error:
+        benchmark_archivers.main()
     assert error.value.code == 2
     mocks["install_missing_tools"].assert_not_called()
     mocks["require_tools"].assert_not_called()
