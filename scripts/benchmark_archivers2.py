@@ -21,9 +21,9 @@ details, and resource timelines. Use `--archives` with one or more source ZARs,
 `--format` or `--formats` with repeated or comma-separated names to benchmark only
 selected archive formats. `--zarc-only` further limits export/create and
 import/extraction to zarc and removes native tool requirements. After all selected
-runs, their staged result JSON is packed into `doc/benchmarks/<machine>.zar`, where
-`<machine>` is a descriptive label derived from the CPU, operating system, and
-filesystem types.
+runs, their staged result JSON is packed into `<machine>.zar` below `/tmp` on Linux
+or `doc/benchmarks` on other platforms. `<machine>` is a descriptive label derived
+from the CPU, operating system, and filesystem types.
 """
 
 from __future__ import annotations
@@ -111,6 +111,11 @@ BENCHMARKS_DIR = ROOT / "doc" / "benchmarks"
 WEB_REPORT_PATH = BENCHMARKS_DIR / "benchmarks.html"
 MD_REPORT_PATH = BENCHMARKS_DIR / "benchmarks-archivers2.md"
 DEFAULT_REPORT = ROOT / "docs" / "benchmarks.html"
+
+
+def linux_benchmark_base() -> Path | None:
+    """Return /tmp on Linux, or None to preserve other platforms' defaults."""
+    return Path("/tmp") if sys.platform.startswith("linux") else None
 
 
 def normalize_formats(formats: Collection[str] | None) -> tuple[str, ...]:
@@ -854,7 +859,9 @@ class ResultCache:
         fingerprint = hashlib.sha256(encoded).hexdigest()[:16]
         mode = "encrypted" if encrypted else "plain"
         name = f"{mode}-{safe_path_component(archive.stem)}-{fingerprint}"
-        base = cache_base if cache_base is not None else Path.cwd()
+        base = cache_base
+        if base is None:
+            base = linux_benchmark_base() or Path.cwd()
         root = base / RESULT_CACHE_DIRECTORY / name
         cache = cls(root, export_base=export_base)
         cache.archive_sha256 = archive_sha256
@@ -4273,7 +4280,9 @@ def write_benchmark_reports(
 
 
 def _benchmark_extract_root(extract_base: Path | None) -> Path:
-    root = extract_base if extract_base is not None else Path.cwd() / "tmp"
+    root = extract_base
+    if root is None:
+        root = linux_benchmark_base() or (Path.cwd() / "tmp")
     root.mkdir(parents=True, exist_ok=True)
     return root
 
@@ -5103,7 +5112,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="PATH",
         help=(
             "base directory for .benchmark_archivers2 "
-            "(default: current working directory)"
+            "(default: /tmp on Linux; current working directory elsewhere)"
         ),
     )
     parser.add_argument(
@@ -5114,7 +5123,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="PATH",
         help=(
             "parent directory for temporary source and extraction directories "
-            "(default: <current working directory>/tmp)"
+            "(default: /tmp on Linux; <current working directory>/tmp elsewhere)"
         ),
     )
     parser.add_argument(
@@ -5125,7 +5134,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="PATH",
         help=(
             "parent directory for generated native and zarc archives "
-            "(default: the result cache's archives directory)"
+            "(default: the result cache's archives directory, below /tmp on Linux)"
         ),
     )
     parser.add_argument(
@@ -5195,7 +5204,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         total_progress = TotalProgress(len(args.archives) * 2 * tests_per_mode)
         total_progress.start("all benchmark tests")
-        with tempfile.TemporaryDirectory(prefix="zar-benchmark-results-") as temporary:
+        with tempfile.TemporaryDirectory(
+            prefix="zar-benchmark-results-", dir=linux_benchmark_base()
+        ) as temporary:
             collection = Path(temporary) / "benchmark-results"
             collection.mkdir()
             for archive in args.archives:

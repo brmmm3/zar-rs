@@ -64,7 +64,11 @@ def _web_result(tool: str, seconds: float, fmt: str = "zip") -> benchmark.Result
 
 class BenchmarkExtractCreateTests(unittest.TestCase):
     def setUp(self) -> None:
+        self.linux_base_for_platform = benchmark.linux_benchmark_base
         patcher = patch.object(benchmark, "DEFAULT_ARCHIVES", (Path("source.zar"),))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = patch.object(benchmark, "linux_benchmark_base", return_value=None)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -511,14 +515,43 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
             self.assertFalse(path.exists())
             self.assertTrue((cwd / "tmp").is_dir())
 
+    def test_linux_benchmark_base_only_applies_to_linux(self) -> None:
+        for platform, expected in (
+            ("linux", Path("/tmp")),
+            ("linux2", Path("/tmp")),
+            ("darwin", None),
+            ("win32", None),
+        ):
+            with (
+                self.subTest(platform=platform),
+                patch.object(benchmark.sys, "platform", platform),
+            ):
+                self.assertEqual(self.linux_base_for_platform(), expected)
+
+    def test_benchmark_temporary_directory_uses_linux_base(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary) / "linux-tmp"
+            with patch.object(benchmark, "linux_benchmark_base", return_value=base):
+                with benchmark.benchmark_temporary_directory() as directory:
+                    path = Path(directory)
+                    self.assertEqual(path.parent, base)
+                    self.assertTrue(path.is_dir())
+                self.assertFalse(path.exists())
+            self.assertTrue(base.is_dir())
+
     def test_benchmark_temporary_directory_uses_custom_extract_base(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary) / "custom" / "extract"
-            with benchmark.benchmark_temporary_directory(base) as directory:
-                path = Path(directory)
-                self.assertEqual(path.parent, base)
-                self.assertTrue(path.is_dir())
-            self.assertFalse(path.exists())
+            with patch.object(
+                benchmark,
+                "linux_benchmark_base",
+                return_value=Path(temporary) / "ignored",
+            ):
+                with benchmark.benchmark_temporary_directory(base) as directory:
+                    path = Path(directory)
+                    self.assertEqual(path.parent, base)
+                    self.assertTrue(path.is_dir())
+                self.assertFalse(path.exists())
             self.assertTrue(base.is_dir())
 
     def test_filesystem_case_sensitivity_probe_and_cleanup(self) -> None:
@@ -752,13 +785,34 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
             sensitive.cleanup()
             insensitive.cleanup()
 
+    def test_result_cache_uses_linux_base_by_default(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive = root / "source.zar"
+            archive.write_bytes(b"archive")
+            base = root / "linux-cache"
+            with (
+                patch.object(benchmark, "linux_benchmark_base", return_value=base),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                cache = benchmark.ResultCache.create(archive, 1, 10, {})
+            self.assertEqual(cache.root.parent, base / benchmark.RESULT_CACHE_DIRECTORY)
+            self.assertEqual(cache.archives, cache.root / "archives")
+            self.assertTrue(cache.root.is_dir())
+            cache.cleanup()
+
     def test_result_cache_uses_custom_base(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             archive = root / "source.zar"
             archive.write_bytes(b"archive")
             base = root / "custom" / "cache"
-            with contextlib.redirect_stderr(io.StringIO()):
+            with (
+                patch.object(
+                    benchmark, "linux_benchmark_base", return_value=root / "ignored"
+                ),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
                 cache = benchmark.ResultCache.create(
                     archive, 1, 10, {}, cache_base=base
                 )
@@ -1315,6 +1369,35 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
                 (collection / "plain-run" / "results" / "ignored.txt").exists()
             )
 
+    def test_pack_benchmark_results_uses_linux_base_by_default(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            collection = root / "staging" / "benchmark-results"
+            result = collection / "plain-run" / "results" / "case.json"
+            result.parent.mkdir(parents=True)
+            result.write_text("{}", encoding="utf-8")
+            destination = root / "linux-output"
+
+            def fake_run(command: list[str], **kwargs: object) -> None:
+                Path(command[-2]).write_bytes(b"ZAR0")
+
+            with (
+                patch.object(
+                    benchmark, "linux_benchmark_base", return_value=destination
+                ),
+                patch.object(
+                    benchmark,
+                    "machine_information",
+                    return_value={"label": "Test Machine"},
+                ),
+                patch.object(benchmark, "run", side_effect=fake_run),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                archive = benchmark.pack_benchmark_results(collection, "/bin/zarc")
+
+            self.assertEqual(archive, destination / "Test_Machine.zar")
+            self.assertEqual(archive.read_bytes(), b"ZAR0")
+
     def test_pack_benchmark_results_uses_machine_name_and_relative_input(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -1331,7 +1414,12 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
                 Path(command[-2]).write_bytes(b"ZAR0")
 
             with (
-                patch.object(benchmark.platform, "machine", return_value="x86_64"),
+                patch.object(
+                    benchmark, "linux_benchmark_base", return_value=root / "ignored"
+                ),
+                patch.object(
+                    benchmark, "machine_information", return_value={"label": "x86_64"}
+                ),
                 patch.object(benchmark, "run", side_effect=fake_run),
                 contextlib.redirect_stdout(io.StringIO()),
             ):
@@ -3238,6 +3326,36 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
             lines[-1],
             "[total 8/8 (100.0%)] finished second.zar (encrypted) test 2",
         )
+
+    def test_main_uses_linux_base_for_result_staging(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary) / "linux-staging"
+            base.mkdir()
+            observed: dict[str, Path] = {}
+
+            def fake_benchmark(*args: object, **kwargs: object) -> int:
+                collection = kwargs["result_collection"]
+                assert isinstance(collection, Path)
+                observed["base"] = collection.parent.parent
+                return 0
+
+            with (
+                patch.object(benchmark, "linux_benchmark_base", return_value=base),
+                patch.object(
+                    benchmark, "locate_tools", return_value={"zarc": "/bin/zarc"}
+                ),
+                patch.object(benchmark, "benchmark", side_effect=fake_benchmark),
+                patch.object(benchmark, "pack_benchmark_results") as pack,
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                self.assertEqual(
+                    benchmark.main(["--format", "zar", "--archives", "source.zar"]),
+                    0,
+                )
+
+            self.assertEqual(observed["base"], base)
+            pack.assert_called_once()
 
     def test_main_packs_results_after_all_archives(self) -> None:
         tools = {"zarc": "/bin/zarc"}
