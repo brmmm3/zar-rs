@@ -19,6 +19,9 @@ jobs:
   publish:
     name: Publish Maven artifacts
     runs-on: ubuntu-latest
+    environment:
+      name: sonatype
+      url: https://s01.oss.sonatype.org/#staging-repositories
     steps:
       - name: Validate release tag
         env:
@@ -59,7 +62,6 @@ jobs:
 
       - name: Validate Sonatype credentials
         env:
-          name: sonatype
           CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
           CENTRAL_TOKEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
         run: |
@@ -78,7 +80,6 @@ jobs:
           server-username: CENTRAL_TOKEN_USERNAME
           server-password: CENTRAL_TOKEN_PASSWORD
         env:
-          name: sonatype
           CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
           CENTRAL_TOKEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
 
