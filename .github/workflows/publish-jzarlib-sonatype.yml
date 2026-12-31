@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: sonatype
-      url: https://s01.oss.sonatype.org/#staging-repositories
+      url: https://central.sonatype.com/search?q=jzarlib
     steps:
       - name: Validate release tag
         env:
@@ -91,13 +91,14 @@ jobs:
       - name: Import Maven signing key
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_KEY_ID: ${{ secrets.GPG_KEY_ID }}
         run: |
           if [[ -z "$GPG_PRIVATE_KEY" ]]; then
             echo "The GPG_PRIVATE_KEY repository secret is required" >&2
             exit 1
           fi
           printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
-          gpg --batch --list-secret-keys DD79135E26B949A4F60E9CF0C5A25902F4B38B7E >/dev/null
+          gpg --batch --list-secret-keys "$GPG_KEY_ID" >/dev/null
 
       - name: Publish both Java bindings
         env:
