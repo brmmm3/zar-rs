@@ -177,6 +177,11 @@ class ProcessTotals:
     total_cpu_seconds: float | None = None
 
 
+def result_category(operation: str, tool: str) -> str:
+    """Return the report category without changing the stored result identity."""
+    return "export" if tool == "zarc export" else operation
+
+
 @dataclass
 class Result:
     operation: str
@@ -247,9 +252,14 @@ class Result:
         return self.tool
 
     @property
+    def category(self) -> str:
+        """Return the creation, extraction, or exporting report category."""
+        return result_category(self.operation, self.tool)
+
+    @property
     def action_id(self) -> str:
         """Group different archivers performing the same operation on a format."""
-        return f"{self.operation}:{self.format_id}"
+        return f"{self.category}:{self.format_id}"
 
 
 def should_skip_cached_result(cached: Result | None) -> bool:
@@ -2622,6 +2632,7 @@ def _web_result_data(result: Result) -> dict[str, object]:
     """Convert one result to the standalone web report's JSON representation."""
     return {
         "operation": result.operation,
+        "category": result.category,
         "format": result.format_id,
         "label": result.archive_format,
         "tool": result.tool,
@@ -3027,6 +3038,8 @@ svg { display: block; width: 100%; height: auto; }
 .panel.compact .axis { font-size: 12px; }
 .panel.compact .legend-button { padding: 5px 8px; font-size: 10px; }
 .totals-panel, .system-panel { margin-top: 16px; }
+.totals-category { margin-top: 20px; }
+.totals-category:first-of-type { margin-top: 12px; }
 .comparison-better { color: var(--comparison-better); font-weight: 750; }
 .comparison-worse { color: var(--comparison-worse); font-weight: 750; }
 .system-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
@@ -3039,10 +3052,10 @@ table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12
 th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
 th { position: sticky; top: 0; z-index: 2; background: var(--panel-solid); color: var(--muted); font-size: 10px; font-weight: 750; letter-spacing: 0.06em; text-transform: uppercase; }
 th:nth-child(-n+3), td:nth-child(-n+3) { text-align: left; }
+.totals-category th:nth-child(3), .totals-category td:nth-child(3) { text-align: right; }
 tbody tr { transition: background 140ms ease; }
 tbody tr:hover { background: var(--row-hover); }
 tbody tr:last-child td { border-bottom: 0; }
-#totals-body tr.operation-separator td { border-top: 2px solid var(--accent); }
 .footnote { margin-top: 16px; }
 .error { color: var(--error); font-weight: 650; }
 tbody tr.has-details { cursor: help; }
@@ -3140,23 +3153,45 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
     <section class="panel"><h3>Archive sizes</h3><div id="size-chart" class="bar-chart" role="group" aria-label="Archive sizes"></div></section>
     <section class="panel"><h3>Creation times</h3><div id="create-chart" class="bar-chart" role="group" aria-label="Creation times"></div></section>
     <section class="panel"><h3>Extraction times</h3><div id="extract-chart" class="bar-chart" role="group" aria-label="Extraction times"></div></section>
+    <section class="panel"><h3>Exporting times</h3><div id="export-chart" class="bar-chart" role="group" aria-label="Exporting times"></div></section>
   </div>
 </section>
 <section aria-labelledby="timelines-heading">
   <h2 id="timelines-heading">Resource timelines</h2>
   <p class="subtitle">Samples from the fastest iteration are averaged into 100 ms buckets. Activate a legend button to show or hide its series. Hover or focus a series for statistics; use the mouse wheel to zoom, drag to pan, and double-click or press 0 to reset.</p>
   <div class="timeline-grid">
-    <section class="panel"><h3>CPU load</h3><p class="unit">Percent of one logical CPU; multicore totals can exceed 100%</p><svg id="cpu-chart" class="timeline-chart" viewBox="0 0 640 220" role="img" tabindex="0" aria-label="CPU load timeline. Mouse wheel zooms and dragging pans"></svg><div id="cpu-legend" class="legend" aria-label="CPU load series"></div></section>
-    <section class="panel"><h3>RAM usage</h3><p class="unit">Process-tree resident set size (GiB)</p><svg id="ram-chart" class="timeline-chart" viewBox="0 0 640 220" role="img" tabindex="0" aria-label="RAM usage timeline. Mouse wheel zooms and dragging pans"></svg><div id="ram-legend" class="legend" aria-label="RAM usage series"></div></section>
+    <section class="panel"><h3>Creation — CPU load</h3><p class="unit">Percent of one logical CPU; multicore totals can exceed 100%</p><svg id="creation-cpu-chart" class="timeline-chart" viewBox="0 0 640 220" role="img" tabindex="0" aria-label="Creation CPU load timeline. Mouse wheel zooms and dragging pans"></svg><div id="creation-cpu-legend" class="legend" aria-label="Creation CPU load series"></div></section>
+    <section class="panel"><h3>Creation — RAM usage</h3><p class="unit">Process-tree resident set size (GiB)</p><svg id="creation-ram-chart" class="timeline-chart" viewBox="0 0 640 220" role="img" tabindex="0" aria-label="Creation RAM usage timeline. Mouse wheel zooms and dragging pans"></svg><div id="creation-ram-legend" class="legend" aria-label="Creation RAM usage series"></div></section>
+    <section class="panel"><h3>Extraction — CPU load</h3><p class="unit">Percent of one logical CPU; multicore totals can exceed 100%</p><svg id="extraction-cpu-chart" class="timeline-chart" viewBox="0 0 640 220" role="img" tabindex="0" aria-label="Extraction CPU load timeline. Mouse wheel zooms and dragging pans"></svg><div id="extraction-cpu-legend" class="legend" aria-label="Extraction CPU load series"></div></section>
+    <section class="panel"><h3>Extraction — RAM usage</h3><p class="unit">Process-tree resident set size (GiB)</p><svg id="extraction-ram-chart" class="timeline-chart" viewBox="0 0 640 220" role="img" tabindex="0" aria-label="Extraction RAM usage timeline. Mouse wheel zooms and dragging pans"></svg><div id="extraction-ram-legend" class="legend" aria-label="Extraction RAM usage series"></div></section>
+    <section class="panel"><h3>Exporting — CPU load</h3><p class="unit">Percent of one logical CPU; multicore totals can exceed 100%</p><svg id="exporting-cpu-chart" class="timeline-chart" viewBox="0 0 640 220" role="img" tabindex="0" aria-label="Exporting CPU load timeline. Mouse wheel zooms and dragging pans"></svg><div id="exporting-cpu-legend" class="legend" aria-label="Exporting CPU load series"></div></section>
+    <section class="panel"><h3>Exporting — RAM usage</h3><p class="unit">Process-tree resident set size (GiB)</p><svg id="exporting-ram-chart" class="timeline-chart" viewBox="0 0 640 220" role="img" tabindex="0" aria-label="Exporting RAM usage timeline. Mouse wheel zooms and dragging pans"></svg><div id="exporting-ram-legend" class="legend" aria-label="Exporting RAM usage series"></div></section>
   </div>
 </section>
 <section class="panel totals-panel" aria-labelledby="totals-heading">
   <h2 id="totals-heading">Measured totals</h2>
   <p class="subtitle">CPU and time totals use the fastest iteration. Time ratio compares fastest wall-clock times and RAM compares peak RSS; ≤1.00× is no worse than native, >1.00× is higher. — means unavailable.</p>
-  <div class="table-wrapper"><table>
-    <thead><tr><th>Operation</th><th>Archive</th><th>Tool</th><th>CPU (s)</th><th>Fastest (s)</th><th>Avg CPU (%)</th><th>Max RSS</th><th>Time ratio</th><th>RAM ratio</th><th>Status</th></tr></thead>
-    <tbody id="totals-body"></tbody>
-  </table></div>
+  <section class="totals-category" aria-labelledby="creation-totals-heading">
+    <h3 id="creation-totals-heading">Creation</h3>
+    <div class="table-wrapper"><table>
+      <thead><tr><th>Archive</th><th>Tool</th><th>CPU (s)</th><th>Fastest (s)</th><th>Avg CPU (%)</th><th>Max RSS</th><th>Time ratio</th><th>RAM ratio</th><th>Status</th></tr></thead>
+      <tbody id="creation-totals-body"></tbody>
+    </table></div>
+  </section>
+  <section class="totals-category" aria-labelledby="extraction-totals-heading">
+    <h3 id="extraction-totals-heading">Extraction</h3>
+    <div class="table-wrapper"><table>
+      <thead><tr><th>Archive</th><th>Tool</th><th>CPU (s)</th><th>Fastest (s)</th><th>Avg CPU (%)</th><th>Max RSS</th><th>Time ratio</th><th>RAM ratio</th><th>Status</th></tr></thead>
+      <tbody id="extraction-totals-body"></tbody>
+    </table></div>
+  </section>
+  <section class="totals-category" aria-labelledby="exporting-totals-heading">
+    <h3 id="exporting-totals-heading">Exporting</h3>
+    <div class="table-wrapper"><table>
+      <thead><tr><th>Archive</th><th>Tool</th><th>CPU (s)</th><th>Fastest (s)</th><th>Avg CPU (%)</th><th>Max RSS</th><th>Time ratio</th><th>RAM ratio</th><th>Status</th></tr></thead>
+      <tbody id="exporting-totals-body"></tbody>
+    </table></div>
+  </section>
 </section>
 <section class="panel system-panel" aria-labelledby="system-heading">
   <h2 id="system-heading">System information</h2>
@@ -3215,6 +3250,14 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
   const timelineDrags = new Map();
   const metricNames = {cpu: 'CPU load', ram: 'RAM usage'};
   const metricUnits = {cpu: '%', ram: 'GiB'};
+  const categories = [
+    {id: 'create', elementId: 'creation', label: 'Creation'},
+    {id: 'extract', elementId: 'extraction', label: 'Extraction'},
+    {id: 'export', elementId: 'exporting', label: 'Exporting'},
+  ];
+  const resultCategory = result => result.tool === 'zarc export'
+    ? 'export' : (result.category || result.operation);
+  const resultActionId = result => `${resultCategory(result)}:${result.format}`;
   let currentMachineId = data.currentMachineId || '';
   let currentTestdataId = data.currentTestdataId || '';
   let currentFormat = 'all';
@@ -3395,7 +3438,7 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
     timelinePopover.style.visibility = 'visible';
   };
   const showTimelineTooltip = (item, node, event) => {
-    const {result, points, metric} = item;
+    const {result, points, metric, category} = item;
     const values = points.map(point => point[1]);
     const maximum = Math.max(...values);
     const average = values.reduce((sum, value) => sum + value, 0) / values.length;
@@ -3405,7 +3448,7 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
     activeTimelineNode = node;
     clearNode(timelinePopover);
     timelinePopover.append(element('div', 'popover-title',
-      `${result.operation}: ${resultLabel(result)} — ${metricNames[metric]}`));
+      `${category.label}: ${resultLabel(result)} — ${metricNames[metric]}`));
     [
       ['Max y value', `${maximum.toFixed(digits(maximum))} ${unit}`],
       ['Avg (linear average)', `${average.toFixed(digits(average))} ${unit}`],
@@ -3424,7 +3467,7 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
     const results = Array.isArray(testdata.results) ? testdata.results : [];
     return currentFormat === 'all' ? results : results.filter(result => result.format === currentFormat);
   };
-  const seriesKey = (metric, index) => `${metric}:${index}`;
+  const seriesKey = (chartKey, index) => `${chartKey}:${index}`;
   const clearHighlight = () => document.querySelectorAll('.highlighted, .dimmed').forEach(node => {
     node.classList.remove('highlighted', 'dimmed');
   });
@@ -3451,12 +3494,12 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
     node.addEventListener('focus', event => showTimelineTooltip(item, node, event));
     node.addEventListener('blur', hideTimelineTooltip);
   };
-  function renderBarChart(id, operation, kind) {
+  function renderBarChart(id, category, kind) {
     const container = byId(id);
     clearNode(container);
-    const items = selectedResults().filter(result => result.operation === operation);
+    const items = selectedResults().filter(result => resultCategory(result) === category.id);
     if (!items.length) {
-      container.append(element('p', 'empty', `No ${operation} results for this archive type`));
+      container.append(element('p', 'empty', `No ${category.label.toLowerCase()} results for this archive type`));
       return;
     }
     const measure = result => {
@@ -3472,10 +3515,11 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
       const labelText = resultLabel(result);
       const row = element('div', 'bar-row');
       row.tabIndex = 0;
-      row.dataset.actionId = result.actionId;
+      const actionId = resultActionId(result);
+      row.dataset.actionId = actionId;
       row.setAttribute('role', 'group');
       row.setAttribute('aria-label', labelText);
-      bindHighlight(row, 'actionId', result.actionId);
+      bindHighlight(row, 'actionId', actionId);
       if (result.status === 'failed') row.classList.add('failure-row');
       bindResultPopup(row, result);
       const label = element('span', 'bar-label', labelText);
@@ -3503,22 +3547,24 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
     });
   }
   function renderBars() {
-    renderBarChart('size-chart', 'create', 'size');
-    renderBarChart('create-chart', 'create', 'time');
-    renderBarChart('extract-chart', 'extract', 'time');
+    renderBarChart('size-chart', categories[0], 'size');
+    categories.forEach(category => renderBarChart(`${category.id}-chart`, category, 'time'));
   }
-  function renderTimeline(metric) {
-    const svg = byId(`${metric}-chart`);
-    const legend = byId(`${metric}-legend`);
+  function renderTimeline(category, metric) {
+    const chartKey = `${category.elementId}-${metric}`;
+    const svg = byId(`${chartKey}-chart`);
+    const legend = byId(`${chartKey}-legend`);
     hideTimelineTooltip();
     clearNode(svg);
     clearNode(legend);
-    const items = selectedResults().map((result, index) => ({
-      result, index, metric, points: result.series[metric] || [],
-    })).filter(item => item.points.length > 0);
+    const items = selectedResults()
+      .filter(result => resultCategory(result) === category.id)
+      .map((result, index) => ({
+        result, index, metric, category, points: result.series[metric] || [],
+      })).filter(item => item.points.length > 0);
     if (!items.length) {
-      timelineDomains.delete(metric);
-      timelineViews.delete(metric);
+      timelineDomains.delete(chartKey);
+      timelineViews.delete(chartKey);
       svg.append(svgElement('text', {x: 32, y: 110, class: 'empty'}, `No ${metricNames[metric].toLowerCase()} samples recorded`));
       return;
     }
@@ -3529,15 +3575,15 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
       yMin: 0,
       yMax: Math.max(...allPoints.map(point => point[1]), metric === 'cpu' ? 100 : 0.1) * 1.05,
     };
-    timelineDomains.set(metric, domain);
-    if (!timelineViews.has(metric)) timelineViews.set(metric, {...domain});
-    const view = timelineViews.get(metric);
+    timelineDomains.set(chartKey, domain);
+    if (!timelineViews.has(chartKey)) timelineViews.set(chartKey, {...domain});
+    const view = timelineViews.get(chartKey);
     const width = 640, height = 220, left = 56, right = 16, top = 16, bottom = 36;
     const plotWidth = width - left - right, plotHeight = height - top - bottom;
     const xSpan = view.xMax - view.xMin, ySpan = view.yMax - view.yMin;
     const x = elapsed => left + (elapsed - view.xMin) / xSpan * plotWidth;
     const y = value => top + plotHeight - (value - view.yMin) / ySpan * plotHeight;
-    const clipId = `${metric}-plot-clip`;
+    const clipId = `${chartKey}-plot-clip`;
     const defs = svgElement('defs');
     const clip = svgElement('clipPath', {id: clipId});
     clip.append(svgElement('rect', {x: left, y: top, width: plotWidth, height: plotHeight}));
@@ -3557,9 +3603,9 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
     const plot = svgElement('g', {'clip-path': `url(#${clipId})`});
     items.forEach(item => {
       const {result, index, points} = item;
-      const key = seriesKey(metric, index);
+      const key = seriesKey(chartKey, index);
       if (hidden.has(key)) return;
-      const label = `${result.operation}: ${resultLabel(result)} ${metricNames[metric]}`;
+      const label = `${category.label}: ${resultLabel(result)} ${metricNames[metric]}`;
       const attributes = {
         class: 'timeline-series', 'data-series-key': key,
         tabindex: '0', role: 'img', 'aria-label': label,
@@ -3582,8 +3628,8 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
     });
     svg.append(plot);
     items.forEach(({result, index}) => {
-      const key = seriesKey(metric, index);
-      const label = `${result.operation}: ${resultLabel(result)}`;
+      const key = seriesKey(chartKey, index);
+      const label = `${category.label}: ${resultLabel(result)}`;
       const button = element('button', 'legend-button', label);
       button.type = 'button';
       button.dataset.seriesKey = key;
@@ -3598,8 +3644,8 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
       legend.append(button);
     });
   }
-  const constrainTimelineView = (metric, candidate) => {
-    const domain = timelineDomains.get(metric);
+  const constrainTimelineView = (chartKey, candidate) => {
+    const domain = timelineDomains.get(chartKey);
     if (!domain) return null;
     const constrained = {...candidate};
     ['x', 'y'].forEach(axis => {
@@ -3615,12 +3661,13 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
     });
     return constrained;
   };
-  const resetTimeline = metric => {
-    timelineViews.delete(metric);
-    timelineDrags.delete(metric);
+  const resetTimeline = (category, metric) => {
+    const chartKey = `${category.elementId}-${metric}`;
+    timelineViews.delete(chartKey);
+    timelineDrags.delete(chartKey);
     hideTimelineTooltip();
     clearHighlight();
-    renderTimeline(metric);
+    renderTimeline(category, metric);
   };
   const timelinePoint = (svg, event) => {
     const rect = svg.getBoundingClientRect();
@@ -3629,12 +3676,13 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
       y: (event.clientY - rect.top) / rect.height * 220,
     };
   };
-  const bindTimelineNavigation = metric => {
-    const svg = byId(`${metric}-chart`);
+  const bindTimelineNavigation = (category, metric) => {
+    const chartKey = `${category.elementId}-${metric}`;
+    const svg = byId(`${chartKey}-chart`);
     const left = 56, right = 16, top = 16, bottom = 36;
     const plotWidth = 640 - left - right, plotHeight = 220 - top - bottom;
     svg.addEventListener('wheel', event => {
-      const view = timelineViews.get(metric);
+      const view = timelineViews.get(chartKey);
       if (!view) return;
       event.preventDefault();
       hideTimelineTooltip();
@@ -3650,17 +3698,17 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
         yMin: anchorY - (anchorY - view.yMin) * factor,
         yMax: anchorY + (view.yMax - anchorY) * factor,
       };
-      timelineViews.set(metric, constrainTimelineView(metric, next));
-      renderTimeline(metric);
+      timelineViews.set(chartKey, constrainTimelineView(chartKey, next));
+      renderTimeline(category, metric);
     }, {passive: false});
 
     svg.addEventListener('pointerdown', event => {
-      const view = timelineViews.get(metric);
+      const view = timelineViews.get(chartKey);
       if (event.button !== 0 || !view) return;
       event.preventDefault();
       hideTimelineTooltip();
       clearHighlight();
-      timelineDrags.set(metric, {
+      timelineDrags.set(chartKey, {
         pointerId: event.pointerId,
         startX: event.clientX,
         startY: event.clientY,
@@ -3669,7 +3717,7 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
       if (svg.setPointerCapture) svg.setPointerCapture(event.pointerId);
     });
     svg.addEventListener('pointermove', event => {
-      const drag = timelineDrags.get(metric);
+      const drag = timelineDrags.get(chartKey);
       if (!drag || drag.pointerId !== event.pointerId) return;
       event.preventDefault();
       const rect = svg.getBoundingClientRect();
@@ -3685,28 +3733,30 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
         yMin: drag.view.yMin + offsetY,
         yMax: drag.view.yMax + offsetY,
       };
-      timelineViews.set(metric, constrainTimelineView(metric, next));
-      renderTimeline(metric);
+      timelineViews.set(chartKey, constrainTimelineView(chartKey, next));
+      renderTimeline(category, metric);
     });
     const stopDrag = event => {
-      const drag = timelineDrags.get(metric);
+      const drag = timelineDrags.get(chartKey);
       if (!drag || drag.pointerId !== event.pointerId) return;
-      timelineDrags.delete(metric);
+      timelineDrags.delete(chartKey);
       if (svg.hasPointerCapture && svg.hasPointerCapture(event.pointerId)) {
         svg.releasePointerCapture(event.pointerId);
       }
     };
     svg.addEventListener('pointerup', stopDrag);
     svg.addEventListener('pointercancel', stopDrag);
-    svg.addEventListener('dblclick', () => resetTimeline(metric));
+    svg.addEventListener('dblclick', () => resetTimeline(category, metric));
     svg.addEventListener('keydown', event => {
       if (event.key === '0') {
         event.preventDefault();
-        resetTimeline(metric);
+        resetTimeline(category, metric);
       }
     });
   };
-  Object.keys(metricNames).forEach(bindTimelineNavigation);
+  categories.forEach(category => {
+    Object.keys(metricNames).forEach(metric => bindTimelineNavigation(category, metric));
+  });
 
   function detailSection(title, entries) {
     const section = element('section', 'detail-section');
@@ -3833,62 +3883,64 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
     renderAll();
   }
   function renderTotals() {
-    const body = byId('totals-body');
     hideResult();
-    clearNode(body);
-    const items = selectedResults();
-    if (!items.length) {
-      const row = document.createElement('tr');
-      const cell = element('td', 'empty', 'No results for this archive type');
-      cell.colSpan = 10;
-      row.append(cell);
-      body.append(row);
-      return;
-    }
-    items.forEach((result, index) => {
-      const row = document.createElement('tr');
-      if (index > 0 && ((result.operation !== items[index - 1].operation) || (items[index - 1].tool == "zarc create" && result.tool == "zarc export"))) {
-        row.classList.add('operation-separator');
-      }
-      if (result.status === 'failed') {
-        row.classList.add('failure-row');
-        bindResultPopup(row, result);
-      }
-      const values = [
-        result.operation, result.label, result.tool,
-        formatOptional(result.totalCpuSeconds, ' s', 3),
-        formatOptional(fastestWallSeconds(result), ' s', 3),
-        formatOptional(result.averageCpuPercent, ' %', 1),
-        formatBytes(result.peakRssBytes),
-      ];
-      values.forEach(value => row.append(element('td', '', value)));
-      for (const [factor, label] of [
-        [result.timeFactor, 'zarc fastest execution time compared with native'],
-        [result.ramFactor, 'zarc peak RSS compared with native'],
-      ]) {
-        const cell = document.createElement('td');
-        const value = typeof factor === 'number' && Number.isFinite(factor) ? factor : null;
-        cell.textContent = value === null ? '—' : `${value.toFixed(2)}×`;
-        cell.setAttribute(
-          'aria-label',
-          `${label}: ${value === null ? 'not available' : `${value.toFixed(2)} times`}`,
-        );
-        if (value !== null) {
-          cell.className = value <= 1 ? 'comparison-better' : 'comparison-worse';
-        }
+    categories.forEach(category => {
+      const body = byId(`${category.elementId}-totals-body`);
+      clearNode(body);
+      const items = selectedResults().filter(result => resultCategory(result) === category.id);
+      if (!items.length) {
+        const row = document.createElement('tr');
+        const cell = element('td', 'empty', `No ${category.label.toLowerCase()} results for this archive type`);
+        cell.colSpan = 9;
         row.append(cell);
+        body.append(row);
+        return;
       }
-      row.append(element('td', '', String(result.status || 'unknown').toUpperCase()));
-      body.append(row);
+      items.forEach(result => {
+        const row = document.createElement('tr');
+        if (result.status === 'failed') {
+          row.classList.add('failure-row');
+          bindResultPopup(row, result);
+        }
+        const values = [
+          result.label, result.tool,
+          formatOptional(result.totalCpuSeconds, ' s', 3),
+          formatOptional(fastestWallSeconds(result), ' s', 3),
+          formatOptional(result.averageCpuPercent, ' %', 1),
+          formatBytes(result.peakRssBytes),
+        ];
+        values.forEach(value => row.append(element('td', '', value)));
+        for (const [factor, label] of [
+          [result.timeFactor, 'zarc fastest execution time compared with native'],
+          [result.ramFactor, 'zarc peak RSS compared with native'],
+        ]) {
+          const cell = document.createElement('td');
+          const value = typeof factor === 'number' && Number.isFinite(factor) ? factor : null;
+          cell.textContent = value === null ? '—' : `${value.toFixed(2)}×`;
+          cell.setAttribute(
+            'aria-label',
+            `${label}: ${value === null ? 'not available' : `${value.toFixed(2)} times`}`,
+          );
+          if (value !== null) {
+            cell.className = value <= 1 ? 'comparison-better' : 'comparison-worse';
+          }
+          row.append(cell);
+        }
+        row.append(element('td', '', String(result.status || 'unknown').toUpperCase()));
+        body.append(row);
+      });
     });
   }
   function renderAll() {
     renderBars();
-    Object.keys(metricNames).forEach(metric => renderTimeline(metric));
+    categories.forEach(category => {
+      Object.keys(metricNames).forEach(metric => renderTimeline(category, metric));
+    });
     renderTotals();
     const items = selectedResults();
-    const creations = items.filter(result => result.operation === 'create').length;
-    const extractions = items.filter(result => result.operation === 'extract').length;
+    const creations = items.filter(result => resultCategory(result) === 'create').length;
+    const extractions = items.filter(result => resultCategory(result) === 'extract').length;
+    const exports = items.filter(result => resultCategory(result) === 'export').length;
     const testdata = currentTestdata();
     const machine = currentMachine();
     if (testdata && machine) {
@@ -3903,7 +3955,7 @@ tbody tr.failure-row td:last-child { color: var(--error); font-weight: 750; }
       const runDate = testdata.date ? ` · Run date: ${testdata.date}` : '';
       runSubtitle.textContent = `${testdata.name || testdata.id} · ${formatBytes(testdata.sourceBytes)} source${files}${folders} · ${osName}${zarcVersion}${runDate}`;
       const formatLabel = currentFormat === 'all' ? 'All archive types' : currentFormat;
-      summary.textContent = `${testdata.name || testdata.id} · ${formatLabel}: ${creations} creation and ${extractions} extraction results`;
+      summary.textContent = `${testdata.name || testdata.id} · ${formatLabel}: ${creations} creation, ${extractions} extraction and ${exports} exporting results`;
     } else {
       runSubtitle.textContent = 'No benchmark results recorded';
       summary.textContent = 'No benchmark results recorded';

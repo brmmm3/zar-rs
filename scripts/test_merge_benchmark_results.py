@@ -244,15 +244,25 @@ class MergeBenchmarkResultsTests(unittest.TestCase):
             benchmark._web_result_data(make_result("create", "zar", "zarc create")),
             benchmark._web_result_data(make_result("create", "zip", "native: zip")),
         ]
+        # Merged reports from older schema-2 payloads have no category field.
+        for item in results:
+            item.pop("category")
         ordered = sorted(results, key=merge.result_sort_key)
         self.assertEqual(
             [(item["operation"], item["format"], item["tool"]) for item in ordered],
             [
                 ("create", "zar", "zarc create"),
                 ("create", "zip", "native: zip"),
-                ("create", "zip", "zarc export"),
                 ("extract", "zip", "zarc"),
+                ("create", "zip", "zarc export"),
             ],
+        )
+        self.assertEqual(
+            [
+                benchmark.result_category(str(item["operation"]), str(item["tool"]))
+                for item in ordered
+            ],
+            ["create", "create", "extract", "export"],
         )
 
     def test_merge_adds_native_comparison_factors(self) -> None:
@@ -451,9 +461,12 @@ class MergeBenchmarkResultsTests(unittest.TestCase):
         self.assertIn("bindResultPopup(row, result);", updated)
         self.assertIn("if (row.dataset.commandline) {", updated)
         self.assertIn("if (failed) {", updated)
-        self.assertIn("#totals-body tr.operation-separator td", updated)
-        self.assertIn("result.operation !== items[index - 1].operation", updated)
-        self.assertIn("row.classList.add('operation-separator');", updated)
+        self.assertIn('id="export-chart"', updated)
+        self.assertIn('id="creation-cpu-chart"', updated)
+        self.assertIn('id="extraction-ram-chart"', updated)
+        self.assertIn('id="exporting-totals-body"', updated)
+        self.assertIn("result.tool === 'zarc export'", updated)
+        self.assertIn("? 'export' : (result.category || result.operation);", updated)
         self.assertNotIn('id="failure-popover"', updated)
 
     def test_merge_files_creates_missing_html_from_current_template(self) -> None:

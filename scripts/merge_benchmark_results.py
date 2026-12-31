@@ -327,20 +327,20 @@ def result_sort_key(result: dict[str, object]) -> tuple[object, ...]:
     operation = str(result.get("operation") or "")
     format_id = str(result.get("format") or "")
     tool = str(result.get("tool") or "")
+    category = benchmark.result_category(operation, tool)
     try:
         format_rank = benchmark.BENCHMARK_FORMATS.index(format_id)
     except ValueError:
         format_rank = len(benchmark.BENCHMARK_FORMATS)
     if format_id == "zar":
         format_rank = -1
-    if operation == "create":
-        phase = 2 if tool == "zarc export" else 0 if format_id == "zar" else 1
+    operation_rank = {"create": 0, "extract": 1, "export": 2}.get(category, 3)
+    if category == "create":
+        phase = 0 if format_id == "zar" else 1
         tool_rank = 1 if tool == "zarc create" else 0
-        operation_rank = 0
     else:
         phase = 0
-        tool_rank = 1 if tool == "zarc" else 0
-        operation_rank = 1 if operation == "extract" else 2
+        tool_rank = 1 if category == "extract" and tool == "zarc" else 0
     return (
         operation_rank, phase, format_rank, tool_rank,
         str(result.get("label") or ""), tool,

@@ -2768,11 +2768,22 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
                 "size-chart",
                 "create-chart",
                 "extract-chart",
-                "cpu-chart",
-                "ram-chart",
-                "cpu-legend",
-                "ram-legend",
-                "totals-body",
+                "export-chart",
+                "creation-cpu-chart",
+                "creation-ram-chart",
+                "creation-cpu-legend",
+                "creation-ram-legend",
+                "extraction-cpu-chart",
+                "extraction-ram-chart",
+                "extraction-cpu-legend",
+                "extraction-ram-legend",
+                "exporting-cpu-chart",
+                "exporting-ram-chart",
+                "exporting-cpu-legend",
+                "exporting-ram-legend",
+                "creation-totals-body",
+                "extraction-totals-body",
+                "exporting-totals-body",
                 "result-popover",
                 "timeline-popover",
             }.issubset(parser.ids)
@@ -2789,17 +2800,12 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
         self.assertIn("result.ramFactor", page)
         self.assertIn("comparison-better", page)
         self.assertIn("comparison-worse", page)
-        self.assertIn("cell.colSpan = 10", page)
-        self.assertIn(
-            "#totals-body tr.operation-separator td { border-top: 2px solid var(--accent); }",
-            page,
-        )
-        self.assertIn("items.forEach((result, index) => {", page)
-        self.assertIn(
-            "if (index > 0 && result.operation !== items[index - 1].operation) {",
-            page,
-        )
-        self.assertIn("row.classList.add('operation-separator');", page)
+        self.assertIn("cell.colSpan = 9", page)
+        self.assertIn("const resultCategory = result => result.tool === 'zarc export'", page)
+        self.assertIn("? 'export' : (result.category || result.operation);", page)
+        self.assertIn("const resultActionId = result =>", page)
+        self.assertIn("categories.forEach(category => {", page)
+        self.assertIn("row.classList.add('failure-row');", page)
         self.assertIn("const fastestWallSeconds = result =>", page)
         self.assertIn("formatOptional(fastestWallSeconds(result), ' s', 3)", page)
         self.assertIn("value <= 1 ? 'comparison-better' : 'comparison-worse'", page)
@@ -2862,8 +2868,9 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
             "@media (prefers-color-scheme: dark)",
             "renderBarChart('size-chart'",
             "Object.keys(metricNames).forEach",
-            "row.dataset.actionId = result.actionId",
-            "bindHighlight(row, 'actionId', result.actionId)",
+            "const actionId = resultActionId(result);",
+            "row.dataset.actionId = actionId;",
+            "bindHighlight(row, 'actionId', actionId)",
             "bindHighlight(node, 'seriesKey', key)",
             "'.timeline-series[data-series-key]'",
             "['Max y value'",
@@ -2879,6 +2886,57 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
         ):
             self.assertIn(text, page)
         self.assertNotIn("__WEB_", page)
+
+    def test_interactive_web_report_separates_exporting_category(self) -> None:
+        created = benchmark.Result(
+            "create", "zip", "native: zip", status="ok", seconds=[2.0]
+        )
+        direct = benchmark.Result(
+            "create", "zip", "zarc create", status="ok", seconds=[1.0]
+        )
+        exported = benchmark.Result(
+            "create", "zip", "zarc export", status="ok", seconds=[3.0]
+        )
+        extracted = benchmark.Result(
+            "extract", "zip", "zarc", status="ok", seconds=[0.5]
+        )
+        for index, result in enumerate((created, direct, exported, extracted), start=1):
+            result.memory_samples.append(
+                benchmark.MemorySample(0, 0.1, index * benchmark.MIB, index * 25.0)
+            )
+
+        page = benchmark.interactive_web_report(
+            [created, direct, exported], [extracted], 4 * benchmark.MIB
+        )
+        results = _web_payload(page)["machines"][0]["testdata"][0]["results"]
+
+        self.assertEqual(
+            [result["category"] for result in results],
+            ["create", "create", "export", "extract"],
+        )
+        self.assertEqual(results[2]["operation"], "create")
+        self.assertEqual(results[2]["tool"], "zarc export")
+        self.assertEqual(results[2]["actionId"], "export:zip")
+        for heading in (
+            "Creation times",
+            "Extraction times",
+            "Exporting times",
+            "Creation — CPU load",
+            "Creation — RAM usage",
+            "Extraction — CPU load",
+            "Extraction — RAM usage",
+            "Exporting — CPU load",
+            "Exporting — RAM usage",
+        ):
+            self.assertIn(f"<h3>{heading}</h3>", page)
+        for category in ("creation", "extraction", "exporting"):
+            self.assertIn(f'<h3 id="{category}-totals-heading">', page)
+            self.assertIn(f'id="{category}-totals-body"', page)
+        self.assertIn(
+            "const items = selectedResults().filter(result => resultCategory(result) === category.id);",
+            page,
+        )
+        self.assertNotIn('id="totals-body"', page)
 
     def test_interactive_web_report_sorts_machine_options_alphabetically(self) -> None:
         page = benchmark.interactive_web_report(
@@ -2933,7 +2991,7 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
             "<th>Status</th>",
             "if (result.status !== 'ok') return null;",
             "row.classList.add('failure-row')",
-            "row.dataset.actionId = result.actionId",
+            "row.dataset.actionId = actionId;",
             "const showResult = row =>",
             "const failed = Boolean(row.dataset.failureReason);",
             "if (failed) {",
@@ -3144,8 +3202,12 @@ class BenchmarkExtractCreateTests(unittest.TestCase):
             self.assertTrue(web.is_file())
             page = web.read_text(encoding="utf-8")
             self.assertIn('id="archive-format"', page)
-            self.assertIn('id="cpu-chart"', page)
-            self.assertIn('id="ram-chart"', page)
+            self.assertIn('id="creation-cpu-chart"', page)
+            self.assertIn('id="exporting-ram-chart"', page)
+            self.assertIn('id="export-chart"', page)
+            self.assertIn('id="exporting-totals-body"', page)
+            self.assertNotIn('id="cpu-chart"', page)
+            self.assertNotIn('id="ram-chart"', page)
             self.assertNotIn('id="read-chart"', page)
             self.assertNotIn('id="write-chart"', page)
             self.assertIn(
