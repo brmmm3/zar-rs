@@ -5,7 +5,7 @@ until a version is released.
 
 ## Unreleased
 
-## 0.22.0 - 2026-12-29
+## 0.22.0 - 2026-12-31
 
 ### Added
 
