@@ -1510,6 +1510,63 @@ class PackagingDispatchTests(unittest.TestCase):
         install.assert_called_once_with(formats)
         self.assertEqual(command.call_args.args[0][-2:], list(formats))
 
+    def test_x86_macos_builds_native_and_arm64_packages(self):
+        commands = []
+        with (
+            mock.patch.object(run_packaging.platform, "machine", return_value="x86_64"),
+            mock.patch.object(run_packaging, "require", side_effect=lambda name: f"/bin/{name}"),
+            mock.patch.object(
+                run_packaging,
+                "compiler_environment",
+                side_effect=[
+                    {
+                        "RUSTFLAGS": "-C target-cpu=x86-64",
+                        "CFLAGS": "-march=x86-64",
+                        "CXXFLAGS": "-march=x86-64",
+                    },
+                    {},
+                ],
+            ),
+            mock.patch.object(run_packaging, "packaging_environment", side_effect=lambda env: env.copy()),
+            mock.patch.object(run_packaging, "command", side_effect=lambda args, env=None: commands.append((args, env))),
+        ):
+            run_packaging.build_macos_packages(formats=("dmg",))
+
+        self.assertEqual(len(commands), 4)
+        self.assertEqual(commands[0][0][-1], "dmg")
+        self.assertEqual(commands[0][1]["RUSTFLAGS"], "-C target-cpu=x86-64")
+        self.assertEqual(commands[1][0], ["/bin/rustup", "target", "add", "aarch64-apple-darwin"])
+        self.assertIn("aarch64-apple-darwin", commands[2][0])
+        self.assertNotIn("RUSTFLAGS", commands[2][1])
+        self.assertNotIn("CFLAGS", commands[2][1])
+        self.assertNotIn("CXXFLAGS", commands[2][1])
+        self.assertEqual(commands[3][0][-1], "dmg")
+        self.assertEqual(commands[3][1]["ARCH"], "arm64")
+        self.assertEqual(commands[3][1]["SKIP_BUILD"], "1")
+        self.assertEqual(
+            commands[3][1]["BIN_DIR"],
+            str(run_packaging.ROOT / "target/aarch64-apple-darwin/release"),
+        )
+
+    def test_arm_macos_does_not_build_duplicate_arm64_packages(self):
+        commands = []
+        with (
+            mock.patch.object(run_packaging.platform, "machine", return_value="arm64"),
+            mock.patch.object(run_packaging, "require", return_value="/bin/cargo"),
+            mock.patch.object(run_packaging, "compiler_environment", return_value={}),
+            mock.patch.object(run_packaging, "packaging_environment", return_value={}),
+            mock.patch.object(
+                run_packaging,
+                "command",
+                side_effect=lambda args, env=None: commands.append((args, env)),
+            ),
+        ):
+            run_packaging.build_macos_packages(formats=("pkg",))
+
+        self.assertEqual(len(commands), 1)
+        self.assertEqual(commands[0][0][-1], "pkg")
+        self.assertEqual(commands[0][1]["ARCH"], "arm64")
+
     def test_linux_tool_setup_installs_only_selected_format_prerequisites(self):
         commands = []
         with (

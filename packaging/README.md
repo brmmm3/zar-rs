@@ -39,7 +39,8 @@ more package formats to build only those outputs. Linux accepts `deb`, `rpm`,
 `exe`. For example, `python3 scripts/run_packaging.py deb appimage` builds only
 those Linux formats. The Linux runner installs prerequisites only for the
 selected formats. The runner builds from the current checkout rather than
-reusing release assets; Windows may install Rust and Inno Setup.
+reusing release assets; Windows may install Rust and Inno Setup. On x86-64 macOS,
+the runner builds both x86-64 and arm64 packages.
 
 ## Updating package versions
 

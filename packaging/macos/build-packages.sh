@@ -42,10 +42,10 @@ VERSION="$(awk '
 ' "$ROOT/Cargo.toml")"
 BUNDLE_ID="io.github.brmmm3.Zarg"
 
-case "$(uname -m)" in
-    arm64) ARCH=arm64 ;;
-    x86_64) ARCH=x86_64 ;;
-    *) echo "unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+case "${ARCH:-$(uname -m)}" in
+    arm64 | aarch64) ARCH=arm64 ;;
+    x86_64 | amd64) ARCH=x86_64 ;;
+    *) echo "unsupported architecture: ${ARCH:-$(uname -m)}" >&2; exit 1 ;;
 esac
 
 WORK="$DIST/work-macos"
