@@ -298,6 +298,7 @@ compression pass.
 ```sh
 zarc create --self-extracting package docs/
 zarc create --self-extracting --sfx-stub /stubs/zarc-windows-x86_64.exe package.exe docs/
+zarc sfx backup.zar package-from-existing
 ./package --output ./unpacked
 ./package --overwrite --output ./unpacked
 ./package --password --output ./unpacked       # encrypted archive
@@ -311,6 +312,13 @@ magic bytes inside the executable. The current `zarc` is the default stub.
 Reusing an SFX file as a stub reuses only its original executable, not its old
 payload. `--overwrite` replaces the requested output only after the complete
 new SFX file has been validated.
+
+To wrap an **existing** ZAR without recompressing or modifying it, use
+`zarc sfx backup.zar package`. The command validates the source, copies its bytes
+unchanged into the SFX container, and leaves the source archive untouched.
+Packaging an encrypted archive does not require its password; the password is
+only needed when running the resulting executable. The same `--sfx-stub` and
+`--overwrite` options are accepted.
 
 An SFX executable is specific to its operating system and CPU architecture;
 there is no universal Windows/Linux/macOS executable. The target stub must be

@@ -341,6 +341,29 @@ pub(crate) enum Command {
     },
 
     #[command(
+        about = "Wrap an existing ZAR archive in a self-extracting executable",
+        long_about = "Validate an existing ZAR archive and copy it unchanged into a platform-specific self-extracting executable. The source archive is not modified and no archive password is required for packaging.\n\n\
+            USAGE EXAMPLES:\n  \
+              zarc sfx backup.zar package\n  \
+              zarc sfx backup.zar package.exe --sfx-stub /stubs/zarc-windows-x86_64.exe\n  \
+              zarc sfx backup.zar package --overwrite"
+    )]
+    Sfx {
+        #[arg(value_name = "ARCHIVE", help = "Existing ZAR archive to wrap")]
+        archive: String,
+        #[arg(value_name = "OUTPUT", help = "Target self-extracting executable path")]
+        output: PathBuf,
+        #[arg(
+            long,
+            value_name = "PATH",
+            help = "Use a specific zarc SFX stub built for the target OS and CPU architecture"
+        )]
+        sfx_stub: Option<PathBuf>,
+        #[arg(long, help = "Replace the output executable if it already exists")]
+        overwrite: bool,
+    },
+
+    #[command(
         about = "Convert external archives to ZAR",
         long_about = "Convert supported external archives into separate ZAR archives. INPUTS may be archive files or folders; folders are scanned one level deep.\n\n\
             The optional fnmatch --filter is matched against source filenames; by default all \

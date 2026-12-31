@@ -1787,6 +1787,33 @@ fn execute(cli: Cli) -> Result<u8, Box<dyn std::error::Error>> {
             }
             Ok(0)
         }
+        Command::Sfx {
+            archive,
+            output,
+            sfx_stub,
+            overwrite,
+        } => {
+            let report = check_archive_with_recovery_and_passwords(
+                &archive,
+                false,
+                &PasswordSet::default(),
+            )?;
+            let stub = match sfx_stub {
+                Some(path) => path,
+                None => std::env::current_exe()?,
+            };
+            let info =
+                write_self_extracting_archive(&output, Path::new(&archive), &stub, overwrite)?;
+            println!(
+                "Created {} from {} commit(s); stub: {}, embedded ZAR: {}",
+                output.display(),
+                report.commits,
+                display_size(info.stub_size),
+                display_size(info.archive_size)
+            );
+            println!("Time: {}", format_duration(start.elapsed()));
+            Ok(0)
+        }
         Command::Convert {
             inputs,
             import_password_for,
