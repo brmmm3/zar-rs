@@ -432,7 +432,7 @@ pub fn create_archive_with_commit_details_and_input_passwords(
     })
 }
 
-fn publish_new_archive(source: &Path, destination: &Path) -> io::Result<()> {
+pub(super) fn publish_new_archive(source: &Path, destination: &Path) -> io::Result<()> {
     #[cfg(any(target_os = "android", target_os = "linux"))]
     {
         use std::ffi::CString;

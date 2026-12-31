@@ -248,6 +248,8 @@ Options:
 - `--password`: prompt without echo; encrypt ZAR headers/data, direct ZIP/7z entries, or RAR data and headers.
 - `--password-stdin`: encrypt using the first line from redirected standard input.
 - `--overwrite`: replace the target archive if it already exists.
+- `--self-extracting`: create a platform-specific executable containing the ZAR archive.
+- `--sfx-stub PATH`: use a specific SFX-capable `zarc` executable as the stub instead of the running executable; requires `--self-extracting`.
 - `--metadata`: record supported platform-specific owner, group, and
   permission metadata.
 - `--modification-time`, `--mt`: record each entry's modification time.
@@ -290,6 +292,45 @@ unmatched parent directories to the filtered output.
 The scanner deduplicates identical content within the created commit. Some
 already-compressed formats and media types are stored without another
 compression pass.
+
+### Create a self-extracting archive
+
+```sh
+zarc create --self-extracting package docs/
+zarc create --self-extracting --sfx-stub /stubs/zarc-windows-x86_64.exe package.exe docs/
+./package --output ./unpacked
+./package --overwrite --output ./unpacked
+./package --password --output ./unpacked       # encrypted archive
+```
+
+`--self-extracting` first creates a normal single-commit ZAR, then publishes
+`stub + ZAR + 40-byte trailer` atomically. The trailer records the stub size,
+archive offset and size, format version, and magic; the stub does not search for
+magic bytes inside the executable. The current `zarc` is the default stub.
+`--sfx-stub` can select another SFX-capable `zarc` build for cross-creation.
+Reusing an SFX file as a stub reuses only its original executable, not its old
+payload. `--overwrite` replaces the requested output only after the complete
+new SFX file has been validated.
+
+An SFX executable is specific to its operating system and CPU architecture;
+there is no universal Windows/Linux/macOS executable. The target stub must be
+built for that target. Linux executables have the same runtime dependencies as
+the selected `zarc` build (use a musl/static build when static distribution is
+required). Appended data invalidates existing executable signatures, so sign
+Windows and macOS outputs **after** assembly; macOS distribution also requires
+the usual notarization process.
+
+At startup, the stub copies the embedded ZAR to a private temporary file and
+uses the normal `zarc extract` implementation. Its arguments are the extract
+arguments with the archive positional argument omitted. Extraction defaults to
+the current directory, rejects existing files, and does not restore symlinks,
+devices, or metadata unless the corresponding extract options are supplied.
+Use `--overwrite` (or `--existing overwrite`) to replace files and `--password` or
+`--password-stdin` for encrypted archives. SFX extraction requires every
+commit to be unlocked; it never silently extracts a partial encrypted view.
+Normal archive path, symlink-target, collision, frame, and resource-limit
+checks still apply. Temporary storage approximately equal to the embedded ZAR
+size is required. Only run SFX executables from sources you trust.
 
 ### Convert external archives
 

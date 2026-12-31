@@ -38,6 +38,22 @@ where
         .unwrap()
 }
 
+fn with_input<I, S>(program: &Path, args: I, input: &[u8]) -> Output
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    child.wait_with_output().unwrap()
+}
+
 #[test]
 fn diff_reports_commit_changes_and_reverse_sizes() {
     let directory = TestDirectory::new();
@@ -1422,4 +1438,171 @@ fn cli_process_reports_help_and_error_exit_codes() {
             .unwrap()
             .contains(expected_message)
     );
+}
+
+#[test]
+fn cli_self_extracting_round_trip_and_existing_policy() {
+    let temp = TestDirectory::new();
+    let source = temp.path().join("input.txt");
+    let package = temp
+        .path()
+        .join(format!("package{}", std::env::consts::EXE_SUFFIX));
+    let destination = temp.path().join("output");
+    std::fs::write(&source, b"sfx payload").unwrap();
+    let created = zarc([
+        OsStr::new("--no-config"),
+        OsStr::new("create"),
+        OsStr::new("--self-extracting"),
+        OsStr::new("--no-progress"),
+        package.as_os_str(),
+        source.as_os_str(),
+    ]);
+    assert!(created.status.success(), "{created:?}");
+    let info = zarlib::operations::read_sfx_archive(&package)
+        .unwrap()
+        .expect("SFX trailer");
+    assert_eq!(
+        info.stub_size,
+        std::fs::metadata(env!("CARGO_BIN_EXE_zarc")).unwrap().len()
+    );
+
+    let extracted = Command::new(&package)
+        .arg("--no-config")
+        .arg("--no-progress")
+        .arg("--output")
+        .arg(&destination)
+        .output()
+        .unwrap();
+    assert!(extracted.status.success(), "{extracted:?}");
+    assert_eq!(
+        std::fs::read(destination.join("input.txt")).unwrap(),
+        b"sfx payload"
+    );
+
+    let rejected = Command::new(&package)
+        .arg("--no-config")
+        .arg("--output")
+        .arg(&destination)
+        .output()
+        .unwrap();
+    assert!(!rejected.status.success(), "{rejected:?}");
+    std::fs::write(destination.join("input.txt"), b"changed").unwrap();
+    let overwritten = Command::new(&package)
+        .arg("--no-config")
+        .arg("--no-progress")
+        .arg("--overwrite")
+        .arg("--output")
+        .arg(&destination)
+        .output()
+        .unwrap();
+    assert!(overwritten.status.success(), "{overwritten:?}");
+    assert_eq!(
+        std::fs::read(destination.join("input.txt")).unwrap(),
+        b"sfx payload"
+    );
+
+    let before = std::fs::read(&package).unwrap();
+    let duplicate = zarc([
+        OsStr::new("--no-config"),
+        OsStr::new("create"),
+        OsStr::new("--self-extracting"),
+        package.as_os_str(),
+        source.as_os_str(),
+    ]);
+    assert!(!duplicate.status.success(), "{duplicate:?}");
+    assert_eq!(std::fs::read(&package).unwrap(), before);
+
+    let replaced = zarc([
+        OsStr::new("--no-config"),
+        OsStr::new("create"),
+        OsStr::new("--self-extracting"),
+        OsStr::new("--sfx-stub"),
+        OsStr::new(env!("CARGO_BIN_EXE_zarc")),
+        OsStr::new("--overwrite"),
+        OsStr::new("--no-progress"),
+        package.as_os_str(),
+        source.as_os_str(),
+    ]);
+    assert!(replaced.status.success(), "{replaced:?}");
+    assert!(
+        zarlib::operations::read_sfx_archive(&package)
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn cli_self_extracting_requires_password_and_rejects_corruption() {
+    let temp = TestDirectory::new();
+    let source = temp.path().join("secret.txt");
+    let package = temp
+        .path()
+        .join(format!("secret{}", std::env::consts::EXE_SUFFIX));
+    std::fs::write(&source, b"encrypted sfx payload").unwrap();
+    let created = with_input(
+        Path::new(env!("CARGO_BIN_EXE_zarc")),
+        vec![
+            OsStr::new("--no-config"),
+            OsStr::new("create"),
+            OsStr::new("--self-extracting"),
+            OsStr::new("--password-stdin"),
+            OsStr::new("--no-progress"),
+            package.as_os_str(),
+            source.as_os_str(),
+        ],
+        b"test password\n",
+    );
+    assert!(created.status.success(), "{created:?}");
+    assert!(!String::from_utf8_lossy(&created.stdout).contains("test password"));
+    assert!(!String::from_utf8_lossy(&created.stderr).contains("test password"));
+
+    let rejected = temp.path().join("rejected");
+    let locked = Command::new(&package)
+        .arg("--no-config")
+        .arg("--output")
+        .arg(&rejected)
+        .output()
+        .unwrap();
+    assert!(!locked.status.success(), "{locked:?}");
+    assert!(!rejected.join("secret.txt").exists());
+
+    let destination = temp.path().join("output");
+    let extracted = with_input(
+        &package,
+        vec![
+            OsStr::new("--no-config"),
+            OsStr::new("--password-stdin"),
+            OsStr::new("--no-progress"),
+            OsStr::new("--output"),
+            destination.as_os_str(),
+        ],
+        b"test password\n",
+    );
+    assert!(extracted.status.success(), "{extracted:?}");
+    assert_eq!(
+        std::fs::read(destination.join("secret.txt")).unwrap(),
+        b"encrypted sfx payload"
+    );
+
+    let info = zarlib::operations::read_sfx_archive(&package)
+        .unwrap()
+        .unwrap();
+    let corrupted_package = temp.path().join("corrupted-package");
+    std::fs::copy(&package, &corrupted_package).unwrap();
+    use std::io::{Seek, SeekFrom};
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&corrupted_package)
+        .unwrap();
+    file.seek(SeekFrom::Start(info.archive_offset)).unwrap();
+    file.write_all(b"NOPE").unwrap();
+    drop(file);
+    let corrupted = Command::new(&corrupted_package)
+        .arg("--no-config")
+        .arg("--output")
+        .arg(temp.path().join("corrupted"))
+        .output()
+        .unwrap();
+    assert!(!corrupted.status.success(), "{corrupted:?}");
+    assert!(String::from_utf8_lossy(&corrupted.stderr).contains("embedded"));
 }

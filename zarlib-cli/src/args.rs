@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
@@ -129,23 +130,28 @@ pub(crate) fn command_with_version_banner() -> clap::Command {
 
 /// Parses the process arguments; subcommand help also shows the version banner.
 pub(crate) fn parse_from_env() -> Result<Cli, clap::Error> {
+    parse_from(std::env::args_os().collect())
+}
+
+/// Parses supplied arguments, including synthetic arguments for SFX startup.
+pub(crate) fn parse_from(arguments: Vec<OsString>) -> Result<Cli, clap::Error> {
     #[cfg(windows)]
     {
         let parser = std::thread::Builder::new()
             .name("zarc-argument-parser".to_owned())
             .stack_size(4 * 1024 * 1024)
-            .spawn(parse_from_env_inner)
+            .spawn(move || parse_from_inner(arguments))
             .map_err(|error| clap::Error::raw(clap::error::ErrorKind::Io, error.to_string()))?;
         parser
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     }
     #[cfg(not(windows))]
-    parse_from_env_inner()
+    parse_from_inner(arguments)
 }
 
-fn parse_from_env_inner() -> Result<Cli, clap::Error> {
-    crate::config::parse(std::env::args_os(), || {
+fn parse_from_inner(arguments: Vec<OsString>) -> Result<Cli, clap::Error> {
+    crate::config::parse(arguments, || {
         let mut paths = vec![std::env::current_dir()?.join("zarc.json")];
         if let Some(directory) = dirs::config_dir() {
             paths.push(directory.join("zarc.json"));
@@ -192,6 +198,7 @@ pub(crate) enum Command {
               zarc create --special-files archive.zar /dev/\n  \
                 zarc create --verbose archive.zar source/\n  \
               zarc create --overwrite archive.zar updated_source/\n  \
+              zarc create --self-extracting package docs/\n  \
               zarc create --include-file '*.rs' --exclude-folder target archive.zar src/"
     )]
     Create {
@@ -264,6 +271,18 @@ pub(crate) enum Command {
         filelist: Vec<PathBuf>,
         #[arg(long, help = "Replace the target archive if it already exists")]
         overwrite: bool,
+        #[arg(
+            long,
+            help = "Create a self-extracting executable using the current zarc as the platform stub"
+        )]
+        self_extracting: bool,
+        #[arg(
+            long,
+            value_name = "PATH",
+            requires = "self_extracting",
+            help = "Use a specific zarc SFX stub built for the target OS and CPU architecture"
+        )]
+        sfx_stub: Option<PathBuf>,
         #[arg(long, help = "Suppress progress bars and transfer summaries")]
         no_progress: bool,
         #[arg(
@@ -1176,6 +1195,8 @@ pub(crate) enum Command {
         exclude_folders: Vec<String>,
         #[arg(long, value_name = "PATH", action = clap::ArgAction::Append, help = "Read include/exclude fnmatch patterns from a text file; prefix excluded patterns with '-'")]
         filelist: Vec<PathBuf>,
+        #[arg(skip)]
+        require_complete: bool,
     },
     #[command(
         about = "Export a ZAR archive to ZIP, 7z, RAR, or TAR",
