@@ -280,7 +280,7 @@ pub(crate) enum Command {
             long,
             value_name = "PATH",
             requires = "self_extracting",
-            help = "Use a specific zarc SFX stub built for the target OS and CPU architecture"
+            help = "Use a specific SFX stub (zarc-sfx or zarc) built for the target OS and CPU architecture"
         )]
         sfx_stub: Option<PathBuf>,
         #[arg(long, help = "Suppress progress bars and transfer summaries")]
@@ -345,7 +345,7 @@ pub(crate) enum Command {
         long_about = "Validate an existing ZAR archive and copy it unchanged into a platform-specific self-extracting executable. The source archive is not modified and no archive password is required for packaging.\n\n\
             USAGE EXAMPLES:\n  \
               zarc sfx backup.zar package\n  \
-              zarc sfx backup.zar package.exe --sfx-stub /stubs/zarc-windows-x86_64.exe\n  \
+              zarc sfx backup.zar package.exe --sfx-stub /zarlib-sfx/zarc-windows-x86_64.exe\n  \
               zarc sfx backup.zar package --overwrite"
     )]
     Sfx {
@@ -356,7 +356,7 @@ pub(crate) enum Command {
         #[arg(
             long,
             value_name = "PATH",
-            help = "Use a specific zarc SFX stub built for the target OS and CPU architecture"
+            help = "Use a specific SFX stub (zarc-sfx or zarc) built for the target OS and CPU architecture"
         )]
         sfx_stub: Option<PathBuf>,
         #[arg(long, help = "Replace the output executable if it already exists")]

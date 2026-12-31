@@ -297,7 +297,7 @@ compression pass.
 
 ```sh
 zarc create --self-extracting package docs/
-zarc create --self-extracting --sfx-stub /stubs/zarc-windows-x86_64.exe package.exe docs/
+zarc create --self-extracting --sfx-stub /zarlib-sfx/zarc-windows-x86_64.exe package.exe docs/
 zarc sfx backup.zar package-from-existing
 ./package --output ./unpacked
 ./package --overwrite --output ./unpacked
@@ -307,7 +307,8 @@ zarc sfx backup.zar package-from-existing
 `--self-extracting` first creates a normal single-commit ZAR, then publishes
 `stub + ZAR + 40-byte trailer` atomically. The trailer records the stub size,
 archive offset and size, format version, and magic; the stub does not search for
-magic bytes inside the executable. The current `zarc` is the default stub.
+magic bytes inside the executable. Creation prefers a sibling `zarc-sfx`
+minimal stub when available and falls back to the full `zarc` executable.
 `--sfx-stub` can select another SFX-capable `zarc` build for cross-creation.
 Reusing an SFX file as a stub reuses only its original executable, not its old
 payload. `--overwrite` replaces the requested output only after the complete
@@ -329,8 +330,10 @@ Windows and macOS outputs **after** assembly; macOS distribution also requires
 the usual notarization process.
 
 At startup, the stub copies the embedded ZAR to a private temporary file and
-uses the normal `zarc extract` implementation. Its arguments are the extract
-arguments with the archive positional argument omitted. Extraction defaults to
+uses native ZAR operations only; foreign archive formats are not accepted.
+Case-insensitive `extract`, `info`, and `list` commands are available (with
+`e`/`x`, `i`, and `l` aliases), and omitting the command extracts by default.
+There is no positional archive argument. Extraction defaults to
 the current directory, rejects existing files, and does not restore symlinks,
 devices, or metadata unless the corresponding extract options are supplied.
 Use `--overwrite` (or `--existing overwrite`) to replace files and `--password` or
@@ -338,7 +341,9 @@ Use `--overwrite` (or `--existing overwrite`) to replace files and `--password` 
 commit to be unlocked; it never silently extracts a partial encrypted view.
 Normal archive path, symlink-target, collision, frame, and resource-limit
 checks still apply. Temporary storage approximately equal to the embedded ZAR
-size is required. Only run SFX executables from sources you trust.
+size is required. Only run SFX executables from sources you trust. See
+[`zarlib-sfx/README.md`](../zarlib-sfx/README.md) for the minimal stub's build instructions
+and supported option subset.
 
 ### Convert external archives
 

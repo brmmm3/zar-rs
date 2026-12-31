@@ -1,0 +1,17 @@
+[package]
+name = "zarc-sfx"
+description = "Minimal ZAR-only self-extracting archive stub"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "zarc-sfx"
+path = "src/main.rs"
+
+[dependencies]
+rpassword = "8"
+tempfile = "3"
+zeroize.workspace = true
+zarlib = { path = "../zarlib", features = ["encryption"] }

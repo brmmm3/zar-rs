@@ -290,6 +290,19 @@ fn recheck_block_checksums(
     }
 }
 
+fn default_sfx_stub() -> io::Result<PathBuf> {
+    let current = std::env::current_exe()?;
+    let minimal = current
+        .parent()
+        .unwrap_or(Path::new("."))
+        .join(format!("zarc-sfx{}", std::env::consts::EXE_SUFFIX));
+    if minimal.is_file() && minimal != current {
+        Ok(minimal)
+    } else {
+        Ok(current)
+    }
+}
+
 fn main() -> ExitCode {
     let sfx_executable = match std::env::current_exe() {
         Ok(path) => match read_sfx_archive(&path) {
@@ -310,13 +323,37 @@ fn main() -> ExitCode {
         match tempfile::tempdir() {
             Ok(directory) => {
                 let archive = directory.path().join("embedded.zar");
-                let mut arguments = vec![
-                    OsString::from("zarc"),
-                    OsString::from("extract"),
-                    archive.as_os_str().to_owned(),
-                ];
-                for argument in std::env::args_os().skip(1) {
-                    if argument == "--overwrite" {
+                let mut user_arguments = std::env::args_os().skip(1).peekable();
+                let mut global_arguments = Vec::new();
+                while user_arguments
+                    .peek()
+                    .is_some_and(|argument| *argument == "--no-config")
+                {
+                    global_arguments.push(user_arguments.next().expect("peeked argument"));
+                }
+                let mut command = OsString::from("extract");
+                if let Some(first) = user_arguments.peek() {
+                    match first.to_string_lossy().to_ascii_lowercase().as_str() {
+                        "extract" | "e" | "x" => {
+                            let _ = user_arguments.next();
+                        }
+                        "info" | "i" => {
+                            command = OsString::from("info");
+                            let _ = user_arguments.next();
+                        }
+                        "list" | "l" => {
+                            command = OsString::from("list");
+                            let _ = user_arguments.next();
+                        }
+                        _ => {}
+                    }
+                }
+                let mut arguments = vec![OsString::from("zarc")];
+                arguments.extend(global_arguments);
+                arguments.push(command.clone());
+                arguments.push(archive.as_os_str().to_owned());
+                for argument in user_arguments {
+                    if command == "extract" && argument == "--overwrite" {
                         arguments.push(OsString::from("--existing"));
                         arguments.push(OsString::from("overwrite"));
                     } else {
@@ -342,14 +379,16 @@ fn main() -> ExitCode {
                     eprintln!("zarc: cannot read embedded archive: {error}");
                     return ExitCode::from(classify_exit_code(error.as_ref()));
                 }
-                let Command::Extract {
-                    require_complete, ..
-                } = &mut cli.command
-                else {
-                    eprintln!("zarc: internal SFX command error");
-                    return ExitCode::from(2);
-                };
-                *require_complete = true;
+                match &mut cli.command {
+                    Command::Extract {
+                        require_complete, ..
+                    } => *require_complete = true,
+                    Command::Info { .. } | Command::List { .. } => {}
+                    _ => {
+                        eprintln!("zarc: internal SFX command error");
+                        return ExitCode::from(2);
+                    }
+                }
             }
             match execute(cli) {
                 Ok(code) => ExitCode::from(code),
@@ -1646,7 +1685,7 @@ fn execute(cli: Cli) -> Result<u8, Box<dyn std::error::Error>> {
             if let Some(directory) = &sfx_directory {
                 let stub = match &sfx_stub {
                     Some(path) => path.clone(),
-                    None => std::env::current_exe()?,
+                    None => default_sfx_stub()?,
                 };
                 let info = write_self_extracting_archive(
                     Path::new(&archive),
@@ -1800,7 +1839,7 @@ fn execute(cli: Cli) -> Result<u8, Box<dyn std::error::Error>> {
             )?;
             let stub = match sfx_stub {
                 Some(path) => path,
-                None => std::env::current_exe()?,
+                None => default_sfx_stub()?,
             };
             let info =
                 write_self_extracting_archive(&output, Path::new(&archive), &stub, overwrite)?;

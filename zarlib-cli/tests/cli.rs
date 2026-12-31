@@ -1461,10 +1461,8 @@ fn cli_self_extracting_round_trip_and_existing_policy() {
     let info = zarlib::operations::read_sfx_archive(&package)
         .unwrap()
         .expect("SFX trailer");
-    assert_eq!(
-        info.stub_size,
-        std::fs::metadata(env!("CARGO_BIN_EXE_zarc")).unwrap().len()
-    );
+    assert!(info.stub_size > 0);
+    assert_eq!(info.archive_offset, info.stub_size);
 
     let extracted = Command::new(&package)
         .arg("--no-config")
@@ -1529,6 +1527,21 @@ fn cli_self_extracting_round_trip_and_existing_policy() {
             .unwrap()
             .is_some()
     );
+
+    for command in ["Info", "List"] {
+        let output = Command::new(&package)
+            .arg("--no-config")
+            .arg(command)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{command}: {output:?}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        if command == "Info" {
+            assert!(stdout.contains("commit 00000001"), "{stdout}");
+        } else {
+            assert!(stdout.contains("input.txt"), "{stdout}");
+        }
+    }
 }
 
 #[test]

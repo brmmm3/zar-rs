@@ -8051,6 +8051,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "zarc-sfx"
+version = "0.22.0"
+dependencies = [
+ "rpassword",
+ "tempfile",
+ "zarlib",
+ "zeroize",
+]
+
+[[package]]
 name = "zarclient"
 version = "0.22.0"
 dependencies = [
