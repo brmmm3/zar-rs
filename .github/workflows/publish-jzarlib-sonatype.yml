@@ -91,7 +91,7 @@ jobs:
       - name: Import Maven signing key
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
-          GPG_KEY_ID: ${{ secrets.GPG_KEY_ID }}
+          GPG_KEY_ID: ${{ vars.GPG_KEY_ID }}
         run: |
           if [[ -z "$GPG_PRIVATE_KEY" || -z "$GPG_KEY_ID" ]]; then
             echo "The GPG_PRIVATE_KEY and GPG_KEY_ID GitHub Actions secrets are required" >&2
