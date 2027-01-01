@@ -22,7 +22,7 @@ case "$OS" in
         JNI_PLATFORM=linux
         LIBRARY=libzarlib_jni.so
         CZARLIB=libczarlib.so
-        LINK_FLAGS="-shared -Wl,-rpath,\$ORIGIN/../../../../target/release"
+        LINK_FLAGS="-shared -Wl,-rpath,\$ORIGIN -Wl,-rpath,\$ORIGIN/../../../../target/release"
         ;;
     Darwin)
         JNI_PLATFORM=darwin

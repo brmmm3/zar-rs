@@ -88,19 +88,25 @@ Use `./bindings/jzarlib-jni/build-native.sh --skip-czarlib-build` to link agains
 existing release build of `czarlib` in `target/release`.
 
 The script builds `czarlib`, compiles the JNI C shim, and links it against the
-Rust shared library. Linux and macOS are supported by the build script. The
-default Java loader path is `target/native/libzarlib_jni.so` (or the platform
-equivalent) relative to the module working directory. Override it with
+Rust shared library. Linux and macOS use `build-native.sh`; Windows uses
+`build-native.ps1` from an MSVC developer environment. The default development
+loader path is `target/native/libzarlib_jni.so` (or the platform equivalent)
+relative to the module working directory. Override it with
 `-Dzar.jni.library=/absolute/path/to/the/JNI/library`.
-On macOS, the JNI library looks for `libczarlib.dylib` alongside itself or in
-the repository's `target/release` directory.
+
+When no development library is present, the loader extracts the platform's
+`czarlib` and JNI shim from the JAR's `native/` resources into a temporary
+directory and loads them in dependency order. On macOS, the JNI library also
+looks for `libczarlib.dylib` alongside itself or in the repository's
+`target/release` directory.
 
 ## Publishing to GitHub Packages
 
 The `Publish jzarlib to GitHub Packages` workflow publishes both Java bindings.
 Run it from the GitHub Actions tab with a stable release tag matching the
-versions in both Maven POM files. The workflow builds the native library and
-deploys the artifacts using the repository-scoped `GITHUB_TOKEN`.
+versions in both Maven POM files. The workflow builds both native libraries on
+Linux, Windows, and macOS, then deploys each Java artifact once from a final
+assemble job using the repository-scoped `GITHUB_TOKEN`.
 
 ## Publishing to Maven Central
 
@@ -150,8 +156,10 @@ To create a bundle without uploading it, run
 The normal `mvn deploy` without the profile still targets GitHub Packages and
 requires separate Maven credentials for server ID `github`.
 
-The JAR does not include the JNI shim or `czarlib`; consumers must provide
-both native libraries for their platform.
+Workflow-built JARs include the JNI shim and `czarlib` for Windows x86-64,
+Linux x86-64, and macOS x86-64 under `native/`. The runtime loader extracts the
+appropriate pair automatically; the development path and `zar.jni.library`
+override take precedence.
 
 ## API
 

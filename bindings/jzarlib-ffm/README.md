@@ -83,8 +83,9 @@ runtime enables native access for the FFM API.
 
 The `Publish jzarlib to GitHub Packages` workflow publishes both Java bindings.
 Run it from the GitHub Actions tab with a stable release tag matching the
-versions in both Maven POM files. The workflow builds the native library and
-deploys the artifacts using the repository-scoped `GITHUB_TOKEN`.
+versions in both Maven POM files. The workflow builds native libraries on
+Linux, Windows, and macOS, then deploys each Java artifact once from a final
+assemble job using the repository-scoped `GITHUB_TOKEN`.
 
 ## Publishing to Maven Central
 
