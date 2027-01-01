@@ -11,6 +11,11 @@ import org.zar.jarlib.ffm.ZarLibrary;
 public final class StreamingExample {
     private StreamingExample() {}
 
+    /**
+     * Runs the streaming archive example.
+     * @param args the archive, input, and output paths
+     * @throws Exception if an archive operation or I/O fails
+     */
     public static void main(String[] args) throws Exception {
         if (args.length != 3) {
             System.err.println("Usage: StreamingExample ARCHIVE INPUT OUTPUT");
