@@ -69,7 +69,7 @@ regex = { version = "1.13.1", default-features = false, features = ["std"] }
 rustyline = { version = "19", default-features = false }
 serde_json.workspace = true
 zeroize.workspace = true
-zarlib = { version = "0.22.0", path = "../zarlib", features = [
+zarlib = { version = "0.22.1", path = "../zarlib", features = [
     "archive-export",
     "foreign-archives",
     "encryption",

@@ -2,9 +2,14 @@ package org.zar.jarlib.ffm.examples;
 
 import org.zar.jarlib.ffm.ZarLibrary;
 
+/** Provides a small command-line interface to the JSON archive operations. */
 public final class ZarcExample {
     private ZarcExample() {}
 
+    /**
+     * Runs the requested command.
+     * @param args the command, archive path, and command-specific arguments
+     */
     public static void main(String[] args) {
         if (args.length == 1 && (args[0].equals("--help") || args[0].equals("-h"))) {
             usage();

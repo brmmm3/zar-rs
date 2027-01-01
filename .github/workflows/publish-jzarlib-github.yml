@@ -20,6 +20,9 @@ jobs:
   publish:
     name: Publish Maven artifacts
     runs-on: ubuntu-latest
+    environment:
+      name: github-packages
+      url: https://github.com/brmmm3/zar-rs/packages
     steps:
       - name: Validate release tag
         env:

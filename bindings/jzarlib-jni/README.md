@@ -126,9 +126,11 @@ token username and password in Maven's user `settings.xml` under server ID
 To publish both Java artifacts from GitHub Actions, run the
 `Publish jzarlib to Sonatype` workflow with a stable release tag matching both
 POM versions. Configure these repository Actions secrets:
-`CENTRAL_TOKEN_USERNAME`, `CENTRAL_TOKEN_PASSWORD`, `GPG_PRIVATE_KEY` (ASCII
-armored private key matching the configured signing-key fingerprint), and
-`GPG_PASSPHRASE`.
+`CENTRAL_TOKEN_USERNAME`, `CENTRAL_TOKEN_PASSWORD`, `GPG_PRIVATE_KEY` (the
+complete ASCII-armored private key, not base64 or a public key), `GPG_KEY_ID`
+(the fingerprint or long key ID matching that private key), and
+`GPG_PASSPHRASE`. Configure these as repository secrets or as secrets on the
+`sonatype` environment used by the workflow.
 
 Set those variables securely, then run from the repository root:
 

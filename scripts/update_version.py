@@ -159,18 +159,19 @@ def plan_updates(root: Path, version: str) -> dict[Path, str]:
                 text = toml_version(text, "package", version)
 
         def dependency(match: re.Match[str]) -> str:
-            line = match[0]
-            spec = next(iter(tomllib.loads(line.strip()).values()))
+            table = match[0]
+            spec = next(iter(tomllib.loads(table.strip()).values()))
             if (
                 "path" in spec
                 and "version" in spec
                 and (path.parent / spec["path"]).resolve() in local_directories
             ):
-                return replace_field(line, r'(\bversion\s*=\s*")[^"]+(")', version)
-            return line
+                return replace_field(table, r'(\bversion\s*=\s*")[^"]+(")', version)
+            return table
 
+        # Feature-rich inline dependency tables may span multiple lines.
         updated[path] = re.sub(
-            r"^[ \t]*[\w-]+[ \t]*=[ \t]*\{[^{}\r\n]*\}",
+            r"^[ \t]*[\w-]+[ \t]*=[ \t]*\{[^{}]*\}",
             dependency,
             text,
             flags=re.MULTILINE,
