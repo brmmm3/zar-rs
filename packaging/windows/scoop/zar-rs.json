@@ -6,12 +6,12 @@
     "architecture": {
         "64bit": {
             "url": "https://github.com/brmmm3/zar-rs/releases/download/0.22.0/zar-rs-windows-x86_64.zip",
-            "hash": "af3002569f571e1e33285fc26fc6000263c904784a99088a5586f6f320444452",
+            "hash": "946a38d817ee4eb4a9163c437dddd5858393bad5f6007b8dbb697676fdc4a5fa",
             "extract_dir": "zar-rs-windows-x86_64"
         },
         "arm64": {
             "url": "https://github.com/brmmm3/zar-rs/releases/download/0.22.0/zar-rs-windows-aarch64.zip",
-            "hash": "67c67cac25c5e4a48e9e4e1661e88fa595fd9e748702a2ac407df842e329c5a0",
+            "hash": "52f417b94796d033658ae185f02d21c6dbab66a9189a01098c2b5ba1c2a38c63",
             "extract_dir": "zar-rs-windows-aarch64"
         }
     },
