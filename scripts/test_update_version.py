@@ -164,6 +164,29 @@ class VersionUpdateTests(unittest.TestCase):
         )
         self.assertEqual(update_version.plan_updates(self.root, "3.2.1"), {})
 
+    def test_updates_multiline_local_dependency_versions(self):
+        expected_dependencies = {
+            "zarmount/Cargo.toml": ("zarlib",),
+            "zarmcp/Cargo.toml": ("czarlib", "zarlib"),
+            "zarlib-gui/Cargo.toml": ("zarlib",),
+            "zarlib-cli/Cargo.toml": ("zarlib",),
+            "apps/zcopy/Cargo.toml": ("zarlib",),
+        }
+        updates = update_version.plan_updates(self.root, "3.2.1")
+        for relative_path, names in expected_dependencies.items():
+            path = self.root / relative_path
+            with self.subTest(manifest=relative_path):
+                self.assertIn(path, updates)
+                original = path.read_text(encoding="utf-8")
+                before = tomllib.loads(original)
+                expected = tomllib.loads(original)
+                for name in names:
+                    dependency = before["dependencies"][name]
+                    self.assertIn("path", dependency)
+                    self.assertIn("version", dependency)
+                    expected["dependencies"][name]["version"] = "3.2.1"
+                self.assertEqual(tomllib.loads(updates[path]), expected)
+
     def test_dry_run_and_invalid_versions_do_not_modify_files(self):
         before = self.snapshot()
         result, warning = self.run_update("3.2.1", "--dry-run")
