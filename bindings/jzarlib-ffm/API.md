@@ -1,6 +1,6 @@
 # jzarlib-ffm Java API reference
 
-`org.zar.jarlib.ffm.ZarLibrary` is the Java 25+ Foreign Function & Memory API
+`org.zar.jarlib.ffm.ZarLibrary` is the Java 21+ Foreign Function & Memory API
 wrapper for `czarlib`. See the [package README](./README.md) for native library
 loading and build instructions, and the [C API reference](../czarlib/API.md)
 for complete operation request and response schemas.

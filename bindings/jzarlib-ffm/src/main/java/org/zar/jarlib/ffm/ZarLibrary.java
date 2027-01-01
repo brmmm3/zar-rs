@@ -21,7 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Java 25+ FFM binding to the czarlib JSON operation API. */
+/** Java 21+ FFM binding to the czarlib JSON operation API. */
 public final class ZarLibrary {
     /** Identifies the kind of progress reported by a native operation. */
     public enum ProgressEvent {
@@ -31,9 +31,14 @@ public final class ZarLibrary {
         ADVANCE,
         /** The estimated total amount of work is {@code value}. */
         TOTAL,
-        /** A new phase started; {@code message} names it and {@code value} is its total. */
+        /**
+         * A new phase started; {@code message} names it and {@code value} is its total.
+         */
         START_PHASE,
-        /** Progress reset for a phase; {@code message} names it and {@code value} is its total. */
+        /**
+         * Progress reset for a phase; {@code message} names it and {@code value} is its
+         * total.
+         */
         RESET_PHASE,
         /** An input summary whose {@code message} contains a JSON object. */
         INPUT_SUMMARY,
@@ -60,9 +65,10 @@ public final class ZarLibrary {
     public interface ProgressCallback {
         /**
          * Handles one progress event.
-         * @param event the event kind
+         * 
+         * @param event   the event kind
          * @param message the event message, which may be empty or contain JSON
-         * @param value the operation-dependent event value
+         * @param value   the operation-dependent event value
          * @throws Exception if callback processing fails and the operation should stop
          */
         void onProgress(ProgressEvent event, String message, long value) throws Exception;
@@ -73,6 +79,7 @@ public final class ZarLibrary {
     public interface CancellationCallback {
         /**
          * Returns whether cancellation was requested.
+         * 
          * @return {@code true} to cancel at the next I/O boundary
          * @throws Exception if callback processing fails and the operation should stop
          */
@@ -84,6 +91,7 @@ public final class ZarLibrary {
     public interface OverwriteCallback {
         /**
          * Chooses how to handle an existing output path.
+         * 
          * @param prompt the native overwrite prompt
          * @return the overwrite decision
          * @throws Exception if callback processing fails and the operation should stop
@@ -94,12 +102,14 @@ public final class ZarLibrary {
     /**
      * Groups optional operation callbacks. Callbacks may run concurrently on native
      * worker threads and must be thread-safe; any callback may be null.
-     * @param onProgress the progress callback, or null
-     * @param isCancelled the cooperative cancellation callback, or null
+     * 
+     * @param onProgress       the progress callback, or null
+     * @param isCancelled      the cooperative cancellation callback, or null
      * @param confirmOverwrite the overwrite callback, or null
      */
     public record ArchiveCallbacks(ProgressCallback onProgress, CancellationCallback isCancelled,
-            OverwriteCallback confirmOverwrite) {}
+            OverwriteCallback confirmOverwrite) {
+    }
 
     private static final AddressLayout ADDRESS = ValueLayout.ADDRESS;
     private static final Linker LINKER = Linker.nativeLinker();
@@ -112,12 +122,13 @@ public final class ZarLibrary {
             "czarlib_string_free",
             FunctionDescriptor.ofVoid(ADDRESS));
 
-    private ZarLibrary() {}
+    private ZarLibrary() {
+    }
 
     private static SymbolLookup loadLibrary() {
         String configured = System.getProperty("zar.library");
         Path library = configured == null || configured.isBlank()
-            ? Path.of("..", "..", "target", "release", System.mapLibraryName("czarlib"))
+                ? Path.of("..", "..", "target", "release", System.mapLibraryName("czarlib"))
                         .toAbsolutePath()
                 : Path.of(configured).toAbsolutePath();
         return SymbolLookup.libraryLookup(library, LIBRARY_ARENA);
@@ -136,13 +147,15 @@ public final class ZarLibrary {
 
     /**
      * A named archive entry read incrementally from a caller-owned stream.
-     * @param path the canonical archive-relative entry path
+     * 
+     * @param path   the canonical archive-relative entry path
      * @param stream the source stream, which remains owned by the caller
      */
     public record StreamInput(String path, InputStream stream) {
         /**
          * Validates a named stream input.
-         * @param path the canonical archive-relative entry path
+         * 
+         * @param path   the canonical archive-relative entry path
          * @param stream the source stream
          */
         public StreamInput {
@@ -153,10 +166,12 @@ public final class ZarLibrary {
 
     /**
      * Creates an archive in a seekable read/write channel from incremental inputs.
-     * The channel must be empty and positioned at zero. Resources remain caller-owned.
+     * The channel must be empty and positioned at zero. Resources remain
+     * caller-owned.
      * Options may be null or a JSON object accepted by czarlib.
-     * @param archive the empty read/write channel positioned at zero
-     * @param inputs the named entry streams to consume
+     * 
+     * @param archive     the empty read/write channel positioned at zero
+     * @param inputs      the named entry streams to consume
      * @param optionsJson the czarlib streaming options, or null for defaults
      * @throws ZarException if archive creation or the native FFM call fails
      */
@@ -166,11 +181,14 @@ public final class ZarLibrary {
     }
 
     /**
-     * Extracts one entry into a caller-owned output stream and returns its byte count.
-     * The archive channel must be readable and seekable. No resource is closed or flushed.
-     * @param archive the readable, seekable archive channel
-     * @param path the canonical archive-relative entry path
-     * @param output the destination stream
+     * Extracts one entry into a caller-owned output stream and returns its byte
+     * count.
+     * The archive channel must be readable and seekable. No resource is closed or
+     * flushed.
+     * 
+     * @param archive     the readable, seekable archive channel
+     * @param path        the canonical archive-relative entry path
+     * @param output      the destination stream
      * @param optionsJson the czarlib extraction options, or null for defaults
      * @return the number of extracted bytes
      * @throws ZarException if extraction or the native FFM call fails
@@ -183,8 +201,9 @@ public final class ZarLibrary {
     /**
      * Performs a bounded archive operation on an unchanged, caller-owned channel.
      * The channel position is not preserved; extraction requires max_total_size.
-     * @param archive the readable, seekable archive channel
-     * @param operation the bounded reader operation name
+     * 
+     * @param archive     the readable, seekable archive channel
+     * @param operation   the bounded reader operation name
      * @param optionsJson the reader options and limits
      * @return the operation's JSON response
      * @throws ZarException if the operation or native FFM call fails
@@ -195,40 +214,50 @@ public final class ZarLibrary {
     }
 
     /**
-     * Performs a bounded reader operation with progress and cooperative cancellation.
-     * Reported archive bytes include repeated reads; cancellation occurs at I/O boundaries.
-     * @param archive the readable, seekable archive channel
-     * @param operation the bounded reader operation name
+     * Performs a bounded reader operation with progress and cooperative
+     * cancellation.
+     * Reported archive bytes include repeated reads; cancellation occurs at I/O
+     * boundaries.
+     * 
+     * @param archive     the readable, seekable archive channel
+     * @param operation   the bounded reader operation name
      * @param optionsJson the reader options and limits
-     * @param callbacks optional progress and cancellation callbacks, or null;
-     *                  overwrite callbacks are not supported
+     * @param callbacks   optional progress and cancellation callbacks, or null;
+     *                    overwrite callbacks are not supported
      * @return the operation's JSON response
-     * @throws ZarException if the operation, a callback, or the native FFM call fails
+     * @throws ZarException if the operation, a callback, or the native FFM call
+     *                      fails
      */
     public static String inspectArchiveStream(SeekableByteChannel archive, String operation,
             String optionsJson, ArchiveCallbacks callbacks) throws ZarException {
         return StreamSupport.inspect(archive, operation, optionsJson, callbacks);
     }
 
-    /** A fresh bidirectional connection, owned and closed by the recovery operation. */
+    /**
+     * A fresh bidirectional connection, owned and closed by the recovery operation.
+     */
     public interface RecoveryConnection extends AutoCloseable {
         /**
          * Returns the connection's inbound stream.
+         * 
          * @return the stream from which the peer's bytes are read
          */
         InputStream input();
 
         /**
          * Returns the connection's outbound stream.
+         * 
          * @return the stream to which the peer's bytes are written
          */
         OutputStream output();
 
         /**
          * Closes this connection and its resources.
+         * 
          * @throws IOException if closing the connection fails
          */
-        @Override void close() throws IOException;
+        @Override
+        void close() throws IOException;
     }
 
     /** Creates fresh connections for initial transfer and reconnection attempts. */
@@ -236,6 +265,7 @@ public final class ZarLibrary {
     public interface RecoveryConnector {
         /**
          * Opens a new connection to the same authenticated peer.
+         * 
          * @return a fresh bidirectional connection
          * @throws IOException if the connection cannot be opened
          */
@@ -244,13 +274,15 @@ public final class ZarLibrary {
 
     /**
      * Configures recoverable stream reconnects.
-     * @param maxReconnects the maximum number of reconnect attempts
+     * 
+     * @param maxReconnects        the maximum number of reconnect attempts
      * @param reconnectDelayMillis the delay between attempts in milliseconds
      */
     public record StreamRecoveryOptions(int maxReconnects, long reconnectDelayMillis) {
         /**
          * Validates recovery options.
-         * @param maxReconnects the maximum number of reconnect attempts
+         * 
+         * @param maxReconnects        the maximum number of reconnect attempts
          * @param reconnectDelayMillis the delay between attempts in milliseconds
          * @throws IllegalArgumentException if either value is negative
          */
@@ -261,6 +293,7 @@ public final class ZarLibrary {
 
         /**
          * Returns the default of three reconnects with a 100 ms delay.
+         * 
          * @return the default recovery options
          */
         public static StreamRecoveryOptions defaults() {
@@ -295,7 +328,8 @@ public final class ZarLibrary {
 
         /**
          * Creates a classified recovery exception.
-         * @param kind the retryable failure classification
+         * 
+         * @param kind    the retryable failure classification
          * @param message the detail message
          */
         public RecoveryException(RecoveryErrorKind kind, String message) {
@@ -305,9 +339,10 @@ public final class ZarLibrary {
 
         /**
          * Creates a classified recovery exception with a cause.
-         * @param kind the retryable failure classification
+         * 
+         * @param kind    the retryable failure classification
          * @param message the detail message
-         * @param cause the underlying cause
+         * @param cause   the underlying cause
          */
         public RecoveryException(RecoveryErrorKind kind, String message, Throwable cause) {
             super(message, cause);
@@ -316,17 +351,21 @@ public final class ZarLibrary {
 
         /**
          * Returns the failure classification used to determine retry behavior.
+         * 
          * @return the retryable failure classification
          */
-        public RecoveryErrorKind kind() { return kind; }
+        public RecoveryErrorKind kind() {
+            return kind;
+        }
     }
 
     /**
      * Sends without closing the source; each connection is closed by the operation.
-     * @param source the caller-owned source stream
+     * 
+     * @param source    the caller-owned source stream
      * @param connector the factory for fresh peer connections
-     * @param options the reconnect limit and delay
-     * @throws IOException if transport, connector, or connection cleanup fails
+     * @param options   the reconnect limit and delay
+     * @throws IOException  if transport, connector, or connection cleanup fails
      * @throws ZarException if the native recovery operation fails
      */
     public static void sendRecoverableStream(InputStream source, RecoveryConnector connector,
@@ -336,9 +375,10 @@ public final class ZarLibrary {
 
     /**
      * Sends using the default recovery options without closing the source.
-     * @param source the caller-owned source stream
+     * 
+     * @param source    the caller-owned source stream
      * @param connector the factory for fresh peer connections
-     * @throws IOException if transport, connector, or connection cleanup fails
+     * @throws IOException  if transport, connector, or connection cleanup fails
      * @throws ZarException if the native recovery operation fails
      */
     public static void sendRecoverableStream(InputStream source, RecoveryConnector connector)
@@ -348,10 +388,11 @@ public final class ZarLibrary {
 
     /**
      * Receives without flushing or closing the destination.
+     * 
      * @param destination the caller-owned destination stream
-     * @param connector the factory for fresh peer connections
-     * @param options the reconnect limit and delay
-     * @throws IOException if transport, connector, or connection cleanup fails
+     * @param connector   the factory for fresh peer connections
+     * @param options     the reconnect limit and delay
+     * @throws IOException  if transport, connector, or connection cleanup fails
      * @throws ZarException if the native recovery operation fails
      */
     public static void receiveRecoverableStream(OutputStream destination, RecoveryConnector connector,
@@ -360,10 +401,12 @@ public final class ZarLibrary {
     }
 
     /**
-     * Receives using the default recovery options without flushing or closing the destination.
+     * Receives using the default recovery options without flushing or closing the
+     * destination.
+     * 
      * @param destination the caller-owned destination stream
-     * @param connector the factory for fresh peer connections
-     * @throws IOException if transport, connector, or connection cleanup fails
+     * @param connector   the factory for fresh peer connections
+     * @throws IOException  if transport, connector, or connection cleanup fails
      * @throws ZarException if the native recovery operation fails
      */
     public static void receiveRecoverableStream(OutputStream destination, RecoveryConnector connector)
@@ -373,15 +416,19 @@ public final class ZarLibrary {
 
     /**
      * A transport-direction identifier and its unsigned 32-bit block index.
-     * @param streamId the UUID representing the 16 raw stream ID bytes in network order
+     * 
+     * @param streamId   the UUID representing the 16 raw stream ID bytes in network
+     *                   order
      * @param blockIndex the unsigned 32-bit block index stored in a long
      */
     public record StreamBlockId(UUID streamId, long blockIndex) {
         /**
          * Validates a stream block checkpoint.
-         * @param streamId the stream identifier
+         * 
+         * @param streamId   the stream identifier
          * @param blockIndex the unsigned 32-bit block index stored in a long
-         * @throws IllegalArgumentException if the block index does not fit in 32 unsigned bits
+         * @throws IllegalArgumentException if the block index does not fit in 32
+         *                                  unsigned bits
          */
         public StreamBlockId {
             Objects.requireNonNull(streamId, "streamId");
@@ -391,7 +438,8 @@ public final class ZarLibrary {
     }
 
     /**
-     * Compressed transport over caller-owned streams. Close does not flush or close them.
+     * Compressed transport over caller-owned streams. Close does not flush or close
+     * them.
      * Calls are serialized and callbacks must not reenter this object.
      */
     public static final class CompressedStream implements AutoCloseable {
@@ -401,8 +449,11 @@ public final class ZarLibrary {
 
         /**
          * Creates a non-legacy compressed transport without resume checkpoints.
-         * @param input the caller-owned input stream, or null for a write-only transport
-         * @param output the caller-owned output stream, or null for a read-only transport
+         * 
+         * @param input  the caller-owned input stream, or null for a write-only
+         *               transport
+         * @param output the caller-owned output stream, or null for a read-only
+         *               transport
          * @throws ZarException if native transport creation fails
          */
         public CompressedStream(InputStream input, OutputStream output) throws ZarException {
@@ -410,12 +461,17 @@ public final class ZarLibrary {
         }
 
         /**
-         * Creates a compressed transport, optionally in legacy mode or at resume checkpoints.
-         * @param input the caller-owned input stream, or null for a write-only transport
-         * @param output the caller-owned output stream, or null for a read-only transport
-         * @param legacy whether to use the older format without block identifiers
-         * @param nextWrite the next block to write, or null to use the transport default
-         * @param nextRead the next block to read, or null to use the transport default
+         * Creates a compressed transport, optionally in legacy mode or at resume
+         * checkpoints.
+         * 
+         * @param input     the caller-owned input stream, or null for a write-only
+         *                  transport
+         * @param output    the caller-owned output stream, or null for a read-only
+         *                  transport
+         * @param legacy    whether to use the older format without block identifiers
+         * @param nextWrite the next block to write, or null to use the transport
+         *                  default
+         * @param nextRead  the next block to read, or null to use the transport default
          * @throws ZarException if native transport creation fails
          */
         public CompressedStream(InputStream input, OutputStream output, boolean legacy,
@@ -427,11 +483,13 @@ public final class ZarLibrary {
 
         /**
          * Reads bytes, returning -1 at EOF, or 0 for an empty request.
-         * @param bytes the destination array
+         * 
+         * @param bytes  the destination array
          * @param offset the starting offset in the array
          * @param length the maximum number of bytes to read
          * @return the number of bytes read, -1 at EOF, or 0 for an empty request
-         * @throws IOException if the transport is not readable or an I/O operation fails
+         * @throws IOException  if the transport is not readable or an I/O operation
+         *                      fails
          * @throws ZarException if the native transport call fails
          */
         public int read(byte[] bytes, int offset, int length) throws IOException, ZarException {
@@ -440,10 +498,12 @@ public final class ZarLibrary {
 
         /**
          * Writes all bytes or throws; failures may leave partial transport output.
-         * @param bytes the source array
+         * 
+         * @param bytes  the source array
          * @param offset the starting offset in the array
          * @param length the number of bytes to write
-         * @throws IOException if the transport is not writable or an I/O operation fails
+         * @throws IOException  if the transport is not writable or an I/O operation
+         *                      fails
          * @throws ZarException if the native transport call fails
          */
         public void write(byte[] bytes, int offset, int length) throws IOException, ZarException {
@@ -452,92 +512,140 @@ public final class ZarLibrary {
 
         /**
          * Flushes pending transport output without closing caller-owned streams.
-         * @throws IOException if the transport flush fails
+         * 
+         * @throws IOException  if the transport flush fails
          * @throws ZarException if the native transport call fails
          */
-        public void flush() throws IOException, ZarException { support.flush(); }
+        public void flush() throws IOException, ZarException {
+            support.flush();
+        }
 
         /**
          * Returns the last block completely written to the transport.
+         * 
          * @return the checkpoint, or null if none is available
-         * @throws IOException if obtaining the checkpoint fails
+         * @throws IOException  if obtaining the checkpoint fails
          * @throws ZarException if the native transport call fails
          */
-        public StreamBlockId lastWrittenBlock() throws IOException, ZarException { return support.blockId(0); }
+        public StreamBlockId lastWrittenBlock() throws IOException, ZarException {
+            return support.blockId(0);
+        }
 
         /**
          * Returns the last block completely read from the transport.
+         * 
          * @return the checkpoint, or null if none is available
-         * @throws IOException if obtaining the checkpoint fails
+         * @throws IOException  if obtaining the checkpoint fails
          * @throws ZarException if the native transport call fails
          */
-        public StreamBlockId lastReadBlock() throws IOException, ZarException { return support.blockId(1); }
+        public StreamBlockId lastReadBlock() throws IOException, ZarException {
+            return support.blockId(1);
+        }
 
         /**
          * Returns the next block to be written.
+         * 
          * @return the checkpoint, or null if none is available
-         * @throws IOException if obtaining the checkpoint fails
+         * @throws IOException  if obtaining the checkpoint fails
          * @throws ZarException if the native transport call fails
          */
-        public StreamBlockId nextWriteBlock() throws IOException, ZarException { return support.blockId(2); }
+        public StreamBlockId nextWriteBlock() throws IOException, ZarException {
+            return support.blockId(2);
+        }
 
         /**
          * Returns an input view whose close also closes this wrapper.
+         * 
          * @return the input stream view
          * @throws IllegalStateException if this transport is not readable
          */
         public InputStream inputStream() {
-            if (!readable) throw new IllegalStateException("transport is not readable");
+            if (!readable)
+                throw new IllegalStateException("transport is not readable");
             return new InputStream() {
-                @Override public int read() throws IOException {
+                @Override
+                public int read() throws IOException {
                     byte[] value = new byte[1];
                     return read(value, 0, 1) < 0 ? -1 : Byte.toUnsignedInt(value[0]);
                 }
-                @Override public int read(byte[] bytes, int offset, int length) throws IOException {
-                    try { return CompressedStream.this.read(bytes, offset, length); }
-                    catch (ZarException e) { throw new IOException("compressed stream read failed", e); }
+
+                @Override
+                public int read(byte[] bytes, int offset, int length) throws IOException {
+                    try {
+                        return CompressedStream.this.read(bytes, offset, length);
+                    } catch (ZarException e) {
+                        throw new IOException("compressed stream read failed", e);
+                    }
                 }
-                @Override public void close() throws IOException { CompressedStream.this.close(); }
+
+                @Override
+                public void close() throws IOException {
+                    CompressedStream.this.close();
+                }
             };
         }
 
         /**
-         * Returns an output view whose close also closes this wrapper, without flushing it.
+         * Returns an output view whose close also closes this wrapper, without flushing
+         * it.
+         * 
          * @return the output stream view
          * @throws IllegalStateException if this transport is not writable
          */
         public OutputStream outputStream() {
-            if (!writable) throw new IllegalStateException("transport is not writable");
+            if (!writable)
+                throw new IllegalStateException("transport is not writable");
             return new OutputStream() {
-                @Override public void write(int value) throws IOException {
-                    write(new byte[] {(byte) value}, 0, 1);
+                @Override
+                public void write(int value) throws IOException {
+                    write(new byte[] { (byte) value }, 0, 1);
                 }
-                @Override public void write(byte[] bytes, int offset, int length) throws IOException {
-                    try { CompressedStream.this.write(bytes, offset, length); }
-                    catch (ZarException e) { throw new IOException("compressed stream write failed", e); }
+
+                @Override
+                public void write(byte[] bytes, int offset, int length) throws IOException {
+                    try {
+                        CompressedStream.this.write(bytes, offset, length);
+                    } catch (ZarException e) {
+                        throw new IOException("compressed stream write failed", e);
+                    }
                 }
-                @Override public void flush() throws IOException {
-                    try { CompressedStream.this.flush(); }
-                    catch (ZarException e) { throw new IOException("compressed stream flush failed", e); }
+
+                @Override
+                public void flush() throws IOException {
+                    try {
+                        CompressedStream.this.flush();
+                    } catch (ZarException e) {
+                        throw new IOException("compressed stream flush failed", e);
+                    }
                 }
-                @Override public void close() throws IOException { CompressedStream.this.close(); }
+
+                @Override
+                public void close() throws IOException {
+                    CompressedStream.this.close();
+                }
             };
         }
 
         /**
          * Releases native resources without flushing or closing caller-owned streams.
+         * 
          * @throws IOException if native cleanup fails
          */
-        @Override public void close() throws IOException { support.close(); }
+        @Override
+        public void close() throws IOException {
+            support.close();
+        }
     }
 
     /**
      * Executes an operation with a JSON object request and returns its JSON
      * response. All operation names and fields match the czarlib C API.
-     * @param operation the czarlib operation name
+     * 
+     * @param operation   the czarlib operation name
      * @param requestJson the operation's JSON request object
      * @return the operation's JSON response
-     * @throws ZarException if the request, archive operation, or native FFM call fails
+     * @throws ZarException if the request, archive operation, or native FFM call
+     *                      fails
      */
     public static String executeJson(String operation, String requestJson)
             throws ZarException {
@@ -592,12 +700,15 @@ public final class ZarLibrary {
     }
 
     /**
-     * Executes an operation with progress, cooperative cancellation and overwrite callbacks.
-     * @param operation the czarlib operation name
+     * Executes an operation with progress, cooperative cancellation and overwrite
+     * callbacks.
+     * 
+     * @param operation   the czarlib operation name
      * @param requestJson the operation's JSON request object
-     * @param callbacks the thread-safe callbacks to invoke during the operation
+     * @param callbacks   the thread-safe callbacks to invoke during the operation
      * @return the operation's JSON response
-     * @throws ZarException if the request, a callback, or the native operation fails
+     * @throws ZarException if the request, a callback, or the native operation
+     *                      fails
      */
     public static String executeJson(String operation, String requestJson, ArchiveCallbacks callbacks)
             throws ZarException {
@@ -606,6 +717,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code create_archive} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -616,6 +728,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code add_archive} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -626,6 +739,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code export_archive} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -636,6 +750,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code add_overlay} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -646,6 +761,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code create_overlay_archive} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -656,6 +772,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code save_overlay_archive} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -666,6 +783,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code combine_archives} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -676,6 +794,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code remove_overlay_entries} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -686,6 +805,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code list_archive_with_overlay} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -696,6 +816,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code read_custom_metadata_with_overlay} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -706,6 +827,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code update_overlay_custom_metadata} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -716,6 +838,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code remove_archive} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -726,14 +849,16 @@ public final class ZarLibrary {
 
     /**
      * A pair of canonical archive-relative paths.
+     * 
      * @param from the existing entry path
-     * @param to the replacement entry path
+     * @param to   the replacement entry path
      */
     public record ArchiveRename(String from, String to) {
         /**
          * Validates an archive entry rename.
+         * 
          * @param from the existing entry path
-         * @param to the replacement entry path
+         * @param to   the replacement entry path
          */
         public ArchiveRename {
             Objects.requireNonNull(from, "from");
@@ -746,12 +871,14 @@ public final class ZarLibrary {
      * A non-null password unlocks history and encrypts the new commit;
      * passwords overrides it for individual history commits. Passwords may
      * contain arbitrary bytes; callers own and must clear their arrays.
-     * @param archive the archive to modify
-     * @param renames the entry paths to move
-     * @param base the optional overlay base archive
-     * @param password the optional default history password and new-commit password
-     * @param passwords per-commit history passwords keyed by commit ID
-     * @param aead the optional AEAD algorithm, or null for the default
+     * 
+     * @param archive         the archive to modify
+     * @param renames         the entry paths to move
+     * @param base            the optional overlay base archive
+     * @param password        the optional default history password and new-commit
+     *                        password
+     * @param passwords       per-commit history passwords keyed by commit ID
+     * @param aead            the optional AEAD algorithm, or null for the default
      * @param encryptionScope the optional encryption scope, or null for the default
      * @throws ZarException if the rename or native FFM call fails
      */
@@ -809,10 +936,12 @@ public final class ZarLibrary {
                         throw new ZarException(message);
                     }
                 } finally {
-                    if (!error.equals(MemorySegment.NULL)) FREE.invokeExact(error);
+                    if (!error.equals(MemorySegment.NULL))
+                        FREE.invokeExact(error);
                 }
             } finally {
-                for (var secret : secrets) secret.fill((byte) 0);
+                for (var secret : secrets)
+                    secret.fill((byte) 0);
             }
         } catch (ZarException e) {
             throw e;
@@ -823,6 +952,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code read_custom_metadata} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -833,6 +963,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code update_custom_metadata} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -843,6 +974,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code join_archive} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -853,6 +985,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code undo_archive} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -865,10 +998,11 @@ public final class ZarLibrary {
      * Removes selected commit IDs. A null output replaces the source archive.
      * Returns whether all retained headers were replay-validated. Passwords may
      * contain arbitrary bytes; callers own and must clear their own arrays.
-     * @param archive the source archive
-     * @param commits the commit IDs to remove
-     * @param output the destination archive, or null to replace the source
-     * @param password the optional default history password
+     * 
+     * @param archive   the source archive
+     * @param commits   the commit IDs to remove
+     * @param output    the destination archive, or null to replace the source
+     * @param password  the optional default history password
      * @param passwords per-commit history passwords keyed by commit ID
      * @return whether all retained headers were replay-validated
      * @throws ZarException if commit removal or the native FFM call fails
@@ -923,10 +1057,12 @@ public final class ZarLibrary {
                     }
                     return result.get(ValueLayout.JAVA_INT, 0) != 0;
                 } finally {
-                    if (!error.equals(MemorySegment.NULL)) FREE.invokeExact(error);
+                    if (!error.equals(MemorySegment.NULL))
+                        FREE.invokeExact(error);
                 }
             } finally {
-                for (var secret : secrets) secret.fill((byte) 0);
+                for (var secret : secrets)
+                    secret.fill((byte) 0);
             }
         } catch (ZarException e) {
             throw e;
@@ -949,13 +1085,16 @@ public final class ZarLibrary {
         MemorySegment.copy(MemorySegment.ofArray(password), 0, buffer, 0, password.length);
         var result = arena.allocate(layout);
         result.set(ADDRESS, 0, buffer);
-        if (size.byteSize() == Long.BYTES) result.set(ValueLayout.JAVA_LONG, ADDRESS.byteSize(), password.length);
-        else result.set(ValueLayout.JAVA_INT, ADDRESS.byteSize(), password.length);
+        if (size.byteSize() == Long.BYTES)
+            result.set(ValueLayout.JAVA_LONG, ADDRESS.byteSize(), password.length);
+        else
+            result.set(ValueLayout.JAVA_INT, ADDRESS.byteSize(), password.length);
         return result;
     }
 
     /**
      * Executes the {@code encrypt_archive_commits} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -966,6 +1105,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code change_encryption_for_commits} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -976,6 +1116,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code decrypt_archive_commits} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -986,6 +1127,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code check_archive} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -996,6 +1138,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code info_archive} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -1006,6 +1149,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code cross_commit_references} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -1016,6 +1160,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code list_archive} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -1026,6 +1171,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code diff_archive} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -1036,6 +1182,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code update_commit_details} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -1046,6 +1193,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code grep_archive} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -1056,6 +1204,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code extract_archive} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails
@@ -1066,6 +1215,7 @@ public final class ZarLibrary {
 
     /**
      * Executes the {@code extract_archive_to_memory} operation.
+     * 
      * @param requestJson the JSON request object
      * @return the operation's JSON response
      * @throws ZarException if the request or native operation fails

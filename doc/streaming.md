@@ -243,7 +243,7 @@ dotnet run --project bindings/csharpzarlib/examples/TcpStreaming -- client 127.0
 ### Java
 
 Both bindings use the shared [TCP framing helper](../examples/tcp-streaming/TcpStreaming.java).
-The following Linux commands use JDK 25+, Maven, and the respective native
+The following Linux commands use JDK 21+, Maven, and the respective native
 libraries. Run the server and client commands in separate terminals.
 
 ```sh

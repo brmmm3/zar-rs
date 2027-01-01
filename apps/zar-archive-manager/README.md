@@ -29,11 +29,11 @@ Archive operations run synchronously through `org.zar.jarlib.jni.ZarLibrary`, al
 
 ## Build
 
-Install a full JDK 25 (not an embedded JRE), Gradle 9.9.4, Android SDK Platform 35, Build Tools 36.0.0, NDK 30.0.16248370 (r30), and the Rust targets `aarch64-linux-android` and `x86_64-linux-android`. The Gradle daemon is configured for JDK 25; application source and bytecode still target Java 17.
+Install a full JDK 21 (not an embedded JRE), Gradle 9.9.4, Android SDK Platform 35, Build Tools 36.0.0, NDK 30.0.16248370 (r30), and the Rust targets `aarch64-linux-android` and `x86_64-linux-android`. The Gradle daemon is configured for JDK 21; application source and bytecode still target Java 17.
 
 ```sh
 rustup target add aarch64-linux-android x86_64-linux-android
-export JAVA_HOME=/path/to/jdk-25
+export JAVA_HOME=/path/to/jdk-21
 export PATH="$JAVA_HOME/bin:$PATH"
 export ANDROID_HOME=/path/to/Android/Sdk
 export ANDROID_NDK_HOME=/path/to/android-ndk-r30

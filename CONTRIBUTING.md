@@ -50,7 +50,7 @@ built-in reporter provides percentages rather than line counts, so the Node
 package total is an unweighted average of measured module percentages. On Linux,
 C++ coverage uses matching GCC `g++` and `gcov`, an isolated instrumented
 Cargo build, and the native C++ integration tests. Java coverage uses JaCoCo
-with Maven and the Java 25 JDK; C# uses the test project's Coverlet collector.
+with Maven and the Java 21 JDK; C# uses the test project's Coverlet collector.
 C coverage builds and tests the Lua binding with GCC/gcov on Linux. Lua-language
 source coverage remains unavailable until LuaCov collection is configured.
 Progress and the current

@@ -126,8 +126,12 @@ jobs:
             runner_arch=$(uname -m)
           fi
           case "$runner_arch" in
-            amd64|x64) runner_arch=x86_64 ;;
-            aarch64) runner_arch=arm64 ;;
+            amd64|x64)
+              runner_arch=x86_64
+              ;;
+            aarch64)
+              runner_arch=arm64
+              ;;
           esac
           mkdir -p dist/native
           if [ "$runner_arch" != "$expected_arch" ]; then
@@ -217,7 +221,7 @@ jobs:
         uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
         with:
           distribution: temurin
-          java-version: "25"
+          java-version: "21"
           cache: maven
           server-id: central
           server-username: CENTRAL_TOKEN_USERNAME
@@ -231,7 +235,7 @@ jobs:
         uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
         with:
           distribution: temurin
-          java-version: "25"
+          java-version: "21"
           cache: maven
 
       - name: Download Linux x86-64 native libraries
