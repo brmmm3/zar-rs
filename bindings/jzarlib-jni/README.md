@@ -156,10 +156,10 @@ To create a bundle without uploading it, run
 The normal `mvn deploy` without the profile still targets GitHub Packages and
 requires separate Maven credentials for server ID `github`.
 
-Workflow-built JARs include the JNI shim and `czarlib` for Windows x86-64,
-Linux x86-64, and macOS arm64 under `native/`. The runtime loader extracts the
-appropriate pair automatically; the development path and `zar.jni.library`
-override take precedence.
+Workflow-built JARs include the JNI shim and `czarlib` for Windows x86-64 and
+arm64, Linux x86-64 and arm64, and macOS arm64 under `native/`. The runtime
+loader extracts the appropriate pair automatically; the development path and
+`zar.jni.library` override take precedence.
 
 ## API
 

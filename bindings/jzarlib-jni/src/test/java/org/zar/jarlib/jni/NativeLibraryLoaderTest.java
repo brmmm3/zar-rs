@@ -10,6 +10,8 @@ final class NativeLibraryLoaderTest {
     void selectsPlatformResourceDirectories() {
         assertEquals("windows-x86_64",
                 NativeLibraryLoader.platformDirectory("Windows 11", "amd64"));
+        assertEquals("windows-arm64",
+                NativeLibraryLoader.platformDirectory("Windows 11", "aarch64"));
         assertEquals("linux-x86_64",
                 NativeLibraryLoader.platformDirectory("Linux", "x86_64"));
         assertEquals("linux-arm64",
