@@ -66,7 +66,8 @@ jobs:
         uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
         with:
           distribution: temurin
-          java-version: "25"
+          # JDK 25 is unavailable on Windows ARM64; native builds only need JNI headers.
+          java-version: "21"
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
@@ -118,10 +119,16 @@ jobs:
         run: |
           set -euo pipefail
           expected_arch=${NATIVE_PLATFORM##*-}
-          runner_arch=$(uname -m)
-          if [ "$runner_arch" = "aarch64" ]; then
-            runner_arch=arm64
+          # Git Bash may be emulated on Windows ARM64; use MSVC's target instead.
+          if [[ "$NATIVE_PLATFORM" == windows-* ]]; then
+            runner_arch=${VSCMD_ARG_TGT_ARCH,,}
+          else
+            runner_arch=$(uname -m)
           fi
+          case "$runner_arch" in
+            amd64|x64) runner_arch=x86_64 ;;
+            aarch64) runner_arch=arm64 ;;
+          esac
           mkdir -p dist/native
           if [ "$runner_arch" != "$expected_arch" ]; then
             echo "Expected runner architecture $expected_arch for $NATIVE_PLATFORM, got $runner_arch" >&2
