@@ -32,6 +32,7 @@ until a version is released.
 - Updated JUnit and Maven plugin dependencies in both Java bindings and hardened
   Java publishing with protected environments, configurable GPG key IDs, and
   signing-key validation.
+- Updated the Java bindings to target Java 21, because 25 is not available for Windows ARM64.
 
 ### Fixed
 

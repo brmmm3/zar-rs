@@ -1,7 +1,7 @@
 #!/usr/bin/sh
 
 # Use a full JDK, not the VS Code embedded JRE.
-export JAVA_HOME=/usr/lib/jvm/jdk-25
+export JAVA_HOME=/usr/lib/jvm/jdk-21
 export PATH="$JAVA_HOME/bin:$PATH"
 
 export ANDROID_HOME=/home/martin/Android/Sdk

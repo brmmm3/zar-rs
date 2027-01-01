@@ -75,7 +75,7 @@ separate from per-file permissions and timestamps; see the
 
 ## Requirements, build, and tests
 
-Install JDK 25 or newer, a C compiler, Cargo, and Maven. Build the JNI shared
+Install JDK 21 or newer, a C compiler, Cargo, and Maven. Build the JNI shared
 library and run the integration tests from the repository root:
 
 ```sh
