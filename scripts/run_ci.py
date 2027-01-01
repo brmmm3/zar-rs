@@ -132,7 +132,7 @@ _LINUX_TOOL_PACKAGES = {
         "clang-cl": ["clang"],
         "lld-link": ["lld"],
         "mvn": ["maven"],
-        "javac": ["openjdk-21-jdk"],
+        "javac": ["openjdk-25-jdk"],
         "musl-gcc": ["musl-tools"],
     },
     "dnf": {
@@ -144,7 +144,7 @@ _LINUX_TOOL_PACKAGES = {
         "clang-cl": ["clang"],
         "lld-link": ["lld"],
         "mvn": ["maven"],
-        "javac": ["java-21-openjdk-devel"],
+        "javac": ["java-25-openjdk-devel"],
         "musl-gcc": ["musl-gcc"],
     },
     "yum": {
@@ -156,7 +156,7 @@ _LINUX_TOOL_PACKAGES = {
         "clang-cl": ["clang"],
         "lld-link": ["lld"],
         "mvn": ["maven"],
-        "javac": ["java-21-openjdk-devel"],
+        "javac": ["java-25-openjdk-devel"],
         "musl-gcc": ["musl-gcc"],
     },
     "pacman": {
@@ -180,7 +180,7 @@ _LINUX_TOOL_PACKAGES = {
         "clang-cl": ["clang"],
         "lld-link": ["lld"],
         "mvn": ["maven"],
-        "javac": ["java-21-openjdk-devel"],
+        "javac": ["java-25-openjdk-devel"],
         "musl-gcc": ["musl-gcc"],
     },
     "apk": {
@@ -192,7 +192,7 @@ _LINUX_TOOL_PACKAGES = {
         "clang-cl": ["clang"],
         "lld-link": ["lld"],
         "mvn": ["maven"],
-        "javac": ["openjdk21-jdk"],
+        "javac": ["openjdk25-jdk"],
         "musl-gcc": ["musl-dev"],
     },
 }
@@ -310,7 +310,7 @@ def install_missing_tool(name: str) -> None:
             "dotnet": ("Microsoft.DotNet.SDK.10", "dotnet-sdk"),
             "go": ("GoLang.Go", "golang"),
             "mvn": ("Apache.Maven", "maven"),
-            "javac": ("EclipseAdoptium.Temurin.21.JDK", "temurin"),
+            "javac": ("EclipseAdoptium.Temurin.25.JDK", "temurin"),
             "cc": ("LLVM.LLVM", "llvm"),
             "c++": ("LLVM.LLVM", "llvm"),
             "g++": ("LLVM.LLVM", "llvm"),
@@ -794,18 +794,18 @@ def ensure_java25() -> None:
             return None
 
     version = major_version(javac)
-    if version is not None and version >= 21:
+    if version is not None and version >= 22:
         configure_java(javac)
         return
     if not AUTO_INSTALL_ENABLED:
-        raise JobFailure("Java 21 or newer is required; rerun without --no-install")
+        raise JobFailure("Java 22 or newer is required; rerun without --no-install")
 
     install_missing_tool("javac")
     refresh_windows_path()
     javac = shutil.which("javac")
     version = major_version(javac) if javac else None
-    if version is None or version < 21:
-        raise JobFailure("Java 21 or newer is required for the Java binding builds")
+    if version is None or version < 22:
+        raise JobFailure("Java 22 or newer is required for the Java binding builds")
     configure_java(javac)
 
 
