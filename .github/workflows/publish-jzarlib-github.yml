@@ -66,6 +66,7 @@ jobs:
         uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
         with:
           distribution: temurin
+          # JDK 25 is unavailable on Windows ARM64; native builds only need JNI headers.
           java-version: "21"
 
       - name: Install Rust toolchain
@@ -118,7 +119,7 @@ jobs:
         run: |
           set -euo pipefail
           expected_arch=${NATIVE_PLATFORM##*-}
-          # ARM64 Windows may run Git Bash as x86-64 emulation; use MSVC's target.
+          # Git Bash may be emulated on Windows ARM64; use MSVC's target instead.
           if [[ "$NATIVE_PLATFORM" == windows-* ]]; then
             runner_arch=${VSCMD_ARG_TGT_ARCH,,}
           else
