@@ -7,10 +7,10 @@ on:
         description: "Stable release tag to publish (for example 0.21.0)"
         required: true
         type: string
-    publish:
-      description: "Whether to publish the release"
-      required: true
-      type: boolean
+      publish:
+        description: "Whether to publish the release"
+        required: true
+        type: boolean
 
 permissions:
   contents: read
