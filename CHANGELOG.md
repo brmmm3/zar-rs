@@ -5,7 +5,40 @@ until a version is released.
 
 ## Unreleased
 
+### Added
+
+- Added a crates.io publishing workflow for `zarlib`, `zarlib-cli`, `zarlib-gui`,
+  `czarlib`, `zarlib-zcopy`, and `zarmcp`, with `CARGO_API_TOKEN` authentication
+  and an optional dry-run mode.
+- Added a `ci.yml` orchestrator that runs Linux and Windows CI before macOS CI
+  for a selected release tag.
+
+### Changed
+
+- Java publishing now uses a three-OS native build matrix and one assemble job,
+  producing one FFM JAR and one JNI JAR with bundled libraries for Linux
+  x86-64/arm64, Windows x86-64/arm64, and macOS arm64, plus automatic runtime
+  extraction.
+
 ## 0.22.1 - 2027-01-??
+
+### Added
+
+- Added macOS arm64 package builds on x86-64 hosts, allowing both architectures
+  to be packaged from one runner.
+
+### Changed
+
+- Updated JUnit and Maven plugin dependencies in both Java bindings and hardened
+  Java publishing with protected environments, configurable GPG key IDs, and
+  signing-key validation.
+
+### Fixed
+
+- Completed the FFM Java API documentation and enabled strict, warning-free
+  Javadoc generation.
+- Fixed `scripts/update_version.py` to update multiline `zarlib` and `czarlib`
+  dependency versions in workspace applications, with regression coverage.
 
 ## 0.22.0 - 2026-12-31
 
