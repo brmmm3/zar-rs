@@ -7,9 +7,10 @@ on:
         description: "Stable release tag to publish (for example 0.21.0)"
         required: true
         type: string
-
-permissions:
-  contents: read
+      publish:
+        description: "Whether to publish the release"
+        required: true
+        type: boolean
 
 concurrency:
   group: ${{ github.workflow }}-${{ inputs.tag }}
@@ -228,6 +229,7 @@ jobs:
           gpg --batch --list-secret-keys "$GPG_KEY_ID" >/dev/null
 
       - name: Publish both Java bindings
+        if: ${{ github.event.inputs.publish == 'true' }}
         env:
           GPG_KEY_ID: ${{ vars.GPG_KEY_ID }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}

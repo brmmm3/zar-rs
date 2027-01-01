@@ -7,6 +7,10 @@ on:
         description: "Stable release tag to publish (for example 0.21.0)"
         required: true
         type: string
+    publish:
+      description: "Whether to publish the release"
+      required: true
+      type: boolean
 
 permissions:
   contents: read
@@ -205,6 +209,7 @@ jobs:
         run: sh bindings/jzarlib-jni/build-native.sh --skip-czarlib-build
 
       - name: Publish both Java bindings
+        if: ${{ github.event.inputs.publish == 'true' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: sh packaging/deploy-jzarlib-on-github.sh
