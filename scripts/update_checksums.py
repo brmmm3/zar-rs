@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -176,6 +177,18 @@ def fetch_pkgbuild_checksum(commit: str) -> str:
     return digest.hexdigest()
 
 
+def fetch_release_metadata(version: str) -> tuple[dict[str, str], str, str]:
+    """Fetch independent release metadata concurrently."""
+    with ThreadPoolExecutor(max_workers=3) as executor:
+        checksums_future = executor.submit(fetch_checksums, version)
+        commit_future = executor.submit(fetch_tag_commit, version)
+        commit = commit_future.result()
+        pkgbuild_future = executor.submit(fetch_pkgbuild_checksum, commit)
+        checksums = checksums_future.result()
+        pkgbuild_checksum = pkgbuild_future.result()
+    return checksums, commit, pkgbuild_checksum
+
+
 def plan_updates(
     root: Path,
     version: str,
@@ -297,15 +310,31 @@ def plan_updates(
 def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "version", nargs="?", help="release version (defaults to the Scoop version)"
+        "version",
+        nargs="?",
+        help="release version tag (defaults to the Scoop version)",
+    )
+    parser.add_argument(
+        "--tag",
+        "--version",
+        dest="tag",
+        metavar="VERSION",
+        help="release version tag (alternative to the positional version)",
     )
     parser.add_argument(
         "--dry-run", action="store_true", help="preview without writing files"
     )
     args = parser.parse_args(argv)
     try:
+        if (
+            args.tag is not None
+            and args.version is not None
+            and args.tag != args.version
+        ):
+            raise ValueError("conflicting positional and named release version tags")
         version = (
-            args.version
+            args.tag
+            or args.version
             or json.loads((root / "packaging/windows/scoop/zar-rs.json").read_bytes())[
                 "version"
             ]
@@ -314,9 +343,7 @@ def main(argv: list[str] | None = None, *, root: Path = ROOT) -> int:
             raise ValueError(
                 "version must be a stable MAJOR.MINOR.PATCH without leading zeros"
             )
-        checksums = fetch_checksums(version)
-        commit = fetch_tag_commit(version)
-        pkgbuild_checksum = fetch_pkgbuild_checksum(commit)
+        checksums, commit, pkgbuild_checksum = fetch_release_metadata(version)
         updates = plan_updates(root, version, checksums, commit, pkgbuild_checksum)
         for path, text in updates.items():
             if not args.dry_run:
