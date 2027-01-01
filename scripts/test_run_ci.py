@@ -718,6 +718,37 @@ class RunnerTests(unittest.TestCase):
             run.call_args_list[-1].args[0], [str(javac), "-version"]
         )
 
+    def test_java_version_accepts_jdk22(self):
+        javac = Path(tempfile.gettempdir()) / "jdk22" / "bin" / "javac"
+        with (
+            mock.patch.object(run_ci, "require", return_value=str(javac)),
+            mock.patch.object(
+                run_ci.subprocess,
+                "run",
+                return_value=mock.Mock(returncode=0, stdout="javac 22.0.2", stderr=""),
+            ),
+            mock.patch.object(run_ci, "install_missing_tool") as install,
+            mock.patch.dict(run_ci.os.environ),
+        ):
+            run_ci.ensure_java25()
+            self.assertEqual(
+                run_ci.os.environ["JAVA_HOME"], str(javac.parent.parent.resolve())
+            )
+        install.assert_not_called()
+
+    def test_java_version_rejects_jdk21_without_install(self):
+        with (
+            mock.patch.object(run_ci, "AUTO_INSTALL_ENABLED", False),
+            mock.patch.object(run_ci, "require", return_value="javac"),
+            mock.patch.object(
+                run_ci.subprocess,
+                "run",
+                return_value=mock.Mock(returncode=0, stdout="javac 21.0.12", stderr=""),
+            ),
+            self.assertRaisesRegex(run_ci.JobFailure, "Java 22 or newer"),
+        ):
+            run_ci.ensure_java25()
+
     def test_windows_msvc_environment_activates_build_tools(self):
         with (
             mock.patch.dict(

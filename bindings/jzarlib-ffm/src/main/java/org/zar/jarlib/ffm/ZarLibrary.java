@@ -21,7 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Java 21+ FFM binding to the czarlib JSON operation API. */
+/** Java 22+ FFM binding to the czarlib JSON operation API. */
 public final class ZarLibrary {
     /** Identifies the kind of progress reported by a native operation. */
     public enum ProgressEvent {

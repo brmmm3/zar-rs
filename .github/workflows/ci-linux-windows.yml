@@ -556,7 +556,11 @@ jobs:
         uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "25"
+      - name: Show Java and Maven versions
+        run: |
+          java -version
+          mvn -version
       - name: Download Linux native libraries
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
