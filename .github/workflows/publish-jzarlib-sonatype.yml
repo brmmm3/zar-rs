@@ -7,6 +7,10 @@ on:
         description: "Stable release tag to publish (for example 0.21.0)"
         required: true
         type: string
+      publish:
+        description: "Whether to publish the release"
+        required: true
+        type: boolean
 
 permissions:
   contents: read
@@ -16,8 +20,140 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
-    name: Publish Maven artifacts
+  native:
+    name: Build native libraries (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    env:
+      RUSTFLAGS: ${{ matrix.rustflags }}
+      CFLAGS: ${{ matrix.os == 'ubuntu-latest' && '-march=x86-64' || '' }}
+      CXXFLAGS: ${{ matrix.os == 'ubuntu-latest' && '-march=x86-64' || '' }}
+      NATIVE_PLATFORM: ${{ matrix.platform }}
+      RUST_TARGET: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-x86_64
+            target: x86_64-unknown-linux-gnu
+            rustflags: -C target-cpu=x86-64
+          - os: ubuntu-24.04-arm
+            platform: linux-arm64
+            target: aarch64-unknown-linux-gnu
+            rustflags: ""
+          - os: windows-latest
+            platform: windows-x86_64
+            target: x86_64-pc-windows-msvc
+            rustflags: -C target-cpu=x86-64
+            msvc-arch: x64
+          - os: windows-11-arm
+            platform: windows-arm64
+            target: aarch64-pc-windows-msvc
+            rustflags: ""
+            msvc-arch: arm64
+          - os: macos-latest
+            platform: macos-arm64
+            target: aarch64-apple-darwin
+            rustflags: ""
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
+        with:
+          toolchain: 1.101.0
+          targets: ${{ matrix.target }}
+
+      - name: Set up MSVC environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: ${{ matrix.msvc-arch }}
+
+      - name: Build czarlib
+        run: cargo build --locked --release -p czarlib --target ${{ matrix.target }}
+
+      - name: Prepare czarlib for JNI build
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p target/release
+          case "$NATIVE_PLATFORM" in
+            linux-*)
+              cp "target/$RUST_TARGET/release/libczarlib.so" target/release/
+              ;;
+            windows-*)
+              cp "target/$RUST_TARGET/release/czarlib.dll" "target/$RUST_TARGET/release/czarlib.dll.lib" target/release/
+              ;;
+            macos-*)
+              cp "target/$RUST_TARGET/release/libczarlib.dylib" target/release/
+              ;;
+            *)
+              echo "Unsupported platform: $NATIVE_PLATFORM" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Build JNI library (Linux and macOS)
+        if: runner.os != 'Windows'
+        run: sh bindings/jzarlib-jni/build-native.sh --skip-czarlib-build
+
+      - name: Build JNI library (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./bindings/jzarlib-jni/build-native.ps1 -SkipCzarlibBuild
+
+      - name: Stage native libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected_arch=${NATIVE_PLATFORM##*-}
+          runner_arch=$(uname -m)
+          if [ "$runner_arch" = "aarch64" ]; then
+            runner_arch=arm64
+          fi
+          mkdir -p dist/native
+          if [ "$runner_arch" != "$expected_arch" ]; then
+            echo "Expected runner architecture $expected_arch for $NATIVE_PLATFORM, got $runner_arch" >&2
+            exit 1
+          fi
+          case "$NATIVE_PLATFORM" in
+            linux-x86_64|linux-arm64)
+              cp bindings/jzarlib-jni/target/native/libzarlib_jni.so target/release/libczarlib.so dist/native/
+              ;;
+            windows-x86_64|windows-arm64)
+              cp bindings/jzarlib-jni/target/native/zarlib_jni.dll target/release/czarlib.dll dist/native/
+              ;;
+            macos-arm64)
+              cp bindings/jzarlib-jni/target/native/libzarlib_jni.dylib target/release/libczarlib.dylib dist/native/
+              ;;
+            *)
+              echo "Unsupported platform: $NATIVE_PLATFORM" >&2
+              exit 1
+              ;;
+          esac
+          ls -l dist/native
+
+      - name: Upload native libraries
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: jzarlib-native-${{ matrix.platform }}
+          path: dist/native/
+          if-no-files-found: error
+
+  assemble:
+    name: Assemble and publish Maven artifacts
+    needs: native
     runs-on: ubuntu-latest
     environment:
       name: sonatype
@@ -83,10 +219,76 @@ jobs:
           CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
           CENTRAL_TOKEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
+      - name: Set up Java without publishing
+        if: ${{ github.event.inputs.publish != 'true' }}
+        uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
         with:
-          toolchain: 1.101.0
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+
+      - name: Download Linux x86-64 native libraries
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: jzarlib-native-linux-x86_64
+          path: bindings/jzarlib-jni/src/main/resources/native/linux-x86_64
+
+      - name: Download Linux ARM64 native libraries
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: jzarlib-native-linux-arm64
+          path: bindings/jzarlib-jni/src/main/resources/native/linux-arm64
+
+      - name: Download Windows x86-64 native libraries
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: jzarlib-native-windows-x86_64
+          path: bindings/jzarlib-jni/src/main/resources/native/windows-x86_64
+
+      - name: Download Windows ARM64 native libraries
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: jzarlib-native-windows-arm64
+          path: bindings/jzarlib-jni/src/main/resources/native/windows-arm64
+
+      - name: Download macOS native libraries
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: jzarlib-native-macos-arm64
+          path: bindings/jzarlib-jni/src/main/resources/native/macos-arm64
+
+      - name: Prepare native libraries for assembly and tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          resources=bindings/jzarlib-jni/src/main/resources/native
+          for file in \
+            "$resources/linux-x86_64/libzarlib_jni.so" \
+            "$resources/linux-x86_64/libczarlib.so" \
+            "$resources/linux-arm64/libzarlib_jni.so" \
+            "$resources/linux-arm64/libczarlib.so" \
+            "$resources/windows-x86_64/zarlib_jni.dll" \
+            "$resources/windows-x86_64/czarlib.dll" \
+            "$resources/windows-arm64/zarlib_jni.dll" \
+            "$resources/windows-arm64/czarlib.dll" \
+            "$resources/macos-arm64/libzarlib_jni.dylib" \
+            "$resources/macos-arm64/libczarlib.dylib"; do
+            if [ ! -f "$file" ]; then
+              echo "Missing native resource: $file" >&2
+              exit 1
+            fi
+          done
+          mkdir -p target/release
+          cp "$resources/linux-x86_64/libczarlib.so" target/release/
+
+      - name: Build Linux JNI library for tests
+        run: sh bindings/jzarlib-jni/build-native.sh --skip-czarlib-build
+
+      - name: Build Java bindings without publishing
+        if: ${{ github.event.inputs.publish != 'true' }}
+        run: |
+          mvn -f bindings/jzarlib-ffm/pom.xml package
+          mvn -f bindings/jzarlib-jni/pom.xml package
 
       - name: Import Maven signing key
         env:
@@ -105,7 +307,9 @@ jobs:
           gpg --batch --list-secret-keys "$GPG_KEY_ID" >/dev/null
 
       - name: Publish both Java bindings
+        if: ${{ github.event.inputs.publish == 'true' }}
         env:
+          GPG_KEY_ID: ${{ vars.GPG_KEY_ID }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
           if [[ -z "$GPG_PASSPHRASE" ]]; then
@@ -113,3 +317,12 @@ jobs:
             exit 1
           fi
           sh packaging/deploy-jzarlib-on-sonatype.sh
+
+      - name: Upload JARs
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: jzarlib-${{ inputs.tag }}
+          path: |
+            bindings/jzarlib-ffm/target/jzarlib-ffm-${{ inputs.tag }}.jar
+            bindings/jzarlib-jni/target/jzarlib-jni-${{ inputs.tag }}.jar
+          if-no-files-found: error

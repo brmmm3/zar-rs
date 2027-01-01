@@ -29,6 +29,10 @@
     <developerConnection>scm:git:ssh://git@github.com/brmmm3/zar-rs.git</developerConnection>
     <url>https://github.com/brmmm3/zar-rs</url>
   </scm>
+  <issueManagement>
+    <system>github</system>
+    <url>https://github.com/brmmm3/zar-rs/issues</url>
+  </issueManagement>
   <distributionManagement>
     <repository>
       <id>github</id>
