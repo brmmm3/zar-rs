@@ -1,4 +1,4 @@
 testdata/** filter=lfs diff=lfs merge=lfs -text
 doc/benchmarks/**/*.zar filter=lfs diff=lfs merge=lfs -text
 docs/benchmarks.html filter=lfs diff=lfs merge=lfs -text
-stubs/** filter=lfs diff=lfs merge=lfs -text
+sfx-stubs/** filter=lfs diff=lfs merge=lfs -text
