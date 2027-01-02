@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::io::{self, IsTerminal, Seek, Write};
 use std::process::ExitCode;
 mod args;
@@ -289,15 +290,114 @@ fn recheck_block_checksums(
     }
 }
 
+fn default_sfx_stub() -> io::Result<PathBuf> {
+    let current = std::env::current_exe()?;
+    let minimal = current
+        .parent()
+        .unwrap_or(Path::new("."))
+        .join(format!("zarc-sfx{}", std::env::consts::EXE_SUFFIX));
+    if minimal.is_file() && minimal != current {
+        Ok(minimal)
+    } else {
+        Ok(current)
+    }
+}
+
 fn main() -> ExitCode {
-    match args::parse_from_env() {
-        Ok(cli) => match execute(cli) {
-            Ok(code) => ExitCode::from(code),
+    let sfx_executable = match std::env::current_exe() {
+        Ok(path) => match read_sfx_archive(&path) {
+            Ok(Some(_)) => Some(path),
+            Ok(None) => None,
             Err(error) => {
-                eprintln!("zarc: {error}");
-                ExitCode::from(classify_exit_code(error.as_ref()))
+                eprintln!("zarc: invalid self-extracting archive: {error}");
+                return ExitCode::from(classify_exit_code(error.as_ref()));
             }
         },
+        Err(error) => {
+            eprintln!("zarc: cannot locate current executable: {error}");
+            return ExitCode::from(classify_exit_code(&error));
+        }
+    };
+    let mut sfx_temporary: Option<(tempfile::TempDir, PathBuf)> = None;
+    let parsed = if sfx_executable.is_some() {
+        match tempfile::tempdir() {
+            Ok(directory) => {
+                let archive = directory.path().join("embedded.zar");
+                let mut user_arguments = std::env::args_os().skip(1).peekable();
+                let mut global_arguments = Vec::new();
+                while user_arguments
+                    .peek()
+                    .is_some_and(|argument| *argument == "--no-config")
+                {
+                    global_arguments.push(user_arguments.next().expect("peeked argument"));
+                }
+                let mut command = OsString::from("extract");
+                if let Some(first) = user_arguments.peek() {
+                    match first.to_string_lossy().to_ascii_lowercase().as_str() {
+                        "extract" | "e" | "x" => {
+                            let _ = user_arguments.next();
+                        }
+                        "info" | "i" => {
+                            command = OsString::from("info");
+                            let _ = user_arguments.next();
+                        }
+                        "list" | "l" => {
+                            command = OsString::from("list");
+                            let _ = user_arguments.next();
+                        }
+                        _ => {}
+                    }
+                }
+                let mut arguments = vec![OsString::from("zarc")];
+                arguments.extend(global_arguments);
+                arguments.push(command.clone());
+                arguments.push(archive.as_os_str().to_owned());
+                for argument in user_arguments {
+                    if command == "extract" && argument == "--overwrite" {
+                        arguments.push(OsString::from("--existing"));
+                        arguments.push(OsString::from("overwrite"));
+                    } else {
+                        arguments.push(argument);
+                    }
+                }
+                sfx_temporary = Some((directory, archive));
+                args::parse_from(arguments)
+            }
+            Err(error) => {
+                eprintln!("zarc: cannot create SFX temporary directory: {error}");
+                return ExitCode::from(classify_exit_code(&error));
+            }
+        }
+    } else {
+        args::parse_from_env()
+    };
+    match parsed {
+        Ok(mut cli) => {
+            if let Some((_directory, archive)) = &sfx_temporary {
+                let executable = sfx_executable.as_ref().expect("SFX path is present");
+                if let Err(error) = materialize_sfx_archive(executable, archive) {
+                    eprintln!("zarc: cannot read embedded archive: {error}");
+                    return ExitCode::from(classify_exit_code(error.as_ref()));
+                }
+                match &mut cli.command {
+                    Command::Extract {
+                        require_complete, ..
+                    } => *require_complete = true,
+                    Command::Info { .. } | Command::List { .. } => {}
+                    _ => {
+                        eprintln!("zarc: internal SFX command error");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
+            match execute(cli) {
+                Ok(code) => ExitCode::from(code),
+                Err(error) => {
+                    eprintln!("zarc: {error}");
+                    ExitCode::from(classify_exit_code(error.as_ref()))
+                }
+            }
+        }
         Err(error) => {
             let code = error.exit_code() as u8;
             let is_help = matches!(
@@ -1413,6 +1513,8 @@ fn execute(cli: Cli) -> Result<u8, Box<dyn std::error::Error>> {
             exclude_folders,
             filelist,
             overwrite,
+            self_extracting,
+            sfx_stub,
             no_progress,
             password: encrypt,
             password_stdin,
@@ -1445,6 +1547,7 @@ fn execute(cli: Cli) -> Result<u8, Box<dyn std::error::Error>> {
                     || special_files
                     || strict
                     || verbose
+                    || self_extracting
                     || block_size.is_some()
                     || !import_password_for.is_empty()
                     || aead != "aes-256-gcm"
@@ -1470,6 +1573,23 @@ fn execute(cli: Cli) -> Result<u8, Box<dyn std::error::Error>> {
                         .into(),
                 );
             }
+            let sfx_directory = if self_extracting {
+                let output = Path::new(&archive);
+                if output.exists() && !overwrite {
+                    return Err(format!("archive already exists: {}", output.display()).into());
+                }
+                let parent = output
+                    .parent()
+                    .filter(|path| !path.as_os_str().is_empty())
+                    .unwrap_or(Path::new("."));
+                Some(tempfile::tempdir_in(parent)?)
+            } else {
+                None
+            };
+            let creation_archive = sfx_directory.as_ref().map_or_else(
+                || PathBuf::from(&archive),
+                |directory| directory.path().join("embedded.zar"),
+            );
             let progress_callback = CliProgress::new(!no_progress);
             if let Some(format) = direct_format {
                 if password_stdin && format == ExportFormat::Tar {
@@ -1524,7 +1644,9 @@ fn execute(cli: Cli) -> Result<u8, Box<dyn std::error::Error>> {
             let aead = parse_content_aead(&aead)?;
             let encryption_scope = parse_encryption_scope(&encryption_scope)?;
             let report = create_archive_with_commit_details_and_input_passwords(
-                &archive,
+                creation_archive
+                    .to_str()
+                    .ok_or("archive path must be valid UTF-8")?,
                 &paths,
                 strict,
                 options,
@@ -1559,6 +1681,23 @@ fn execute(cli: Cli) -> Result<u8, Box<dyn std::error::Error>> {
                 && block_size == "auto"
             {
                 eprintln!("using automatic block size: {} bytes", report.block_size);
+            }
+            if let Some(directory) = &sfx_directory {
+                let stub = match &sfx_stub {
+                    Some(path) => path.clone(),
+                    None => default_sfx_stub()?,
+                };
+                let info = write_self_extracting_archive(
+                    Path::new(&archive),
+                    &directory.path().join("embedded.zar"),
+                    &stub,
+                    overwrite,
+                )?;
+                println!(
+                    "Self-extracting stub: {}, embedded ZAR: {}",
+                    display_size(info.stub_size),
+                    display_size(info.archive_size)
+                );
             }
             let elapsed = start.elapsed();
             let total_bytes = progress_callback.total_bytes();
@@ -1685,6 +1824,33 @@ fn execute(cli: Cli) -> Result<u8, Box<dyn std::error::Error>> {
             } else {
                 println!("Time: {} ({:.2} MB/s)", format_duration(elapsed), speed);
             }
+            Ok(0)
+        }
+        Command::Sfx {
+            archive,
+            output,
+            sfx_stub,
+            overwrite,
+        } => {
+            let report = check_archive_with_recovery_and_passwords(
+                &archive,
+                false,
+                &PasswordSet::default(),
+            )?;
+            let stub = match sfx_stub {
+                Some(path) => path,
+                None => default_sfx_stub()?,
+            };
+            let info =
+                write_self_extracting_archive(&output, Path::new(&archive), &stub, overwrite)?;
+            println!(
+                "Created {} from {} commit(s); stub: {}, embedded ZAR: {}",
+                output.display(),
+                report.commits,
+                display_size(info.stub_size),
+                display_size(info.archive_size)
+            );
+            println!("Time: {}", format_duration(start.elapsed()));
             Ok(0)
         }
         Command::Convert {
@@ -2224,6 +2390,7 @@ fn execute(cli: Cli) -> Result<u8, Box<dyn std::error::Error>> {
             include_folders,
             exclude_folders,
             filelist,
+            require_complete,
         } => {
             let collision = parse_cli_collision_policy(&collision)?;
             let existing = parse_cli_existing_policy(&existing)?;
@@ -2276,7 +2443,26 @@ fn execute(cli: Cli) -> Result<u8, Box<dyn std::error::Error>> {
                 validate_on_read,
                 ..Default::default()
             };
-            let plan = if from.is_some() || !commit_names.is_empty() {
+            let plan = if require_complete {
+                if from.is_some() || !commit_names.is_empty() {
+                    return Err(
+                        "commit ranges are not supported for self-extracting archives".into(),
+                    );
+                }
+                let prepared = PreparedExtraction::new_complete_with_progress(
+                    &archive,
+                    to.as_deref(),
+                    &passwords,
+                    Some(&progress_callback as &dyn Progress),
+                )?;
+                prepared.extract_with_block_validation(
+                    &destination,
+                    options,
+                    Some(&progress_callback as &dyn Progress),
+                    &filters,
+                    validate_on_read,
+                )?
+            } else if from.is_some() || !commit_names.is_empty() {
                 extract_archive_with_selection(
                     &archive,
                     &destination,

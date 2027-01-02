@@ -5,6 +5,7 @@ This repository contains the complete ZAR archiving and data transfer ecosystem 
 ## Workspace Architecture & Sub-Agents Guide
 - **`zarlib`** (`zarlib/AGENTS.md`): Foundational archive engine. Framing, TOC, content deduplication, zstd compression, AEAD encryption (AES-256-GCM / ChaCha20-Poly1305), and public operations API.
 - **`zarc`** (`zarlib-cli/AGENTS.md`): High-performance command-line interface for creating, modifying, extracting, querying, and verifying archives.
+- **`zarc-sfx`** (`zarlib-sfx/AGENTS.md`): Minimal native-ZAR-only self-extracting stub with `extract`, `info`, and `list` commands.
 - **`zarg`** (`zarlib-gui/AGENTS.md`): Cross-platform GUI archive manager built on `eframe` (`egui`) with visual staging, history views, and standalone shell context actions (`--context extract-here`, `--context extract-to`, etc.).
 - **`zcopy`** (`apps/zcopy/AGENTS.md`): Rapid TCP directory transfer and sync tool streaming ZAR pipelines (`zarlib-zcopy`).
 - **Language bindings** (`bindings/`): Python, C, C++, Go, Java, C#, Lua, and WASI/Node.js (the Swift package `CoreZAR` lives in `bindings/swift/`) interfaces to `zarlib`.
@@ -14,7 +15,7 @@ This repository contains the complete ZAR archiving and data transfer ecosystem 
 ## Setup & Compilation
 - **Check entire workspace**: `cargo check --workspace`
 - **Build all release binaries**: `cargo build --release --bins`
-- **Run workspace tests**: `cargo test -p zarlib -p zarlib-cli -p zarlib-gui -p zarlib-zcopy -p zarmcp -p zarmount`
+- **Run workspace tests**: `cargo test -p zarlib -p zarlib-cli -p zarc-sfx -p zarlib-gui -p zarlib-zcopy -p zarmcp -p zarmount`
 - **Format check**: `cargo fmt --check`
 - **Linter check**: `cargo clippy --workspace`
 

@@ -3,6 +3,7 @@ members = [
     "zarlib",
     "zarlib-cli",
     "zarlib-gui",
+    "zarlib-sfx",
     "zarmcp",
     "zarmount",
     "bindings/pyzarlib",
