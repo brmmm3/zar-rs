@@ -19,8 +19,11 @@ jobs:
   validate-release:
     name: Validate target release
     runs-on: ubuntu-latest
+    outputs:
+      source-ref: ${{ steps.release.outputs.source_ref }}
     steps:
       - name: Check release
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
@@ -31,7 +34,18 @@ jobs:
             echo "Release tag must be a stable x.y.z version" >&2
             exit 1
           fi
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")
+          release_tag=$(jq -r '.tag_name // empty' <<< "$release")
+          target_commitish=$(jq -r '.target_commitish // empty' <<< "$release")
+          if [[ "$release_tag" != "$RELEASE_TAG" || -z "$target_commitish" ]]; then
+            echo "Could not resolve release metadata for $RELEASE_TAG" >&2
+            exit 1
+          fi
+          source_ref="refs/tags/$RELEASE_TAG"
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" > /dev/null 2>&1; then
+            source_ref="$target_commitish"
+          fi
+          echo "source_ref=$source_ref" >> "$GITHUB_OUTPUT"
 
   build-sfx-stubs:
     name: Build SFX stub (${{ matrix.platform.name }})
@@ -64,10 +78,10 @@ jobs:
             target: aarch64-apple-darwin
             deployment-target: "11.0"
     steps:
-      - name: Checkout release tag
+      - name: Checkout release source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ inputs.tag }}
+          ref: ${{ needs.validate-release.outputs.source-ref }}
           persist-credentials: false
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
