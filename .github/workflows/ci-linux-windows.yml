@@ -139,7 +139,6 @@ jobs:
 
   czarlib:
     name: C library and CLI tests
-    if: ${{ inputs.tests == 'true' }}
     runs-on: ubuntu-latest
     env:
       RUSTFLAGS: -C target-cpu=x86-64
@@ -339,6 +338,7 @@ jobs:
 
   pyzarlib:
     name: pyzarlib tests (Python ${{ matrix.python-version }})
+    if: ${{ inputs.tests == 'true' }}
     runs-on: ubuntu-latest
     env:
       RUSTFLAGS: -C target-cpu=x86-64
@@ -394,7 +394,6 @@ jobs:
 
   csharp-test:
     name: Test ZarLib
-    if: ${{ inputs.tests == 'true' }}
     needs: czarlib
     runs-on: ubuntu-latest
     steps:
@@ -482,7 +481,7 @@ jobs:
     name: Build Java native libraries (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
     env:
-      RUSTFLAGS: ${{ matrix.platform != 'macos-arm64' && '-C target-cpu=x86-64' || '' }}
+      RUSTFLAGS: ${{ startsWith(matrix.target, 'x86_64-') && '-C target-cpu=x86-64' || '' }}
       CFLAGS: ${{ matrix.os == 'ubuntu-latest' && '-march=x86-64' || '' }}
       CXXFLAGS: ${{ matrix.os == 'ubuntu-latest' && '-march=x86-64' || '' }}
     strategy:
@@ -502,6 +501,7 @@ jobs:
           - os: windows-11-arm
             platform: windows-arm64
             target: aarch64-pc-windows-msvc
+            msvc-arch: arm64
           - os: macos-latest
             platform: macos-arm64
             target: aarch64-apple-darwin
@@ -526,8 +526,37 @@ jobs:
       - name: Set up MSVC environment
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: ${{ matrix.msvc-arch }}
       - name: Build czarlib
-        run: cargo build --locked --release -p czarlib
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+          NATIVE_PLATFORM: ${{ matrix.platform }}
+        run: cargo build --locked --release -p czarlib --target "$RUST_TARGET"
+      - name: Stage release czarlib for JNI build
+        shell: bash
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+          NATIVE_PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          mkdir -p target/release
+          case "$NATIVE_PLATFORM" in
+            linux-*)
+              cp "target/$RUST_TARGET/release/libczarlib.so" target/release/
+              ;;
+            windows-*)
+              cp "target/$RUST_TARGET/release/czarlib.dll" \
+                "target/$RUST_TARGET/release/czarlib.dll.lib" target/release/
+              ;;
+            macos-*)
+              cp "target/$RUST_TARGET/release/libczarlib.dylib" target/release/
+              ;;
+            *)
+              echo "Unsupported platform: $NATIVE_PLATFORM" >&2
+              exit 1
+              ;;
+          esac
       - name: Build JNI library (Linux and macOS)
         if: runner.os != 'Windows'
         run: sh bindings/jzarlib-jni/build-native.sh --skip-czarlib-build
