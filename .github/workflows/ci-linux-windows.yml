@@ -528,6 +528,19 @@ jobs:
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: ${{ matrix.msvc-arch }}
+      - name: Select MSVC linker for Rust
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+        run: |
+          $linker = Join-Path $env:VCToolsInstallDir "bin/Host$($env:VSCMD_ARG_HOST_ARCH)/$($env:VSCMD_ARG_TGT_ARCH)/link.exe"
+          if (!(Test-Path -LiteralPath $linker -PathType Leaf)) {
+            throw "MSVC linker not found: $linker"
+          }
+          $target = $env:RUST_TARGET -replace '-', '_'
+          $targetKey = "CARGO_TARGET_$($target.ToUpperInvariant())_LINKER"
+          Add-Content -Path $env:GITHUB_ENV -Value "$targetKey=$linker"
       - name: Build czarlib
         shell: bash
         env:
