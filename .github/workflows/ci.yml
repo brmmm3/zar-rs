@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Stable source tag (x.y.z)
+        required: true
+        type: string
+      tests:
+        description: "Run tests"
+        required: true
+        type: boolean
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Stable source tag to build and publish (x.y.z)"
+        required: true
+        type: string
+      tests:
+        description: "Run tests"
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  linux-windows:
+    name: CI Linux and Windows
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/ci-linux-windows.yml
+    with:
+      tag: ${{ inputs.tag }}
+      tests: ${{ inputs.tests }}
+
+  macos:
+    name: CI macOS
+    needs: linux-windows
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/ci-macos.yml
+    with:
+      tag: ${{ inputs.tag }}

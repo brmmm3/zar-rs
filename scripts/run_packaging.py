@@ -1,4 +1,4 @@
-"""Build packaging outputs for the current operating system and CPU architecture."""
+"""Build packaging outputs for the current OS and supported architectures."""
 
 from __future__ import annotations
 
@@ -77,9 +77,9 @@ def linux_elevation() -> list[str]:
     return [sudo]
 
 
-def compiler_environment() -> dict[str, str]:
+def compiler_environment(machine: str | None = None) -> dict[str, str]:
     env = os.environ.copy()
-    machine = platform.machine().lower()
+    machine = (platform.machine() if machine is None else machine).lower()
     if machine in ("x86_64", "amd64", "x64"):
         env["RUSTFLAGS"] = "-C target-cpu=x86-64"
         if platform.system() != "Windows":
@@ -232,14 +232,54 @@ def build_macos_packages(
     dist: Path | None = None,
     formats: tuple[str, ...] = MACOS_FORMATS,
 ) -> None:
-    require("cargo")
+    cargo = require("cargo")
     script = ROOT / "packaging" / "macos" / "build-packages.sh"
     env = packaging_environment(compiler_environment())
+    machine = platform.machine().lower()
+    if machine in ("arm64", "aarch64"):
+        env["ARCH"] = "arm64"
+    elif machine in ("x86_64", "amd64", "x64"):
+        env["ARCH"] = "x86_64"
     if dist is not None:
         env["DIST_DIR"] = str(dist)
         env.pop("BIN_DIR", None)
         env.pop("SKIP_BUILD", None)
     command(["bash", str(script), *formats], env)
+
+    if machine not in ("x86_64", "amd64", "x64"):
+        return
+
+    target = "aarch64-apple-darwin"
+    rustup = require("rustup")
+    command([rustup, "target", "add", target])
+    cross_env = packaging_environment(compiler_environment("aarch64"))
+    for variable in ("RUSTFLAGS", "CFLAGS", "CXXFLAGS"):
+        cross_env.pop(variable, None)
+    command(
+        [
+            cargo,
+            "build",
+            "--release",
+            "--bins",
+            "--locked",
+            "--target",
+            target,
+            "-p",
+            "zarlib-cli",
+            "-p",
+            "zarlib-gui",
+            "-p",
+            "zarmcp",
+            "-p",
+            "zarmount",
+        ],
+        cross_env,
+    )
+    cross_package_env = env.copy()
+    cross_package_env["BIN_DIR"] = str(ROOT / "target" / target / "release")
+    cross_package_env["ARCH"] = "arm64"
+    cross_package_env["SKIP_BUILD"] = "1"
+    command(["bash", str(script), *formats], cross_package_env)
 
 
 def build_for_system(system: str, packages: tuple[str, ...] | None = None) -> None:

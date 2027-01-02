@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
 import update_checksums
@@ -96,6 +97,58 @@ class ChecksumUpdateTests(unittest.TestCase):
         self.assertEqual(self.run_update("1.2.3")[0], 1)
         self.assertEqual(before, self.snapshot())
 
+    def test_named_version_tag_and_conflicts(self):
+        metadata = (self.checksums, self.commit, self.pkgbuild_checksum)
+        for option in ("--tag", "--version"):
+            with (
+                self.subTest(option=option),
+                patch.object(
+                    update_checksums, "fetch_release_metadata", return_value=metadata
+                ) as fetch,
+            ):
+                self.assertEqual(
+                    self.run_update(option, self.version, "--dry-run")[0], 0
+                )
+                fetch.assert_called_once_with(self.version)
+        before = self.snapshot()
+        result, error = self.run_update("1.2.3", "--tag", "2.3.4")
+        self.assertEqual(result, 1)
+        self.assertIn("conflicting", error)
+        self.assertEqual(before, self.snapshot())
+
+    def test_fetches_release_metadata_in_parallel(self):
+        checksums_started = Event()
+        pkgbuild_started = Event()
+
+        def fake_checksums(_version):
+            checksums_started.set()
+            if not pkgbuild_started.wait(timeout=5):
+                raise AssertionError("Arch source hashing did not start in parallel")
+            return self.checksums
+
+        def fake_commit(_version):
+            if not checksums_started.wait(timeout=5):
+                raise AssertionError("release checksums did not start in parallel")
+            return self.commit
+
+        def fake_pkgbuild(_commit):
+            pkgbuild_started.set()
+            return self.pkgbuild_checksum
+
+        with (
+            patch.object(
+                update_checksums, "fetch_checksums", side_effect=fake_checksums
+            ),
+            patch.object(update_checksums, "fetch_tag_commit", side_effect=fake_commit),
+            patch.object(
+                update_checksums, "fetch_pkgbuild_checksum", side_effect=fake_pkgbuild
+            ),
+        ):
+            metadata = update_checksums.fetch_release_metadata(self.version)
+        self.assertEqual(
+            metadata, (self.checksums, self.commit, self.pkgbuild_checksum)
+        )
+
     def test_missing_asset_or_malformed_installer_aborts_before_writing(self):
         path = self.root / "packaging/windows/chocolatey/zar-rs/tools/chocolateyInstall.ps1"
         path.write_text(path.read_text().replace("$checksum =", "$digest ="))
@@ -113,7 +166,22 @@ class ChecksumUpdateTests(unittest.TestCase):
 
     def test_fetch_failure_does_not_write(self):
         before = self.snapshot()
-        with patch.object(update_checksums, "fetch_checksums", side_effect=OSError("network error")), contextlib.redirect_stderr(io.StringIO()) as stderr:
+        with (
+            patch.object(
+                update_checksums,
+                "fetch_checksums",
+                side_effect=OSError("network error"),
+            ),
+            patch.object(
+                update_checksums, "fetch_tag_commit", return_value=self.commit
+            ),
+            patch.object(
+                update_checksums,
+                "fetch_pkgbuild_checksum",
+                return_value=self.pkgbuild_checksum,
+            ),
+            contextlib.redirect_stderr(io.StringIO()) as stderr,
+        ):
             self.assertEqual(update_checksums.main([], root=self.root), 1)
         self.assertIn("network error", stderr.getvalue())
         self.assertEqual(before, self.snapshot())

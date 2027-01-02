@@ -40,7 +40,7 @@ and encrypts the new commit; `passwords` supplies per-commit history passwords.
 Null algorithm or scope selects the default. Callers must clear their arrays.
 
 `jzarlib-ffm` is the Java Foreign Function & Memory API binding to `czarlib`. It
-requires Java 25 or newer and exposes the JSON operations for create, add,
+requires Java 22 or newer and exposes the JSON operations for create, add,
 export, remove, custom metadata, join, undo, encrypt/decrypt commit ranges, check, info,
 list, grep, filesystem extract, and in-memory extract. See
 [`czarlib/README.md`](../czarlib/README.md) for all request fields, filters,
@@ -83,8 +83,9 @@ runtime enables native access for the FFM API.
 
 The `Publish jzarlib to GitHub Packages` workflow publishes both Java bindings.
 Run it from the GitHub Actions tab with a stable release tag matching the
-versions in both Maven POM files. The workflow builds the native library and
-deploys the artifacts using the repository-scoped `GITHUB_TOKEN`.
+versions in both Maven POM files. The workflow builds native libraries on
+Linux, Windows, and macOS, then deploys each Java artifact once from a final
+assemble job using the repository-scoped `GITHUB_TOKEN`.
 
 ## Publishing to Maven Central
 
@@ -110,9 +111,11 @@ token username and password in Maven's user `settings.xml` under server ID
 To publish both Java artifacts from GitHub Actions, run the
 `Publish jzarlib to Sonatype` workflow with a stable release tag matching both
 POM versions. Configure these repository Actions secrets:
-`CENTRAL_TOKEN_USERNAME`, `CENTRAL_TOKEN_PASSWORD`, `GPG_PRIVATE_KEY` (ASCII
-armored private key matching the configured signing-key fingerprint), and
-`GPG_PASSPHRASE`.
+`CENTRAL_TOKEN_USERNAME`, `CENTRAL_TOKEN_PASSWORD`, `GPG_PRIVATE_KEY` (the
+complete ASCII-armored private key, not base64 or a public key), `GPG_KEY_ID`
+(the fingerprint or long key ID matching that private key), and
+`GPG_PASSPHRASE`. Configure these as repository secrets or as secrets on the
+`sonatype` environment used by the workflow.
 
 Set those variables securely, then run from the repository root:
 

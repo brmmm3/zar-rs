@@ -16,6 +16,10 @@ on:
         description: Published release tag to package
         required: true
         type: string
+      publish:
+        description: "Whether to publish the release"
+        required: true
+        type: boolean
 
 permissions:
   contents: read
@@ -161,6 +165,7 @@ jobs:
           }
 
       - name: Push packages to Chocolatey
+        if: ${{ github.event.inputs.publish == 'true' }}
         env:
           CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
           RELEASE_TAG: ${{ inputs.tag }}

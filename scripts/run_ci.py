@@ -794,18 +794,18 @@ def ensure_java25() -> None:
             return None
 
     version = major_version(javac)
-    if version is not None and version >= 25:
+    if version is not None and version >= 22:
         configure_java(javac)
         return
     if not AUTO_INSTALL_ENABLED:
-        raise JobFailure("Java 25 or newer is required; rerun without --no-install")
+        raise JobFailure("Java 22 or newer is required; rerun without --no-install")
 
     install_missing_tool("javac")
     refresh_windows_path()
     javac = shutil.which("javac")
     version = major_version(javac) if javac else None
-    if version is None or version < 25:
-        raise JobFailure("Java 25 or newer is required for the Java binding builds")
+    if version is None or version < 22:
+        raise JobFailure("Java 22 or newer is required for the Java binding builds")
     configure_java(javac)
 
 

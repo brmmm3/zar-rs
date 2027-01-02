@@ -75,7 +75,7 @@ separate from per-file permissions and timestamps; see the
 
 ## Requirements, build, and tests
 
-Install JDK 25 or newer, a C compiler, Cargo, and Maven. Build the JNI shared
+Install JDK 21 or newer, a C compiler, Cargo, and Maven. Build the JNI shared
 library and run the integration tests from the repository root:
 
 ```sh
@@ -88,19 +88,25 @@ Use `./bindings/jzarlib-jni/build-native.sh --skip-czarlib-build` to link agains
 existing release build of `czarlib` in `target/release`.
 
 The script builds `czarlib`, compiles the JNI C shim, and links it against the
-Rust shared library. Linux and macOS are supported by the build script. The
-default Java loader path is `target/native/libzarlib_jni.so` (or the platform
-equivalent) relative to the module working directory. Override it with
+Rust shared library. Linux and macOS use `build-native.sh`; Windows uses
+`build-native.ps1` from an MSVC developer environment. The default development
+loader path is `target/native/libzarlib_jni.so` (or the platform equivalent)
+relative to the module working directory. Override it with
 `-Dzar.jni.library=/absolute/path/to/the/JNI/library`.
-On macOS, the JNI library looks for `libczarlib.dylib` alongside itself or in
-the repository's `target/release` directory.
+
+When no development library is present, the loader extracts the platform's
+`czarlib` and JNI shim from the JAR's `native/` resources into a temporary
+directory and loads them in dependency order. On macOS, the JNI library also
+looks for `libczarlib.dylib` alongside itself or in the repository's
+`target/release` directory.
 
 ## Publishing to GitHub Packages
 
 The `Publish jzarlib to GitHub Packages` workflow publishes both Java bindings.
 Run it from the GitHub Actions tab with a stable release tag matching the
-versions in both Maven POM files. The workflow builds the native library and
-deploys the artifacts using the repository-scoped `GITHUB_TOKEN`.
+versions in both Maven POM files. The workflow builds both native libraries on
+Linux, Windows, and macOS, then deploys each Java artifact once from a final
+assemble job using the repository-scoped `GITHUB_TOKEN`.
 
 ## Publishing to Maven Central
 
@@ -126,9 +132,11 @@ token username and password in Maven's user `settings.xml` under server ID
 To publish both Java artifacts from GitHub Actions, run the
 `Publish jzarlib to Sonatype` workflow with a stable release tag matching both
 POM versions. Configure these repository Actions secrets:
-`CENTRAL_TOKEN_USERNAME`, `CENTRAL_TOKEN_PASSWORD`, `GPG_PRIVATE_KEY` (ASCII
-armored private key matching the configured signing-key fingerprint), and
-`GPG_PASSPHRASE`.
+`CENTRAL_TOKEN_USERNAME`, `CENTRAL_TOKEN_PASSWORD`, `GPG_PRIVATE_KEY` (the
+complete ASCII-armored private key, not base64 or a public key), `GPG_KEY_ID`
+(the fingerprint or long key ID matching that private key), and
+`GPG_PASSPHRASE`. Configure these as repository secrets or as secrets on the
+`sonatype` environment used by the workflow.
 
 Set those variables securely, then run from the repository root:
 
@@ -148,8 +156,10 @@ To create a bundle without uploading it, run
 The normal `mvn deploy` without the profile still targets GitHub Packages and
 requires separate Maven credentials for server ID `github`.
 
-The JAR does not include the JNI shim or `czarlib`; consumers must provide
-both native libraries for their platform.
+Workflow-built JARs include the JNI shim and `czarlib` for Windows x86-64 and
+arm64, Linux x86-64 and arm64, and macOS arm64 under `native/`. The runtime
+loader extracts the appropriate pair automatically; the development path and
+`zar.jni.library` override take precedence.
 
 ## API
 

@@ -1,37 +1,59 @@
 name: CI Linux Windows
 
 on:
-  push:
-    tags:
-      - '[0-9]*.[0-9]*.[0-9]*'
-  pull_request:
+  workflow_call:
+    inputs:
+      tag:
+        description: Stable source tag (x.y.z)
+        required: true
+        type: string
+      tests:
+        description: "Run tests"
+        required: true
+        type: boolean
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing source release tag (x.y.z) to build and publish"
+        required: true
+        type: string
+      tests:
+        description: "Run tests"
+        required: true
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref_name }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-linux-windows-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
   validate-release:
     name: Validate release tag
-    if: startsWith(github.ref, 'refs/tags/')
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout tag and master history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
           persist-credentials: false
       - name: Validate version and source commit
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         shell: bash
         run: |
           if [[ ! "$TAG" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             echo "Release tag must be a stable x.y.z version" >&2
+            exit 1
+          fi
+          tag_sha=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          if [[ "$(git rev-parse HEAD)" != "$tag_sha" ]]; then
+            echo "Tag $TAG must point to the current commit $(git rev-parse HEAD)" >&2
             exit 1
           fi
           if ! git merge-base --is-ancestor HEAD origin/master; then
@@ -47,11 +69,13 @@ jobs:
 
   cargo-fmt:
     name: cargo fmt
+    if: ${{ inputs.tests == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
@@ -63,6 +87,7 @@ jobs:
 
   cargo-clippy:
     name: cargo clippy
+    if: ${{ inputs.tests == 'true' }}
     runs-on: ubuntu-latest
     env:
       RUSTFLAGS: -C target-cpu=x86-64
@@ -72,6 +97,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
@@ -83,6 +109,7 @@ jobs:
 
   cargo-test:
     name: Rust workspace tests
+    if: ${{ inputs.tests == 'true' }}
     runs-on: ubuntu-latest
     env:
       RUSTFLAGS: -C target-cpu=x86-64
@@ -92,6 +119,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           lfs: true
           persist-credentials: false
       - name: Install XCB and X11 test dependencies
@@ -120,6 +148,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
@@ -188,7 +217,7 @@ jobs:
 
   swift-package:
     name: CoreZAR Swift package (Linux)
-    needs: [cargo-fmt, cargo-clippy]
+    needs: validate-release
     runs-on: ubuntu-latest
     container: swift:6.3
     steps:
@@ -197,6 +226,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
@@ -217,6 +247,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       - name: Install Lua dependencies
         run: sudo apt-get update && sudo apt-get install --yes lua5.4 liblua5.4-dev lua-dkjson pkg-config
@@ -230,12 +261,12 @@ jobs:
 
   wasizarlib:
     name: Build wasizarlib (WASI Preview 2)
-    needs: [cargo-fmt, cargo-clippy, cargo-test]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       - name: Install WASI Preview 2 target
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
@@ -304,8 +335,9 @@ jobs:
           path: dist/wasizarlib-wasip2.tar.gz
           if-no-files-found: error
 
-  pyzarlib:
+  pyzarlib-test:
     name: pyzarlib tests (Python ${{ matrix.python-version }})
+    if: ${{ inputs.tests == 'true' }}
     runs-on: ubuntu-latest
     env:
       RUSTFLAGS: -C target-cpu=x86-64
@@ -328,6 +360,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
@@ -360,12 +393,14 @@ jobs:
 
   csharp-test:
     name: Test ZarLib
+    if: ${{ inputs.tests == 'true' }}
     needs: czarlib
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       - name: Set up .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
@@ -381,7 +416,7 @@ jobs:
 
   csharp-pack-windows:
     name: Pack ZarLib (${{ matrix.arch.name }})
-    needs: [csharp-test, java-native]
+    needs: [java-native]
     runs-on: ${{ matrix.arch.runner }}
     env:
       RUSTFLAGS: ${{ matrix.arch.name == 'x64' && '-C target-cpu=x86-64' || '' }}
@@ -401,6 +436,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       - name: Set up .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
@@ -419,7 +455,7 @@ jobs:
         if: matrix.arch.name == 'x64'
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: czarlib-release-java-windows-latest
+          name: java-native-windows-x86_64
           path: target/${{ matrix.arch.rust-target }}/release
       - name: Verify native C library
         shell: pwsh
@@ -442,136 +478,283 @@ jobs:
           if-no-files-found: error
 
   java-native:
-    name: Build Java native library (${{ matrix.os }})
+    name: Build Java native libraries (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
     env:
-      RUSTFLAGS: -C target-cpu=x86-64
+      RUSTFLAGS: ${{ startsWith(matrix.target, 'x86_64-') && '-C target-cpu=x86-64' || '' }}
       CFLAGS: ${{ matrix.os == 'ubuntu-latest' && '-march=x86-64' || '' }}
       CXXFLAGS: ${{ matrix.os == 'ubuntu-latest' && '-march=x86-64' || '' }}
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - ubuntu-latest
-          - windows-latest
+        include:
+          - os: ubuntu-latest
+            platform: linux-x86_64
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            platform: linux-arm64
+            target: aarch64-unknown-linux-gnu
+          - os: windows-latest
+            platform: windows-x86_64
+            target: x86_64-pc-windows-msvc
+            msvc-arch: x64
+          - os: windows-11-arm
+            platform: windows-arm64
+            target: aarch64-pc-windows-msvc
+            msvc-arch: arm64
+          - os: macos-latest
+            platform: macos-arm64
+            target: aarch64-apple-darwin
+          - os: macos-26-intel
+            platform: macos-x86_64
+            target: x86_64-apple-darwin
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
+      - name: Set up Java
+        uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
+        with:
+          distribution: temurin
+          java-version: "21"
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
         with:
           toolchain: 1.101.0
-      - name: Build C library
-        if: runner.os != 'Windows'
-        run: cargo build --locked --manifest-path Cargo.toml --release -p czarlib
-      - name: Build C library (Windows)
+      - name: Set up MSVC environment
         if: runner.os == 'Windows'
-        run: cargo build --locked --manifest-path Cargo.toml --release -p czarlib --target x86_64-pc-windows-msvc
-      - name: Cache native C library
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: ${{ matrix.msvc-arch }}
+      - name: Select MSVC linker for Rust
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+        run: |
+          $linker = Join-Path $env:VCToolsInstallDir "bin/Host$($env:VSCMD_ARG_HOST_ARCH)/$($env:VSCMD_ARG_TGT_ARCH)/link.exe"
+          if (!(Test-Path -LiteralPath $linker -PathType Leaf)) {
+            throw "MSVC linker not found: $linker"
+          }
+          $target = $env:RUST_TARGET -replace '-', '_'
+          $targetKey = "CARGO_TARGET_$($target.ToUpperInvariant())_LINKER"
+          Add-Content -Path $env:GITHUB_ENV -Value "$targetKey=$linker"
+      - name: Build czarlib
+        shell: bash
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+          NATIVE_PLATFORM: ${{ matrix.platform }}
+        run: cargo build --locked --release -p czarlib --target "$RUST_TARGET"
+      - name: Stage release czarlib for JNI build
+        shell: bash
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+          NATIVE_PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          mkdir -p target/release
+          case "$NATIVE_PLATFORM" in
+            linux-*)
+              cp "target/$RUST_TARGET/release/libczarlib.so" target/release/
+              ;;
+            windows-*)
+              cp "target/$RUST_TARGET/release/czarlib.dll" \
+                "target/$RUST_TARGET/release/czarlib.dll.lib" target/release/
+              ;;
+            macos-*)
+              cp "target/$RUST_TARGET/release/libczarlib.dylib" target/release/
+              ;;
+            *)
+              echo "Unsupported platform: $NATIVE_PLATFORM" >&2
+              exit 1
+              ;;
+          esac
+      - name: Build JNI library (Linux and macOS)
+        if: runner.os != 'Windows'
+        run: sh bindings/jzarlib-jni/build-native.sh --skip-czarlib-build
+      - name: Build JNI library (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./bindings/jzarlib-jni/build-native.ps1 -SkipCzarlibBuild
+      - name: Stage native libraries
+        shell: bash
+        env:
+          NATIVE_PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          expected_arch=${NATIVE_PLATFORM##*-}
+          if [[ "$NATIVE_PLATFORM" == windows-* ]]; then
+            runner_arch=${VSCMD_ARG_TGT_ARCH,,}
+          else
+            runner_arch=$(uname -m)
+          fi
+          case "$runner_arch" in
+            amd64|x64)
+              runner_arch=x86_64
+              ;;
+            aarch64)
+              runner_arch=arm64
+              ;;
+          esac
+          mkdir -p dist/native
+          if [ "$runner_arch" != "$expected_arch" ]; then
+            echo "Expected runner architecture $expected_arch for $NATIVE_PLATFORM, got $runner_arch" >&2
+            exit 1
+          fi
+          case "$NATIVE_PLATFORM" in
+            linux-x86_64)
+              cp bindings/jzarlib-jni/target/native/libzarlib_jni.so target/release/libczarlib.so dist/native/
+              ;;
+            linux-arm64)
+              cp bindings/jzarlib-jni/target/native/libzarlib_jni.so target/release/libczarlib.so dist/native/
+              ;;
+            windows-x86_64)
+              cp bindings/jzarlib-jni/target/native/zarlib_jni.dll target/release/czarlib.dll dist/native/
+              ;;
+            windows-arm64)
+              cp bindings/jzarlib-jni/target/native/zarlib_jni.dll target/release/czarlib.dll dist/native/
+              ;;
+            macos-arm64)
+              cp bindings/jzarlib-jni/target/native/libzarlib_jni.dylib target/release/libczarlib.dylib dist/native/
+              ;;
+            macos-x86_64)
+              cp bindings/jzarlib-jni/target/native/libzarlib_jni.dylib target/release/libczarlib.dylib dist/native/
+              ;;
+            *)
+              echo "Unsupported platform: $NATIVE_PLATFORM" >&2
+              exit 1
+              ;;
+          esac
+      - name: Upload native libraries
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: czarlib-release-java-${{ matrix.os }}
-          path: ${{ runner.os == 'Linux' && 'target/release/libczarlib.so' || 'target/x86_64-pc-windows-msvc/release/czarlib.dll*' }}
+          name: java-native-${{ matrix.platform }}
+          path: dist/native/
           if-no-files-found: error
 
   java-bindings:
-    name: Java bindings (${{ matrix.module }}, ${{ matrix.os }})
+    name: Assemble Java bindings
     needs: java-native
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        module:
-          - jzarlib-ffm
-          - jzarlib-jni
-        os:
-          - ubuntu-latest
-          - windows-latest
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       - name: Set up Java
         uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
         with:
           distribution: temurin
           java-version: "25"
-      - name: Set up MSVC environment
-        if: matrix.module == 'jzarlib-jni' && runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
-      - name: Reuse native C library
+      - name: Show Java and Maven versions
+        run: |
+          java -version
+          mvn -version
+      - name: Download Linux native x86_64 libraries
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: czarlib-release-java-${{ matrix.os }}
-          path: target/release
-      - name: Verify native C library
-        shell: pwsh
-        run: |
-          $files = switch ($env:RUNNER_OS) {
-            'Linux' { @('libczarlib.so') }
-            'Windows' { @('czarlib.dll', 'czarlib.dll.lib') }
-            default { throw "Unsupported runner OS: $env:RUNNER_OS" }
-          }
-          foreach ($file in $files) {
-            $path = Join-Path 'target/release' $file
-            if (!(Test-Path -PathType Leaf $path)) { throw "Missing native library: $path" }
-          }
-      - name: Build JNI library (Linux)
-        if: matrix.module == 'jzarlib-jni' && runner.os == 'Linux'
-        run: sh bindings/jzarlib-jni/build-native.sh --skip-czarlib-build
-      - name: Build JNI library (Windows)
-        if: matrix.module == 'jzarlib-jni' && runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $project = Join-Path $PWD 'bindings/jzarlib-jni'
-          $native = Join-Path $project 'target/native'
-          New-Item -ItemType Directory -Force -Path $native | Out-Null
-          $jdkInclude = Join-Path $env:JAVA_HOME 'include'
-          $jniHeader = Join-Path $jdkInclude 'win32'
-          $cSources = Join-Path $project 'src/main/c/jzarlib_jni.c'
-          $cHeaders = Join-Path $PWD 'bindings/czarlib/include'
-          $importLibrary = Join-Path $PWD 'target/release/czarlib.dll.lib'
-          cl.exe /nologo /O2 /W4 /WX /LD "/I$jdkInclude" "/I$jniHeader" "/I$cHeaders" $cSources $importLibrary /link "/OUT:$native/zarlib_jni.dll"
-          Copy-Item (Join-Path $PWD 'target/release/czarlib.dll') $native
-          Add-Content -Path $env:GITHUB_PATH -Value $native
-      - name: Test and package Java JAR
-        working-directory: bindings/${{ matrix.module }}
-        run: mvn --batch-mode --no-transfer-progress verify
-      - name: Stage Linux distribution
-        if: runner.os == 'Linux'
-        shell: bash
-        env:
-          MODULE: ${{ matrix.module }}
-        run: |
-          mkdir -p "dist/$MODULE"
-          cp "bindings/$MODULE/target/$MODULE-"*.jar "dist/$MODULE/"
-          if [ "$MODULE" = jzarlib-ffm ]; then
-            cp target/release/libczarlib.so "dist/$MODULE/"
-          else
-            cp bindings/jzarlib-jni/target/native/libzarlib_jni.so target/release/libczarlib.so "dist/$MODULE/"
-          fi
-      - name: Stage Windows distribution
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          MODULE: ${{ matrix.module }}
-        run: |
-          $dist = Join-Path $PWD "dist/$env:MODULE"
-          New-Item -ItemType Directory -Force -Path $dist | Out-Null
-          Copy-Item "bindings/$env:MODULE/target/$env:MODULE-*.jar" $dist
-          if ($env:MODULE -eq 'jzarlib-ffm') {
-            Copy-Item 'target/release/czarlib.dll' $dist
-          } else {
-            Copy-Item 'bindings/jzarlib-jni/target/native/zarlib_jni.dll', 'target/release/czarlib.dll' $dist
-          }
-      - name: Upload Java distribution
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # 7.0.1
+          name: java-native-linux-x86_64
+          path: bindings/jzarlib-jni/src/main/resources/native/linux-x86_64
+      - name: Download Linux native arm64 libraries
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: ${{ matrix.module }}-${{ matrix.os }}
-          path: dist/${{ matrix.module }}/
+          name: java-native-linux-arm64
+          path: bindings/jzarlib-jni/src/main/resources/native/linux-arm64
+      - name: Download Windows native x86_64 libraries
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: java-native-windows-x86_64
+          path: bindings/jzarlib-jni/src/main/resources/native/windows-x86_64
+      - name: Download Windows native arm64 libraries
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: java-native-windows-arm64
+          path: bindings/jzarlib-jni/src/main/resources/native/windows-arm64
+      - name: Download macOS native arm64 libraries
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: java-native-macos-arm64
+          path: bindings/jzarlib-jni/src/main/resources/native/macos-arm64
+      - name: Download macOS native x86_64 libraries
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: java-native-macos-x86_64
+          path: bindings/jzarlib-jni/src/main/resources/native/macos-x86_64
+      - name: Prepare native libraries for assembly and tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          resources=bindings/jzarlib-jni/src/main/resources/native
+          for file in \
+            "$resources/linux-x86_64/libzarlib_jni.so" \
+            "$resources/linux-x86_64/libczarlib.so" \
+            "$resources/linux-arm64/libzarlib_jni.so" \
+            "$resources/linux-arm64/libczarlib.so" \
+            "$resources/windows-x86_64/zarlib_jni.dll" \
+            "$resources/windows-x86_64/czarlib.dll" \
+            "$resources/windows-arm64/zarlib_jni.dll" \
+            "$resources/windows-arm64/czarlib.dll" \
+            "$resources/macos-arm64/libzarlib_jni.dylib" \
+            "$resources/macos-arm64/libczarlib.dylib" \
+            "$resources/macos-x86_64/libzarlib_jni.dylib" \
+            "$resources/macos-x86_64/libczarlib.dylib"; do
+            if [ ! -f "$file" ]; then
+              echo "Missing native resource: $file" >&2
+              exit 1
+            fi
+          done
+          mkdir -p target/release
+          cp "$resources/linux-x86_64/libczarlib.so" target/release/
+      - name: Build Linux JNI library for tests
+        run: sh bindings/jzarlib-jni/build-native.sh --skip-czarlib-build
+      - name: Test and package FFM binding
+        working-directory: bindings/jzarlib-ffm
+        run: mvn --batch-mode --no-transfer-progress verify
+      - name: Test and package JNI binding
+        working-directory: bindings/jzarlib-jni
+        run: mvn --batch-mode --no-transfer-progress verify
+      - name: Stage Java distributions
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          resources=bindings/jzarlib-jni/src/main/resources/native
+          ffm_jars=(bindings/jzarlib-ffm/target/jzarlib-ffm-*.jar)
+          jni_jars=(bindings/jzarlib-jni/target/jzarlib-jni-*.jar)
+          test "${#ffm_jars[@]}" -eq 1
+          test "${#jni_jars[@]}" -eq 1
+          mkdir -p dist/jzarlib-ffm dist/jzarlib-jni
+          cp "${ffm_jars[0]}" dist/jzarlib-ffm/
+          cp "${jni_jars[0]}" dist/jzarlib-jni/
+          for platform in linux-x86_64 linux-arm64 windows-x86_64 windows-arm64 macos-arm64 macos-x86_64; do
+            mkdir -p "dist/jzarlib-ffm/native/$platform"
+          done
+          cp "$resources/linux-x86_64/libczarlib.so" dist/jzarlib-ffm/native/linux-x86_64/
+          cp "$resources/linux-x86_64/libzarlib_jni.so" dist/jzarlib-ffm/native/linux-x86_64/
+          cp "$resources/linux-arm64/libczarlib.so" dist/jzarlib-ffm/native/linux-arm64/
+          cp "$resources/linux-arm64/libzarlib_jni.so" dist/jzarlib-ffm/native/linux-arm64/
+          cp "$resources/windows-x86_64/czarlib.dll" dist/jzarlib-ffm/native/windows-x86_64/
+          cp "$resources/windows-x86_64/zarlib_jni.dll" dist/jzarlib-ffm/native/windows-x86_64/
+          cp "$resources/windows-arm64/czarlib.dll" dist/jzarlib-ffm/native/windows-arm64/
+          cp "$resources/windows-arm64/zarlib_jni.dll" dist/jzarlib-ffm/native/windows-arm64/
+          cp "$resources/macos-x86_64/libczarlib.dylib" dist/jzarlib-ffm/native/macos-x86_64/
+          cp "$resources/macos-x86_64/libzarlib_jni.dylib" dist/jzarlib-ffm/native/macos-x86_64/
+          cp "$resources/macos-arm64/libczarlib.dylib" dist/jzarlib-ffm/native/macos-arm64/
+          cp "$resources/macos-arm64/libzarlib_jni.dylib" dist/jzarlib-ffm/native/macos-arm64/
+      - name: Upload FFM distribution
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: jzarlib-ffm
+          path: dist/jzarlib-ffm/
+          if-no-files-found: error
+      - name: Upload JNI distribution
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: jzarlib-jni
+          path: dist/jzarlib-jni/
           if-no-files-found: error
 
   find-reusable-ci-run:
@@ -586,6 +769,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       - name: Find successful CI run for this commit
         id: find
@@ -596,7 +780,7 @@ jobs:
 
   build-binaries:
     name: Build binaries (${{ matrix.platform.name }})
-    needs: [find-reusable-ci-run, cargo-fmt, cargo-clippy, cargo-test]
+    needs: [find-reusable-ci-run]
     runs-on: ${{ matrix.platform.runner }}
     permissions:
       actions: read
@@ -633,6 +817,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       - name: Download binary archive from successful same-commit CI run
         id: reuse
@@ -728,8 +913,8 @@ jobs:
 
   release-wheels:
     name: Build wheels (${{ matrix.platform.name }})
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: [validate-release, cargo-fmt, cargo-clippy, cargo-test, pyzarlib, build-binaries]
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call'
+    needs: [validate-release]
     runs-on: ${{ matrix.platform.runner }}
     strategy:
       fail-fast: false
@@ -753,6 +938,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       - name: Build wheels
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
@@ -776,13 +962,14 @@ jobs:
 
   release-sdist:
     name: Build source distribution
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: [validate-release, cargo-fmt, cargo-clippy, cargo-test]
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call'
+    needs: [validate-release]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
       - name: Build source distribution
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
@@ -800,7 +987,7 @@ jobs:
 
   publish-github-release:
     name: Publish GitHub release
-    if: startsWith(github.ref, 'refs/tags/')
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call'
     needs: [build-binaries, release-wheels, release-sdist, wasizarlib, czarlib, csharp-pack-windows, java-bindings]
     runs-on: ubuntu-latest
     permissions:
@@ -839,7 +1026,7 @@ jobs:
         run: |
           shopt -s nullglob
           distributions=(java-artifacts/jzarlib-*)
-          test "${#distributions[@]}" -eq 4
+          test "${#distributions[@]}" -eq 2
           for distribution in "${distributions[@]}"; do
             name=${distribution##*/}
             jars=("$distribution"/*.jar)
@@ -850,6 +1037,7 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
         with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           draft: true

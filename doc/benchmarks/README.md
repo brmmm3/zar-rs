@@ -41,12 +41,19 @@ substantial temporary disk space. `--extract-base` and `--export-base` control
 where source trees and generated archives are placed; cleanup preserves
 unrelated files in custom output directories.
 
+On Linux, temporary extraction directories, result caches and generated
+archives, staged results, and final packed result archives default to `/tmp`.
+Other platforms retain their previous defaults. The HTML report remains
+`docs/benchmarks.html` unless `--report` selects another path. Export staging uses
+`--collision rename` on Windows and detected case-insensitive filesystems,
+including macOS, so case-only filename collisions do not abort the export.
+
 Result JSON uses resumable caches below `.benchmark_archivers2` by default.
 Successful cached cases can be reused, while failed cases are rerun.
 `--keep-cache` retains result JSON after a successful run. Generated benchmark
 archives and extraction trees are removed after their final use. After the
 selected runs, staged result JSON is packed into a descriptively named `.zar`
-file in `doc/benchmarks/` for later merging.
+file in `/tmp` on Linux or `doc/benchmarks/` on other platforms for later merging.
 
 ## Merge packaged results
 
@@ -58,10 +65,18 @@ python3 scripts/merge_benchmark_results.py --dry-run
 python3 scripts/merge_benchmark_results.py --backup /tmp/benchmarks.before.html
 ```
 
+On Linux, read the final result archives from `/tmp` explicitly:
+
+```sh
+python3 scripts/merge_benchmark_results.py --input-dir /tmp --dry-run
+```
+
 The merge uses `zarc` to read each archive. Matching machine, dataset, and result
-identities are combined with the newest run winning. Only the embedded benchmark
-data is replaced; the HTML template and other files are preserved. Writes are
-atomic, and `--backup` optionally preserves the previous report.
+identities are combined with the newest run winning. If `docs/benchmarks.html`
+does not exist, the merge creates it from the current `benchmark_archivers2.py`
+template. For an existing report, only the embedded benchmark data is replaced;
+the HTML template and other files are preserved. Writes are atomic, and
+`--backup` optionally preserves a previous report.
 
 ## Benchmark an archive in zarg
 

@@ -7,6 +7,10 @@ on:
         description: "GitHub release tag containing pyzarlib distributions"
         required: true
         type: string
+      publish:
+        description: "Whether to publish the release"
+        required: true
+        type: boolean
 
 permissions:
   contents: read
@@ -40,6 +44,7 @@ jobs:
             exit 1
           fi
       - name: Publish to PyPI
+        if: ${{ github.event.inputs.publish == 'true' }}
         uses: pypa/gh-action-pypi-publish@release/v1 # zizmor: ignore[unpinned-uses]
         with:
           packages-dir: dist/

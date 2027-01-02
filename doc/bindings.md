@@ -13,7 +13,7 @@ document the public interfaces.
 | **cxxzarlib** | C++ | CXX bridge | [README](../bindings/cxxzarlib/README.md), [API reference](../bindings/cxxzarlib/API.md) |
 | **gozarlib** | Go | cgo over `czarlib` | [README](../bindings/gozarlib/README.md), [API reference](../bindings/gozarlib/API.md) |
 | **luazarlib** | Lua 5.4 | Lua C module over `czarlib` | [README](../bindings/luazarlib/README.md), [API reference](../bindings/luazarlib/API.md) |
-| **jzarlib-ffm** | Java 25+ | Foreign Function & Memory API over `czarlib` | [README](../bindings/jzarlib-ffm/README.md), [API reference](../bindings/jzarlib-ffm/API.md) |
+| **jzarlib-ffm** | Java 22+ | Foreign Function & Memory API over `czarlib` | [README](../bindings/jzarlib-ffm/README.md), [API reference](../bindings/jzarlib-ffm/API.md) |
 | **jzarlib-jni** | Java | JNI shim over `czarlib` | [README](../bindings/jzarlib-jni/README.md), [API reference](../bindings/jzarlib-jni/API.md) |
 | **zarlib-android** | Kotlin / Android | AAR with JNI libraries for arm64 and x86_64 | [README](../bindings/android/README.md), [API reference](../bindings/android/API.md) |
 | **csharpzarlib** | C# (.NET 10) | P/Invoke over `czarlib` | [README](../bindings/csharpzarlib/README.md), [API reference](../bindings/csharpzarlib/API.md) |

@@ -83,7 +83,7 @@ sevenz-turbo = { version = "0.31.5", default-features = false, optional = true, 
 ] }
 rars = { version = "0.13.0", default-features = false, optional = true }
 libmkiso = { version = "0.1.5", default-features = false, optional = true }
-zip = { path = "../vendor/zip", default-features = false, optional = true, features = [
+zip = { version = "9.10.1", path = "../vendor/zip", default-features = false, optional = true, features = [
     "bzip2",
     "deflate",
     "deflate64",

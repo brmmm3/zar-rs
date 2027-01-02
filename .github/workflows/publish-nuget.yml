@@ -7,18 +7,26 @@ on:
         description: Existing GitHub release tag matching the ZarLib package version
         required: true
         type: string
+      publish:
+        description: "Whether to publish the release"
+        required: true
+        type: boolean
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
-  group: publish-nuget-${{ inputs.tag }}
+  group: ${{ github.workflow }}-${{ inputs.tag }}
   cancel-in-progress: false
 
 jobs:
   publish:
     name: Publish ZarLib package
     runs-on: ubuntu-latest
+    environment:
+      name: nuget
+      url: https://www.nuget.org/packages/ZarLib
     steps:
       - name: Validate release
         env:
@@ -54,10 +62,16 @@ jobs:
             exit 1
           fi
 
-      - name: Pack and publish to NuGet.org
+      - name: NuGet login (OIDC - temp API key)
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
+      - name: Publish to NuGet.org
+        if: ${{ github.event.inputs.publish == 'true' }}
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
-          RELEASE_VERSION: ${{ inputs.tag }}
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: |
           if [[ -z "$NUGET_API_KEY" ]]; then
             echo "The NUGET_API_KEY repository secret is required" >&2

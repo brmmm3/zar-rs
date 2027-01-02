@@ -2,9 +2,15 @@ package org.zar.jarlib.ffm.examples;
 
 import org.zar.jarlib.ffm.ZarLibrary;
 
+/** Demonstrates creating, inspecting, checking, and extracting an archive. */
 public final class BasicExample {
     private BasicExample() {}
 
+    /**
+     * Runs the basic archive example.
+     * @param args the archive path followed by one input path
+     * @throws Exception if an archive operation fails
+     */
     public static void main(String[] args) throws Exception {
         if (args.length != 2) {
             System.err.println("Usage: BasicExample ARCHIVE INPUT_PATH");

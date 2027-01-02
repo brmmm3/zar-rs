@@ -85,7 +85,7 @@ rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 raw-window-handle = "0.6"
 tempfile = "3"
 zeroize.workspace = true
-zarlib = { version = "0.22.0", path = "../zarlib", features = [
+zarlib = { version = "0.22.1", path = "../zarlib", features = [
     "archive-export",
     "foreign-archives",
     "encryption",
@@ -136,3 +136,6 @@ mimalloc = { version = "3.7", default-features = false, features = [
 
 [target.'cfg(not(all(target_os = "linux", target_env = "musl")))'.dependencies]
 display-info = "0.5.10"
+
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1"
