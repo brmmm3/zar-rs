@@ -10,5 +10,6 @@ pub(super) mod open_passwords;
 pub(super) mod operation;
 pub(super) mod operation_error;
 pub(super) mod settings;
+pub(super) mod sfx;
 
 pub(super) use operation::OperationKind;

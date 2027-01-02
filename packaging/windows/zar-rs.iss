@@ -75,6 +75,7 @@ Source: "{#SourceDir}\zarc.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\zarg.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\zcopy.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\zarmount.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\sfx-stubs\*"; DestDir: "{app}\sfx-stubs"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\..\zarlib-gui\assets\zarg-icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE-MIT"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE-APACHE"; DestDir: "{app}"; Flags: ignoreversion

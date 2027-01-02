@@ -73,6 +73,35 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
+      - name: Download SFX stubs from release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="zarc-sfx-stubs-$RELEASE_TAG.tar.gz"
+          mkdir -p dist
+          release_id=$(gh api --paginate "repos/$REPO/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$RELEASE_TAG\") | .id" | sed -n '1p')
+          if [[ -z "$release_id" ]]; then
+            echo "No release found for $RELEASE_TAG" >&2
+            exit 1
+          fi
+          asset_id=$(gh api --paginate "repos/$REPO/releases/$release_id/assets?per_page=100" \
+            --jq ".[] | select(.name == \"$archive\") | .id" | sed -n '1p')
+          if [[ -z "$asset_id" ]]; then
+            echo "SFX stub archive $archive is missing from release $RELEASE_TAG" >&2
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error --location \
+            -H "Accept: application/octet-stream" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            --output "dist/$archive" \
+            "https://api.github.com/repos/$REPO/releases/assets/$asset_id"
+          tar -xzf "dist/$archive" -C dist
+          echo "SFX_STUB_DIR=$PWD/dist/zarc-sfx-stubs" >> "$GITHUB_ENV"
       - name: Set source epoch
         shell: bash
         run: |
@@ -322,6 +351,43 @@ jobs:
           cargo build --release --locked --target $env:TARGET -p zarmount
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item "target/$env:TARGET/release/zarmount.exe" $env:BINARY_DIR
+      - name: Add SFX stubs to installer inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archiveName = "zarc-sfx-stubs-$env:RELEASE_TAG.tar.gz"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $tagJson = ConvertTo-Json -Compress $env:RELEASE_TAG
+          $releaseFilter = ".[] | select(.tag_name == $tagJson) | .id"
+          $releaseId = gh api --paginate "repos/$env:REPO/releases?per_page=100" --jq $releaseFilter
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ([string]::IsNullOrWhiteSpace($releaseId)) {
+            throw "No release found for $env:RELEASE_TAG"
+          }
+          $assetNameJson = ConvertTo-Json -Compress $archiveName
+          $assetFilter = ".[] | select(.name == $assetNameJson) | .id"
+          $assetId = gh api --paginate "repos/$env:REPO/releases/$releaseId/assets?per_page=100" --jq $assetFilter
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ([string]::IsNullOrWhiteSpace($assetId)) {
+            throw "SFX stub archive $archiveName is missing from release $env:RELEASE_TAG"
+          }
+          $archive = Join-Path $PWD "dist/$archiveName"
+          curl.exe --fail-with-body --silent --show-error --location `
+            -H 'Accept: application/octet-stream' `
+            -H "Authorization: Bearer $env:GH_TOKEN" `
+            --output $archive `
+            "https://api.github.com/repos/$env:REPO/releases/assets/$assetId"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          tar.exe -xzf $archive -C dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $source = Join-Path $PWD 'dist/zarc-sfx-stubs'
+          $destination = Join-Path $env:BINARY_DIR 'sfx-stubs'
+          New-Item -ItemType Directory -Force -Path $destination | Out-Null
+          Copy-Item -Path (Join-Path $source '*') -Destination $destination -Recurse -Force
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
       - name: Build installer

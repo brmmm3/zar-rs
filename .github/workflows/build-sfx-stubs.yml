@@ -188,6 +188,9 @@ jobs:
             fi
             mkdir -p "$archive_root/$platform"
             cp "$source" "$archive_root/$platform/"
+            if [[ "$platform" != windows-* ]]; then
+              chmod 755 "$archive_root/$platform/$executable"
+            fi
           done
           archive="dist/zarc-sfx-stubs-$RELEASE_TAG.tar.gz"
           tar -C dist -czf "$archive" zarc-sfx-stubs

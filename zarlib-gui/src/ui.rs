@@ -2031,6 +2031,7 @@ pub struct ZargApp {
     show_about: bool,
     show_settings: bool,
     export_dialog: Option<dialogs::export::ExportDialog>,
+    sfx_dialog: Option<dialogs::sfx::SfxDialog>,
     settings_tab: dialogs::settings::SettingsTab,
     ui_scale: f32,
     applied_ui_scale: Option<f32>,
@@ -2187,6 +2188,7 @@ impl Default for ZargApp {
             show_about: false,
             show_settings: false,
             export_dialog: None,
+            sfx_dialog: None,
             settings_tab: dialogs::settings::SettingsTab::default(),
             ui_scale: 1.0,
             applied_ui_scale: None,
@@ -6551,6 +6553,14 @@ impl ZargApp {
             && Path::new(&self.read_archive).is_file()
     }
 
+    fn can_create_sfx(&self) -> bool {
+        !self.busy
+            && !self.has_unsaved_changes
+            && !self.archive.is_empty()
+            && self.imported_archive_dir.is_none()
+            && Path::new(&self.archive).is_file()
+    }
+
     fn has_current_archive(&self) -> bool {
         !self.read_archive.is_empty()
     }
@@ -6647,6 +6657,18 @@ impl ZargApp {
                     .clicked()
                     {
                         self.show_export_dialog();
+                        ui.close();
+                    }
+                    if icon_button(
+                        ui,
+                        &self.icons,
+                        UiIcon::SaveArchive,
+                        "Create SFX...",
+                        self.can_create_sfx(),
+                    )
+                    .clicked()
+                    {
+                        self.show_sfx_dialog();
                         ui.close();
                     }
                     ui.separator();
@@ -9544,6 +9566,7 @@ impl eframe::App for ZargApp {
         self.render_file_picker_dialog(&context);
         self.render_settings_dialog(&context);
         self.render_export_dialog(&context);
+        self.render_sfx_dialog(&context);
         #[cfg(windows)]
         crate::windows_move::install_viewports(_frame);
         self.update_window_title(&context);

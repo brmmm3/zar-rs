@@ -781,7 +781,7 @@ jobs:
 
   build-binaries:
     name: Build binaries (${{ matrix.platform.name }})
-    needs: [find-reusable-ci-run]
+    needs: [find-reusable-ci-run, sfx-stubs]
     runs-on: ${{ matrix.platform.runner }}
     permissions:
       actions: read
@@ -905,6 +905,72 @@ jobs:
           New-Item -ItemType Directory -Force -Path $fontLicensePath | Out-Null
           Copy-Item -Path "packaging/third-party-licenses/egui-default-fonts-0.38.0/*" -Destination $fontLicensePath -Recurse
           Compress-Archive -Path "dist/zar-rs-$env:PLATFORM" -DestinationPath "dist/zar-rs-$env:PLATFORM.zip"
+      - name: Download all SFX stubs
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: zarc-sfx-stub-*
+          path: sfx-stub-artifacts
+      - name: Include SFX stubs in binary archive (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform.name }}
+        run: |
+          set -euo pipefail
+          archive="dist/zar-rs-$PLATFORM.tar.gz"
+          staging="dist/zar-rs-$PLATFORM"
+          if [[ "${{ steps.reuse.outcome }}" == success ]]; then
+            tar -xzf "$archive" -C dist
+          fi
+          test -d "$staging"
+          for sfx_platform in \
+            linux-x86_64 linux-aarch64 \
+            windows-x86_64 windows-aarch64 \
+            macos-x86_64 macos-aarch64; do
+            executable=zarc-sfx
+            if [[ "$sfx_platform" == windows-* ]]; then
+              executable+=.exe
+            fi
+            source="sfx-stub-artifacts/zarc-sfx-stub-$sfx_platform/$executable"
+            test -s "$source"
+            mkdir -p "$staging/sfx-stubs/$sfx_platform"
+            cp "$source" "$staging/sfx-stubs/$sfx_platform/"
+            if [[ "$sfx_platform" != windows-* ]]; then
+              chmod 755 "$staging/sfx-stubs/$sfx_platform/$executable"
+            fi
+          done
+          tar -C dist -czf "$archive" "zar-rs-$PLATFORM"
+      - name: Include SFX stubs in binary archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          PLATFORM: ${{ matrix.platform.name }}
+          REUSED_ARCHIVE: ${{ steps.reuse.outcome == 'success' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = "dist/zar-rs-$env:PLATFORM.zip"
+          $staging = "dist/zar-rs-$env:PLATFORM"
+          if ($env:REUSED_ARCHIVE -eq 'true') {
+            Expand-Archive -LiteralPath $archive -DestinationPath dist -Force
+          }
+          if (!(Test-Path -LiteralPath $staging -PathType Container)) {
+            throw "Binary archive staging directory is missing: $staging"
+          }
+          foreach ($sfxPlatform in @(
+            'linux-x86_64', 'linux-aarch64',
+            'windows-x86_64', 'windows-aarch64',
+            'macos-x86_64', 'macos-aarch64'
+          )) {
+            $executable = if ($sfxPlatform.StartsWith('windows-')) { 'zarc-sfx.exe' } else { 'zarc-sfx' }
+            $source = "sfx-stub-artifacts/zarc-sfx-stub-$sfxPlatform/$executable"
+            if (!(Test-Path -LiteralPath $source -PathType Leaf)) {
+              throw "SFX stub is missing: $source"
+            }
+            $destination = Join-Path $staging "sfx-stubs/$sfxPlatform"
+            New-Item -ItemType Directory -Force -Path $destination | Out-Null
+            Copy-Item -LiteralPath $source -Destination $destination
+          }
+          Compress-Archive -Path $staging -DestinationPath $archive -Force
       - name: Upload binary archive
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # 7.0.1
         with:
@@ -1137,6 +1203,9 @@ jobs:
             fi
             mkdir -p "$archive_root/$platform"
             cp "$source" "$archive_root/$platform/"
+            if [[ "$platform" != windows-* ]]; then
+              chmod 755 "$archive_root/$platform/$executable"
+            fi
           done
           tar -C dist -czf "dist/zarc-sfx-stubs-$RELEASE_TAG.tar.gz" zarc-sfx-stubs
       - name: Package Java release assets

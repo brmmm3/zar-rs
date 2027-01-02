@@ -292,6 +292,15 @@ fn recheck_block_checksums(
 
 fn default_sfx_stub() -> io::Result<PathBuf> {
     let current = std::env::current_exe()?;
+    if let Some(platform) = current_sfx_platform_name() {
+        let filename = format!("zarc-sfx{}", std::env::consts::EXE_SUFFIX);
+        for root in sfx_stub_search_roots(&current) {
+            let packaged = root.join(platform).join(&filename);
+            if packaged.is_file() {
+                return Ok(packaged);
+            }
+        }
+    }
     let minimal = current
         .parent()
         .unwrap_or(Path::new("."))

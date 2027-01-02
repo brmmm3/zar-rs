@@ -22,8 +22,16 @@ modules:
     build-commands:
       - cargo build --release --locked -p zarlib-gui
       - install -Dm755 target/release/zarg /app/bin/zarg
-      - cargo build --release --locked -p zarlib-cli
+      - cargo build --release --locked -p zarlib-cli -p zarc-sfx
       - install -Dm755 target/release/zarc /app/bin/zarc
+      - |
+        case "$(uname -m)" in
+          x86_64) platform=linux-x86_64 ;;
+          aarch64|arm64) platform=linux-aarch64 ;;
+          *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+        esac
+        install -Dm755 target/release/zarc-sfx \
+          "/app/share/zar-rs/sfx-stubs/$platform/zarc-sfx"
       - cargo build --release --locked -p zarmount
       - install -Dm755 target/release/zarmount /app/bin/zarmount
       - cargo build --release --locked -p zarmcp
