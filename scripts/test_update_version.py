@@ -217,7 +217,7 @@ class VersionUpdateTests(unittest.TestCase):
         self.assertEqual(self.run_update("3.2.1")[0], 0)
 
         root_readme = (self.root / "README.md").read_text(encoding="utf-8")
-        self.assertIn("ci.yml/badge.svg?branch=3.2.1", root_readme)
+        self.assertIn("ci.yml/badge.svg?tag=3.2.1", root_readme)
         wasi_readme = (self.root / "bindings/wasizarlib/README.md").read_text(
             encoding="utf-8"
         )

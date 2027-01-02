@@ -69,7 +69,7 @@ jobs:
 
   cargo-fmt:
     name: cargo fmt
-    if: ${{ inputs.tests == 'true' }}
+    if: ${{ inputs.tests }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -87,7 +87,7 @@ jobs:
 
   cargo-clippy:
     name: cargo clippy
-    if: ${{ inputs.tests == 'true' }}
+    if: ${{ inputs.tests }}
     runs-on: ubuntu-latest
     env:
       RUSTFLAGS: -C target-cpu=x86-64
@@ -109,7 +109,7 @@ jobs:
 
   cargo-test:
     name: Rust workspace tests
-    if: ${{ inputs.tests == 'true' }}
+    if: ${{ inputs.tests }}
     runs-on: ubuntu-latest
     env:
       RUSTFLAGS: -C target-cpu=x86-64
@@ -337,7 +337,7 @@ jobs:
 
   pyzarlib-test:
     name: pyzarlib tests (Python ${{ matrix.python-version }})
-    if: ${{ inputs.tests == 'true' }}
+    if: ${{ inputs.tests }}
     runs-on: ubuntu-latest
     env:
       RUSTFLAGS: -C target-cpu=x86-64
@@ -393,7 +393,7 @@ jobs:
 
   csharp-test:
     name: Test ZarLib
-    if: ${{ inputs.tests == 'true' }}
+    if: ${{ inputs.tests }}
     needs: czarlib
     runs-on: ubuntu-latest
     steps:
