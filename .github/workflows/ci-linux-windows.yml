@@ -1056,17 +1056,17 @@ jobs:
       - name: Stage SFX stub
         shell: bash
         env:
-          PLATFORM: ${{ matrix.platform.name }}
+          SFX_PLATFORM: ${{ matrix.platform.name }}
           TARGET: ${{ matrix.platform.target }}
         run: |
           set -euo pipefail
           output="target/$TARGET/release/zarc-sfx"
-          if [[ "$PLATFORM" == windows-* ]]; then
+          if [[ "$SFX_PLATFORM" == windows-* ]]; then
             output+=.exe
           fi
           test -s "$output"
-          mkdir -p "dist/$PLATFORM"
-          cp "$output" "dist/$PLATFORM/"
+          mkdir -p "dist/$SFX_PLATFORM"
+          cp "$output" "dist/$SFX_PLATFORM/"
       - name: Upload SFX stub
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

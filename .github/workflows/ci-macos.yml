@@ -282,4 +282,4 @@ jobs:
       contents: write
     uses: ./.github/workflows/packaging-macos.yml
     with:
-      tag: ${{ needs.prepare.outputs.tag }}
+      tag: ${{ needs.prepare.outputs.target-tag }}
