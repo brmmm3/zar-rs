@@ -7,11 +7,48 @@ use super::common::{TEMP_FILE_ID, TemporaryFiles, unique_temp_file_id};
 use crate::{CONTAINER_MAGIC, ContainerHeader};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const SFX_TRAILER_SIZE: usize = 40;
 const SFX_MAGIC: [u8; 8] = *b"ZARSFX\0\0";
 const SFX_VERSION: u32 = 1;
+
+/// Returns the packaged stub directory name for a supported operating system and architecture.
+#[must_use]
+pub fn sfx_platform_name(os: &str, architecture: &str) -> Option<&'static str> {
+    match (os, architecture) {
+        ("linux", "x86_64") => Some("linux-x86_64"),
+        ("linux", "aarch64") => Some("linux-aarch64"),
+        ("windows", "x86_64") => Some("windows-x86_64"),
+        ("windows", "aarch64") => Some("windows-aarch64"),
+        ("macos", "x86_64") => Some("macos-x86_64"),
+        ("macos", "aarch64") => Some("macos-aarch64"),
+        _ => None,
+    }
+}
+
+/// Returns the packaged stub directory name for the current host, if supported.
+#[must_use]
+pub fn current_sfx_platform_name() -> Option<&'static str> {
+    sfx_platform_name(std::env::consts::OS, std::env::consts::ARCH)
+}
+
+/// Returns the standard locations in which installed SFX stubs are searched.
+#[must_use]
+pub fn sfx_stub_search_roots(executable: &Path) -> Vec<PathBuf> {
+    let Some(bin_dir) = executable.parent() else {
+        return Vec::new();
+    };
+    let mut roots = vec![bin_dir.join("sfx-stubs")];
+    if let Some(prefix) = bin_dir.parent() {
+        roots.push(prefix.join("share/zar-rs/sfx-stubs"));
+        if prefix.file_name().is_some_and(|name| name != "usr") {
+            roots.push(prefix.join("usr/share/zar-rs/sfx-stubs"));
+        }
+        roots.push(prefix.join("Resources/sfx-stubs"));
+    }
+    roots
+}
 
 /// Location of the plain ZAR payload within a self-extracting executable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -243,6 +280,36 @@ mod tests {
     use super::*;
     use crate::operations::{create_archive, extract_archive};
     use std::path::PathBuf;
+
+    #[test]
+    fn maps_supported_sfx_platforms() {
+        assert_eq!(sfx_platform_name("linux", "x86_64"), Some("linux-x86_64"));
+        assert_eq!(sfx_platform_name("linux", "aarch64"), Some("linux-aarch64"));
+        assert_eq!(
+            sfx_platform_name("windows", "x86_64"),
+            Some("windows-x86_64")
+        );
+        assert_eq!(
+            sfx_platform_name("windows", "aarch64"),
+            Some("windows-aarch64")
+        );
+        assert_eq!(sfx_platform_name("macos", "x86_64"), Some("macos-x86_64"));
+        assert_eq!(sfx_platform_name("macos", "aarch64"), Some("macos-aarch64"));
+        assert_eq!(sfx_platform_name("freebsd", "x86_64"), None);
+    }
+
+    #[test]
+    fn finds_portable_and_system_stub_roots() {
+        let roots = sfx_stub_search_roots(Path::new("/usr/bin/zarc"));
+        assert_eq!(
+            roots,
+            vec![
+                PathBuf::from("/usr/bin/sfx-stubs"),
+                PathBuf::from("/usr/share/zar-rs/sfx-stubs"),
+                PathBuf::from("/usr/Resources/sfx-stubs")
+            ]
+        );
+    }
 
     fn fixture() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
         let directory = tempfile::tempdir().unwrap();

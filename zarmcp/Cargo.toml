@@ -49,7 +49,7 @@ bin-dir = "zar-rs-macos-aarch64/{ bin }"
 [dependencies]
 base64 = "0.23"
 clap.workspace = true
-czarlib = { version = "0.22.1", path = "../bindings/czarlib", default-features = false, features = [
+czarlib = { version = "0.23.0", path = "../bindings/czarlib", default-features = false, features = [
     "archive-export",
     "foreign-archives",
     "encryption",
@@ -60,7 +60,7 @@ schemars = "1"
 serde.workspace = true
 serde_json.workspace = true
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
-zarlib = { version = "0.22.1", path = "../zarlib", features = [
+zarlib = { version = "0.23.0", path = "../zarlib", features = [
     "archive-export",
     "foreign-archives",
     "encryption",

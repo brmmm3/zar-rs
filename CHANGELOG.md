@@ -5,8 +5,16 @@ until a version is released.
 
 ## Unreleased
 
+## 0.23.0 - 2027-01-??
+
 ### Added
 
+- Added self-extracting archive creation to `zarc` and zarg, including a GUI
+  stub selector and current-platform defaults. Release archives and native
+  installers include Linux, Windows, and macOS x86-64/arm64 stubs; a standalone
+  workflow can attach the stub bundle to an existing draft release.
+- Added macOS arm64 package builds on x86-64 hosts, allowing both architectures
+  to be packaged from one runner.
 - Added a crates.io publishing workflow for `zarlib`, `zarlib-cli`, `zarlib-gui`,
   `czarlib`, `zarlib-zcopy`, and `zarmcp`, with `CARGO_API_TOKEN` authentication
   and an optional dry-run mode.
@@ -15,24 +23,14 @@ until a version is released.
 
 ### Changed
 
-- Java publishing now uses a three-OS native build matrix and one assemble job,
-  producing one FFM JAR and one JNI JAR with bundled libraries for Linux
-  x86-64/arm64, Windows x86-64/arm64, and macOS arm64, plus automatic runtime
-  extraction.
-
-## 0.22.1 - 2027-01-??
-
-### Added
-
-- Added macOS arm64 package builds on x86-64 hosts, allowing both architectures
-  to be packaged from one runner.
-
-### Changed
-
 - Updated JUnit and Maven plugin dependencies in both Java bindings and hardened
   Java publishing with protected environments, configurable GPG key IDs, and
   signing-key validation.
 - Updated the Java bindings to target Java 21, because 25 is not available for Windows ARM64.
+- Java publishing now uses a three-OS native build matrix and one assemble job,
+  producing one FFM JAR and one JNI JAR with bundled libraries for Linux
+  x86-64/arm64, Windows x86-64/arm64, and macOS arm64, plus automatic runtime
+  extraction.
 
 ### Fixed
 

@@ -307,8 +307,11 @@ zarc sfx backup.zar package-from-existing
 `--self-extracting` first creates a normal single-commit ZAR, then publishes
 `stub + ZAR + 40-byte trailer` atomically. The trailer records the stub size,
 archive offset and size, format version, and magic; the stub does not search for
-magic bytes inside the executable. Creation prefers a sibling `zarc-sfx`
-minimal stub when available and falls back to the full `zarc` executable.
+magic bytes inside the executable. By default, creation uses the installed
+`sfx-stubs/<platform>/zarc-sfx` for the current OS and architecture (also
+searched under `share/zar-rs/sfx-stubs` for system installs), then tries a
+sibling `zarc-sfx` and finally falls back to the full `zarc` executable.
+Release packages include the six Linux, Windows, and macOS x86_64/ARM64 stubs.
 `--sfx-stub` can select another SFX-capable `zarc` build for cross-creation.
 Reusing an SFX file as a stub reuses only its original executable, not its old
 payload. `--overwrite` replaces the requested output only after the complete

@@ -46,7 +46,8 @@ double-clicking it.
 The menus provide:
 
 - **File:** New archive, Open archive, Add to archive, Save archive,
-  Save as, Recent archives, and Quit. Recent archives retains up to 10 paths.
+  Save as, Export, Create SFX, Recent archives, and Quit. Recent archives
+  retains up to 10 paths.
 - **Edit:** Undo, Find, Select all, Invert selection, and Clear selection.
   Selection commands apply to the visible list.
 - **View:** Normal, Compact, Details, and Structured layouts; sort by name,
@@ -54,6 +55,14 @@ The menus provide:
 - **Tools:** Custom metadata, Change commits, Join commits, Diff commits,
   Remove commits, Unlock commits, Test archive, Benchmark, and Settings.
 - **Help:** Online Help and About zarg.
+
+### Create a self-extracting archive
+
+With a saved archive open and no unsaved changes, choose **File → Create SFX...**.
+Select the target OS and architecture stub, then choose the output file in the
+save dialog. The original ZAR archive is left unchanged. Release binary
+archives and native installers include all six Linux, Windows, and macOS
+x86_64/ARM64 stubs; Snap and Flatpak installs include their native Linux stub.
 
 The two commit selectors show an inclusive range. Select **Pattern** in the
 first selector to filter commits by name instead; enter a glob and press Enter

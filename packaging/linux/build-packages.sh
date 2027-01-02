@@ -9,6 +9,7 @@
 #
 # Environment:
 #   BIN_DIR        directory holding zarc and zarg (default: target/release)
+#   SFX_STUB_DIR   directory holding the six platform SFX stubs
 #   SKIP_BUILD=1   do not run cargo
 #   APPIMAGETOOL   path to appimagetool (default: appimagetool from PATH)
 #   DIST_DIR       package output and work directory (default: dist/)
@@ -53,6 +54,28 @@ build_binaries() {
         || { echo "error: zarc, zarg or zarmount not found in $BIN_DIR" >&2; exit 1; }
 }
 
+install_sfx_stubs() {
+    local stage="$1" source="${SFX_STUB_DIR:-$ROOT/sfx-stubs}"
+    local platform executable mode
+    for platform in \
+        linux-x86_64 linux-aarch64 \
+        windows-x86_64 windows-aarch64 \
+        macos-x86_64 macos-aarch64; do
+        executable=zarc-sfx
+        mode=755
+        if [[ "$platform" == windows-* ]]; then
+            executable+=.exe
+            mode=644
+        fi
+        if [ ! -s "$source/$platform/$executable" ]; then
+            echo "error: missing SFX stub $source/$platform/$executable" >&2
+            exit 1
+        fi
+        install -D -m "$mode" "$source/$platform/$executable" \
+            "$stage/usr/share/zar-rs/sfx-stubs/$platform/$executable"
+    done
+}
+
 # Lays out an install root shared by deb, rpm and AppImage.
 stage_files() {
     local stage="$1"
@@ -60,6 +83,7 @@ stage_files() {
     install -Dm755 "$BIN_DIR/zarc" "$stage/usr/bin/zarc"
     install -Dm755 "$BIN_DIR/zarg" "$stage/usr/bin/zarg"
     install -Dm755 "$BIN_DIR/zarmount" "$stage/usr/bin/zarmount"
+    install_sfx_stubs "$stage"
     install -Dm644 "$ROOT/zarlib-gui/data/zarg.desktop" "$stage/usr/share/applications/zarg.desktop"
     install -Dm644 "$ROOT/zarlib-gui/data/zarg-error.desktop" \
         "$stage/usr/share/applications/zarg-error.desktop"

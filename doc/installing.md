@@ -58,7 +58,7 @@ the `zarc` CLI and `zarg` GUI. The Windows suite installer also includes
 Examples:
 
 ```sh
-iscc /DAppVersion=0.22.1 packaging\windows\zar-rs.iss  # Windows
+iscc /DAppVersion=0.23.0 packaging\windows\zar-rs.iss  # Windows
 packaging/linux/build-packages.sh deb                  # Linux
 ```
 

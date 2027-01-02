@@ -1,6 +1,6 @@
 name: zar-rs
 base: core24
-version: "0.22.1"
+version: "0.23.0"
 summary: Create, update, browse and extract ZAR archives
 description: |
   ZAR is a modern alternative to zip/7z/tar.gz/tar.xz with fast parallel zstd (de-)compression,
@@ -75,11 +75,18 @@ parts:
         "-C link-arg=-Wl,-rpath=\$ORIGIN/lib:\$ORIGIN/../usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:/snap/core24/current/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR -C link-arg=-Wl,--dynamic-linker=$dynamic_linker"
       export "$target_rustflags_var"
       cargo build --release --locked --target "$rust_target" --bins \
-        -p zarlib-cli -p zarlib-gui -p zarmount -p zarmcp
+        -p zarlib-cli -p zarlib-gui -p zarmount -p zarmcp -p zarc-sfx
       install -Dm755 "target/$rust_target/release/zarc" "$CRAFT_PART_INSTALL/bin/zarc"
       install -Dm755 "target/$rust_target/release/zarg" "$CRAFT_PART_INSTALL/bin/zarg"
       install -Dm755 "target/$rust_target/release/zarmount" "$CRAFT_PART_INSTALL/bin/zarmount"
       install -Dm755 "target/$rust_target/release/zarmcp" "$CRAFT_PART_INSTALL/bin/zarmcp"
+      case "$CRAFT_ARCH_TRIPLET_BUILD_FOR" in
+        x86_64-linux-gnu) sfx_platform=linux-x86_64 ;;
+        aarch64-linux-gnu) sfx_platform=linux-aarch64 ;;
+        *) echo "Unsupported SFX architecture: $CRAFT_ARCH_TRIPLET_BUILD_FOR" >&2; exit 1 ;;
+      esac
+      install -Dm755 "target/$rust_target/release/zarc-sfx" \
+        "$CRAFT_PART_INSTALL/usr/share/zar-rs/sfx-stubs/$sfx_platform/zarc-sfx"
       runtime_lib_dir="/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR"
       snap_lib_dir="$CRAFT_PART_INSTALL/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR"
       mkdir -p "$snap_lib_dir"

@@ -1,5 +1,5 @@
 PackageIdentifier: Brmmm3.ZarRs
-PackageVersion: 0.22.1
+PackageVersion: 0.23.0
 InstallerType: zip
 NestedInstallerType: portable
 Installers:
@@ -13,7 +13,7 @@ Installers:
     PortableCommandAlias: zcopy
   - RelativeFilePath: zar-rs-windows-x86_64\zarmcp.exe
     PortableCommandAlias: zarmcp
-  InstallerUrl: https://github.com/brmmm3/zar-rs/releases/download/0.22.1/zar-rs-windows-x86_64.zip
+  InstallerUrl: https://github.com/brmmm3/zar-rs/releases/download/0.23.0/zar-rs-windows-x86_64.zip
   InstallerSha256: af3002569f571e1e33285fc26fc6000263c904784a99088a5586f6f320444452
 - Architecture: arm64
   NestedInstallerFiles:
@@ -25,7 +25,7 @@ Installers:
     PortableCommandAlias: zcopy
   - RelativeFilePath: zar-rs-windows-aarch64\zarmcp.exe
     PortableCommandAlias: zarmcp
-  InstallerUrl: https://github.com/brmmm3/zar-rs/releases/download/0.22.1/zar-rs-windows-aarch64.zip
+  InstallerUrl: https://github.com/brmmm3/zar-rs/releases/download/0.23.0/zar-rs-windows-aarch64.zip
   InstallerSha256: 67c67cac25c5e4a48e9e4e1661e88fa595fd9e748702a2ac407df842e329c5a0
 ManifestType: installer
 ManifestVersion: 1.6.0

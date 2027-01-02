@@ -8,6 +8,7 @@
 # Environment:
 #   BIN_DIR        directory holding zarc, zarg, zarmcp and zarmount
 #                  (default: target/release)
+#   SFX_STUB_DIR   directory holding the six platform SFX stubs
 #   SKIP_BUILD=1   do not run cargo
 #   DIST_DIR       package output and work directory (default: dist/)
 #   SOURCE_DATE_EPOCH  package timestamp (default: checked-out commit time)
@@ -61,6 +62,29 @@ build_binaries() {
     done
 }
 
+install_sfx_stubs() {
+    local destination="$1" source="${SFX_STUB_DIR:-$BIN_DIR/sfx-stubs}"
+    local platform executable mode
+    for platform in \
+        linux-x86_64 linux-aarch64 \
+        windows-x86_64 windows-aarch64 \
+        macos-x86_64 macos-aarch64; do
+        executable=zarc-sfx
+        mode=755
+        if [ "${platform%%-*}" = windows ]; then
+            executable+=.exe
+            mode=644
+        fi
+        if [ ! -s "$source/$platform/$executable" ]; then
+            echo "error: missing SFX stub $source/$platform/$executable" >&2
+            exit 1
+        fi
+        mkdir -p "$destination/$platform"
+        install -m "$mode" "$source/$platform/$executable" \
+            "$destination/$platform/$executable"
+    done
+}
+
 make_icns() {
     local set="$WORK/zarg.iconset" src="$ROOT/zarlib-gui/assets/zarg-icon.png"
     mkdir -p "$set"
@@ -98,6 +122,7 @@ make_app() {
     cp "$BIN_DIR/zarc" "$APP/Contents/Resources/zarc"
     cp "$BIN_DIR/zarmcp" "$APP/Contents/Resources/zarmcp"
     cp "$BIN_DIR/zarmount" "$APP/Contents/Resources/zarmount"
+    install_sfx_stubs "$APP/Contents/Resources/sfx-stubs"
     install -m755 "$ROOT/packaging/context-action.sh" "$APP/Contents/Resources/zarg-context"
     cp "$ROOT/LICENSE-MIT" "$ROOT/LICENSE-APACHE" "$APP/Contents/Resources/"
     local font_licenses="$ROOT/packaging/third-party-licenses/egui-default-fonts-0.38.0"
@@ -402,6 +427,7 @@ build_pkg() {
     rm -rf "$root" "$scripts"
     mkdir -p "$root/Applications" "$root/usr/local/bin" "$root/Library/Services" "$scripts"
     cp -R "$APP" "$root/Applications/"
+    install_sfx_stubs "$root/usr/local/share/zar-rs/sfx-stubs"
     for b in zarc zarmcp zarmount; do
         install -m755 "$BIN_DIR/$b" "$root/usr/local/bin/$b"
     done

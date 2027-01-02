@@ -297,7 +297,7 @@ def plan_updates(root: Path, version: str) -> dict[Path, str]:
     )
     path = root / "README.md"
     updated[path] = replace_field(
-        original[path], rf"(ci\.yml/badge\.svg\?branch=){VERSION_PATTERN}(\))", version
+        original[path], rf"(ci\.yml/badge\.svg\?tag=){VERSION_PATTERN}(\))", version
     )
     path = root / "packaging/README.md"
     updated[path] = replace_field(

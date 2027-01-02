@@ -6,7 +6,7 @@
 ; the tasks page or pass /ALLUSERS on the command line.
 ;
 ; Build (from the repository root, after `cargo build --release --bins`):
-;   iscc /DAppVersion=0.22.1 packaging\windows\zar-rs.iss
+;   iscc /DAppVersion=0.23.0 packaging\windows\zar-rs.iss
 ; Options:
 ;   /DSourceDir=<dir>   directory containing zarc.exe, zarg.exe, zcopy.exe and
 ;                       zarmount.exe (default: target\release; use
@@ -14,7 +14,7 @@
 ;   /DArch=arm64        build the installer for Windows on ARM (default: x64)
 
 #ifndef AppVersion
-  #define AppVersion "0.22.1"
+  #define AppVersion "0.23.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\..\target\release"
@@ -75,6 +75,7 @@ Source: "{#SourceDir}\zarc.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\zarg.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\zcopy.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\zarmount.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\sfx-stubs\*"; DestDir: "{app}\sfx-stubs"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\..\zarlib-gui\assets\zarg-icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE-MIT"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE-APACHE"; DestDir: "{app}"; Flags: ignoreversion

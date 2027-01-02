@@ -1,6 +1,12 @@
 name: Build and upload SFX stubs
 
 on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Existing GitHub release tag
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       tag:
@@ -12,46 +18,55 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-sfx-stubs-${{ inputs.tag }}
+  group: ${{ github.workflow }}-build-sfx-stubs-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
-  validate-release:
+  prepare:
     name: Validate target release
     runs-on: ubuntu-latest
     permissions:
       contents: write
     outputs:
-      source-ref: ${{ steps.release.outputs.source_ref }}
+      target-tag: ${{ steps.validate.outputs.tag }}
+      sha: ${{ steps.validate.outputs.sha }}
     steps:
-      - name: Check release
-        id: release
+      - name: Checkout tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate target tag and release
+        id: validate
         env:
+          TARGET_TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
         shell: bash
         run: |
-          set -euo pipefail
-          if [[ ! "$RELEASE_TAG" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo "Release tag must be a stable x.y.z version" >&2
+          if [[ ! "$TARGET_TAG" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Target tag must be a stable x.y.z version" >&2
             exit 1
           fi
-          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")
-          release_tag=$(jq -r '.tag_name // empty' <<< "$release")
-          target_commitish=$(jq -r '.target_commitish // empty' <<< "$release")
-          if [[ "$release_tag" != "$RELEASE_TAG" || -z "$target_commitish" ]]; then
-            echo "Could not resolve release metadata for $RELEASE_TAG" >&2
+          source_sha=$(git rev-parse --verify "refs/tags/$TARGET_TAG^{commit}")
+          version=$(git show "$source_sha:Cargo.toml" | sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p}')
+          if [[ "$version" != "$TARGET_TAG" ]]; then
+            echo "Tag $TARGET_TAG does not match workspace version $version" >&2
             exit 1
           fi
-          source_ref="refs/tags/$RELEASE_TAG"
-          if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" > /dev/null 2>&1; then
-            source_ref="$target_commitish"
+          release=$(gh api --paginate "repos/$REPO/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$TARGET_TAG\") | .id" \
+            | sed -n '1p')
+          if [[ -z "$release" ]]; then
+            echo "Release not found for tag $TARGET_TAG" >&2
+            exit 1
           fi
-          echo "source_ref=$source_ref" >> "$GITHUB_OUTPUT"
+          echo "tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
+          echo "sha=$source_sha" >> "$GITHUB_OUTPUT"
 
   build-sfx-stubs:
     name: Build SFX stub (${{ matrix.platform.name }})
-    needs: validate-release
+    needs: prepare
     runs-on: ${{ matrix.platform.runner }}
     strategy:
       fail-fast: false
@@ -83,7 +98,7 @@ jobs:
       - name: Checkout release source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.validate-release.outputs.source-ref }}
+          ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
@@ -120,17 +135,18 @@ jobs:
       - name: Stage SFX stub
         shell: bash
         env:
-          PLATFORM: ${{ matrix.platform.name }}
+          SFX_PLATFORM: ${{ matrix.platform.name }}
           TARGET: ${{ matrix.platform.target }}
+          TARGET_TAG: ${{ needs.prepare.outputs.target-tag }}
         run: |
           set -euo pipefail
           output="target/$TARGET/release/zarc-sfx"
-          if [[ "$PLATFORM" == windows-* ]]; then
+          if [[ "$SFX_PLATFORM" == windows-* ]]; then
             output+=.exe
           fi
           test -s "$output"
-          mkdir -p "dist/$PLATFORM"
-          cp "$output" "dist/$PLATFORM/"
+          mkdir -p "dist/$SFX_PLATFORM"
+          cp "$output" "dist/$SFX_PLATFORM/"
       - name: Upload SFX stub artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -140,7 +156,7 @@ jobs:
 
   publish-sfx-stubs:
     name: Attach SFX stubs to release
-    needs: [validate-release, build-sfx-stubs]
+    needs: [prepare, build-sfx-stubs]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -152,7 +168,7 @@ jobs:
           path: sfx-stubs
       - name: Package SFX stubs
         env:
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.target-tag }}
         shell: bash
         run: |
           set -euo pipefail
@@ -172,6 +188,9 @@ jobs:
             fi
             mkdir -p "$archive_root/$platform"
             cp "$source" "$archive_root/$platform/"
+            if [[ "$platform" != windows-* ]]; then
+              chmod 755 "$archive_root/$platform/$executable"
+            fi
           done
           archive="dist/zarc-sfx-stubs-$RELEASE_TAG.tar.gz"
           tar -C dist -czf "$archive" zarc-sfx-stubs
@@ -180,7 +199,7 @@ jobs:
       - name: Upload archive to existing release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.target-tag }}
           ARCHIVE: ${{ steps.package.outputs.archive }}
         shell: bash
         run: gh release upload "$RELEASE_TAG" "$ARCHIVE" --repo "$GITHUB_REPOSITORY" --clobber
