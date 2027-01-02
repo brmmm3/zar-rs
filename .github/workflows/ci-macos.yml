@@ -169,7 +169,7 @@ jobs:
 
   release-wheels:
     name: Build wheels (${{ matrix.platform.name }})
-    needs: [prepare, build-binaries]
+    needs: [prepare]
     runs-on: ${{ matrix.platform.runner }}
     strategy:
       fail-fast: false
