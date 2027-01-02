@@ -90,6 +90,8 @@ jobs:
     name: Build binaries (${{ matrix.platform.name }})
     needs: [prepare, find-reusable-ci-run]
     runs-on: ${{ matrix.platform.runner }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: ${{ matrix.platform.deployment-target }}
     permissions:
       actions: read
       contents: read
@@ -100,9 +102,11 @@ jobs:
           - name: macos-aarch64
             runner: macos-latest
             target: aarch64-apple-darwin
+            deployment-target: "11.0"
           - name: macos-x86_64
             runner: macos-15-intel
             target: x86_64-apple-darwin
+            deployment-target: "10.13"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -171,6 +175,8 @@ jobs:
     name: Build wheels (${{ matrix.platform.name }})
     needs: [prepare]
     runs-on: ${{ matrix.platform.runner }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: ${{ matrix.platform.deployment-target }}
     strategy:
       fail-fast: false
       matrix:
@@ -178,9 +184,11 @@ jobs:
           - name: macos-x86_64
             runner: macos-15-intel
             target: x86_64
+            deployment-target: "10.13"
           - name: macos-aarch64
             runner: macos-latest
             target: aarch64
+            deployment-target: "11.0"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

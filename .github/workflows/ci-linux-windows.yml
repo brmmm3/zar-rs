@@ -482,16 +482,17 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       RUSTFLAGS: ${{ startsWith(matrix.target, 'x86_64-') && '-C target-cpu=x86-64' || '' }}
-      CFLAGS: ${{ matrix.os == 'ubuntu-latest' && '-march=x86-64' || '' }}
-      CXXFLAGS: ${{ matrix.os == 'ubuntu-latest' && '-march=x86-64' || '' }}
+      CFLAGS: ${{ matrix.platform == 'linux-x86_64' && '-march=x86-64' || '' }}
+      CXXFLAGS: ${{ matrix.platform == 'linux-x86_64' && '-march=x86-64' || '' }}
+      MACOSX_DEPLOYMENT_TARGET: ${{ matrix.platform == 'macos-x86_64' && '10.13' || matrix.platform == 'macos-arm64' && '11.0' || '' }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-22.04
             platform: linux-x86_64
             target: x86_64-unknown-linux-gnu
-          - os: ubuntu-24.04-arm
+          - os: ubuntu-22.04-arm
             platform: linux-arm64
             target: aarch64-unknown-linux-gnu
           - os: windows-latest
@@ -790,19 +791,19 @@ jobs:
       matrix:
         platform:
           - name: linux-x86_64
-            runner: ubuntu-latest
+            runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
           - name: linux-aarch64
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
           - name: linux-x86_64-static
-            runner: ubuntu-latest
+            runner: ubuntu-22.04
             target: x86_64-unknown-linux-musl
             linker: musl-gcc
             linker-env: CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER
             static: true
           - name: linux-aarch64-static
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-22.04-arm
             target: aarch64-unknown-linux-musl
             linker: musl-gcc
             linker-env: CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER
@@ -921,11 +922,11 @@ jobs:
       matrix:
         platform:
           - name: linux-x86_64
-            runner: ubuntu-latest
+            runner: ubuntu-22.04
             target: x86_64
             manylinux: auto
           - name: linux-aarch64
-            runner: ubuntu-latest
+            runner: ubuntu-22.04-arm
             target: aarch64
             manylinux: auto
           - name: windows-x64
