@@ -55,7 +55,7 @@ build_binaries() {
 }
 
 install_sfx_stubs() {
-    local stage="$1" source="${SFX_STUB_DIR:-$BIN_DIR/sfx-stubs}"
+    local stage="$1" source="${SFX_STUB_DIR:-$ROOT/sfx-stubs}"
     local platform executable mode
     for platform in \
         linux-x86_64 linux-aarch64 \
