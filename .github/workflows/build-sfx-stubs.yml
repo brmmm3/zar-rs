@@ -19,6 +19,8 @@ jobs:
   validate-release:
     name: Validate target release
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       source-ref: ${{ steps.release.outputs.source_ref }}
     steps:
