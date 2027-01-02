@@ -85,7 +85,7 @@ rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 raw-window-handle = "0.6"
 tempfile = "3"
 zeroize.workspace = true
-zarlib = { version = "0.22.1", path = "../zarlib", features = [
+zarlib = { version = "0.23.0", path = "../zarlib", features = [
     "archive-export",
     "foreign-archives",
     "encryption",

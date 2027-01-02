@@ -40,7 +40,7 @@ pkg-fmt = "zip"
 
 [dependencies]
 clap.workspace = true
-zarlib = { version = "0.22.1", path = "../zarlib", features = [
+zarlib = { version = "0.23.0", path = "../zarlib", features = [
     "archive-export",
     "foreign-archives",
     "encryption",
