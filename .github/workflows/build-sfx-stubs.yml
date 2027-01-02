@@ -19,8 +19,6 @@ jobs:
   validate-release:
     name: Validate target release
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     outputs:
       source-ref: ${{ steps.release.outputs.source_ref }}
     steps:
@@ -31,23 +29,12 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
         shell: bash
         run: |
-          set -euo pipefail
           if [[ ! "$RELEASE_TAG" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             echo "Release tag must be a stable x.y.z version" >&2
             exit 1
           fi
-          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")
-          release_tag=$(jq -r '.tag_name // empty' <<< "$release")
-          target_commitish=$(jq -r '.target_commitish // empty' <<< "$release")
-          if [[ "$release_tag" != "$RELEASE_TAG" || -z "$target_commitish" ]]; then
-            echo "Could not resolve release metadata for $RELEASE_TAG" >&2
-            exit 1
-          fi
-          source_ref="refs/tags/$RELEASE_TAG"
-          if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" > /dev/null 2>&1; then
-            source_ref="$target_commitish"
-          fi
-          echo "source_ref=$source_ref" >> "$GITHUB_OUTPUT"
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null
+          echo "version=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
 
   build-sfx-stubs:
     name: Build SFX stub (${{ matrix.platform.name }})
