@@ -136,3 +136,6 @@ mimalloc = { version = "3.7", default-features = false, features = [
 
 [target.'cfg(not(all(target_os = "linux", target_env = "musl")))'.dependencies]
 display-info = "0.5.10"
+
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1"

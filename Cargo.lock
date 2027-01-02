@@ -241,7 +241,7 @@ dependencies = [
  "ndk-context",
  "ndk-sys",
  "num_enum",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -398,7 +398,7 @@ dependencies = [
  "nom 7.1.3",
  "num-traits",
  "rusticata-macros",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "time",
 ]
 
@@ -878,9 +878,9 @@ dependencies = [
 
 [[package]]
 name = "brotli-decompressor"
-version = "6.4.2"
+version = "6.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "968e28b51837a735d00f25c8d10cca6ab376cec4813a65bb8eab1bbce97502c2"
+checksum = "0f5c13ab408e307771bbe8d2f0f038907e314ffc443a099f0226c664ce99dd79"
 dependencies = [
  "alloc-no-stdlib",
  "alloc-stdlib",
@@ -1093,9 +1093,9 @@ dependencies = [
 
 [[package]]
 name = "cc"
-version = "1.16.0"
+version = "1.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7739e4728d64ba8d226aaa7b43327ae0f9c96845bd55e846e2611132900b3be4"
+checksum = "355a626255fbe048b67062f9259b69c73477cf818a1e6a2d106bc5a02759bf6d"
 dependencies = [
  "find-msvc-tools",
  "jobserver",
@@ -1432,9 +1432,9 @@ dependencies = [
 
 [[package]]
 name = "crc-turbo"
-version = "2.0.0"
+version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8740aed1f6ea9f1f844b5a7e5fa0f3bb0fe1409a6bf43efa7598533a7724ecef"
+checksum = "1a07ae5deb42bb636aa4a9b264775e43d97d5e067dcebc96553bf03a3f00bd3b"
 
 [[package]]
 name = "crc32fast"
@@ -1796,7 +1796,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "scopeguard",
  "smithay-client-toolkit 0.20.0",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "widestring",
  "windows 0.62.2",
  "xcb",
@@ -1857,7 +1857,7 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "raw-window-handle",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "windows 0.52.0",
  "windows-core 0.58.0",
 ]
@@ -1978,7 +1978,7 @@ dependencies = [
  "epaint 0.38.1",
  "log",
  "profiling",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "type-map",
  "web-time",
  "wgpu 30.0.2",
@@ -2261,9 +2261,9 @@ dependencies = [
 
 [[package]]
 name = "find-msvc-tools"
-version = "0.1.18"
+version = "0.1.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
+checksum = "0d1b9ec354a411fa7d951de8ee54c378126d56a67bb89840242de8472ee9322c"
 
 [[package]]
 name = "fixedbitset"
@@ -2824,7 +2824,7 @@ dependencies = [
  "hashbrown 0.16.1",
  "log",
  "presser",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "windows 0.62.2",
 ]
 
@@ -2901,7 +2901,7 @@ dependencies = [
  "flume 0.11.1",
  "log",
  "num_cpus",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -3275,7 +3275,7 @@ dependencies = [
  "jni-sys 0.4.1",
  "log",
  "simd_cesu8",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "windows-link 0.100.0",
 ]
 
@@ -3397,9 +3397,9 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "ksni"
-version = "0.4.0"
+version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9099ded0b0743cfa2f5a3ac0794528a51f0f22fb340b74e0c1df2e33202c76e0"
+checksum = "1aff90128a6e1d5ccfe229c044ea654cd39abd8823f72efbc38dab44cbe129eb"
 dependencies = [
  "crossbeam-queue",
  "futures-util",
@@ -3478,7 +3478,7 @@ version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "262387b6106a83fc5a389eba8a513fee4024ef83e60f22aff8a3bbe462b03289"
 dependencies = [
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -3625,7 +3625,7 @@ dependencies = [
  "branches",
  "fearless_simd",
  "fearless_simd_macros",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -3720,7 +3720,7 @@ dependencies = [
  "branches",
  "fearless_simd",
  "fearless_simd_macros",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -3745,7 +3745,7 @@ dependencies = [
  "once_cell",
  "rustc-hash 1.1.0",
  "spirv",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "unicode-ident",
 ]
 
@@ -3770,7 +3770,7 @@ dependencies = [
  "num-traits",
  "once_cell",
  "rustc-hash 1.1.0",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "unicode-ident",
 ]
 
@@ -3783,7 +3783,7 @@ dependencies = [
  "hashbrown 0.17.2",
  "indexmap",
  "rustc-hash 1.1.0",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -5203,7 +5203,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "60dc65c0ff1a7ae1294b0c67b9f14baf70b644404010370171787bfac1038fc0"
 dependencies = [
  "libredox",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -5320,7 +5320,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "tokio",
  "tokio-util",
  "tracing",
@@ -5909,7 +5909,7 @@ dependencies = [
  "log",
  "memmap2",
  "rustix 1.1.7",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "wayland-backend",
  "wayland-client",
  "wayland-csd-frame",
@@ -6142,11 +6142,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.30"
+version = "2.0.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e72bd5725cd8a3a56d81a92de131c7ee547b4197a9936e3002faa58f2ab4fbf9"
+checksum = "9e8694ddce8283bcba300341399ee0ec1700ca7765170f9b03f85e5ec829a35c"
 dependencies = [
- "thiserror-impl 2.0.30",
+ "thiserror-impl 2.0.32",
 ]
 
 [[package]]
@@ -6162,9 +6162,9 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.30"
+version = "2.0.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8ae202eebd806adbad2b4f062a93543f8994f95f6fb710b3a6a57b4b1a3f6b38"
+checksum = "dfb610aeb9fc84e5366be6490386efb0ea1525a3a194ddb143c6b2bfe6478a79"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -6545,7 +6545,7 @@ dependencies = [
  "log",
  "peniko",
  "smallvec",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -6951,7 +6951,7 @@ dependencies = [
  "raw-window-handle",
  "rustc-hash 1.1.0",
  "smallvec",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "wgpu-core-deps-apple",
  "wgpu-core-deps-emscripten",
  "wgpu-core-deps-wasm",
@@ -6985,7 +6985,7 @@ dependencies = [
  "rustc-hash 1.1.0",
  "scopeguard",
  "smallvec",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "wgpu-core-deps-linux-android-bsd",
  "wgpu-core-deps-windows",
  "wgpu-hal 31.0.1",
@@ -7093,7 +7093,7 @@ dependencies = [
  "renderdoc-sys",
  "smallvec",
  "static_assertions",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "wasm-bindgen",
  "wayland-sys",
  "web-sys",
@@ -7121,7 +7121,7 @@ dependencies = [
  "raw-window-handle",
  "renderdoc-sys",
  "static_assertions",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "wgpu-naga-bridge 31.0.1",
  "wgpu-sync",
  "wgpu-types 31.0.1",
@@ -7867,7 +7867,7 @@ dependencies = [
  "log",
  "os_pipe",
  "rustix 1.1.7",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "tree_magic_mini",
  "wayland-backend",
  "wayland-client",
@@ -7944,7 +7944,7 @@ dependencies = [
  "oid-registry",
  "ring",
  "rusticata-macros",
- "thiserror 2.0.30",
+ "thiserror 2.0.32",
  "time",
 ]
 
@@ -8111,6 +8111,7 @@ dependencies = [
  "rustyline",
  "serde_json",
  "tempfile",
+ "winres",
  "zarlib",
  "zeroize",
 ]
@@ -8141,6 +8142,7 @@ dependencies = [
  "windows 0.101.0",
  "windows-core 0.101.0",
  "windows-sys 0.101.0",
+ "winres",
  "x11rb 0.14.0",
  "zarlib",
  "zeroize",
@@ -8159,6 +8161,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "winres",
  "zarlib",
  "zstd",
 ]
@@ -8177,6 +8180,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "winres",
  "zarlib",
  "zeroize",
 ]

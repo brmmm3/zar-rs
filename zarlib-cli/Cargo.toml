@@ -89,3 +89,6 @@ mimalloc = { version = "3.7", default-features = false, features = [
 mimalloc = { version = "3.7", default-features = false, features = [
     "local_dynamic_tls",
 ], optional = true }
+
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1"
