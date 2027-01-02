@@ -963,7 +963,6 @@ jobs:
 
   release-sdist:
     name: Build source distribution
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call'
     needs: [validate-release]
     runs-on: ubuntu-latest
     steps:
@@ -986,10 +985,99 @@ jobs:
           path: bindings/pyzarlib/dist/*.tar.gz
           if-no-files-found: error
 
+  sfx-stubs:
+    name: Build SFX stub (${{ matrix.platform.name }})
+    needs: [validate-release]
+    runs-on: ${{ matrix.platform.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - name: linux-x86_64
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - name: linux-aarch64
+            runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+          - name: windows-x86_64
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            msvc-arch: x64
+          - name: windows-aarch64
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            msvc-arch: arm64
+          - name: macos-x86_64
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+            deployment-target: "10.13"
+          - name: macos-aarch64
+            runner: macos-latest
+            target: aarch64-apple-darwin
+            deployment-target: "11.0"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # zizmor: ignore[unpinned-uses]
+        with:
+          toolchain: 1.101.0
+          targets: ${{ matrix.platform.target }}
+      - name: Set up MSVC environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: ${{ matrix.platform.msvc-arch }}
+      - name: Select MSVC linker for Rust
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          RUST_TARGET: ${{ matrix.platform.target }}
+        run: |
+          $linker = Join-Path $env:VCToolsInstallDir "bin/Host$($env:VSCMD_ARG_HOST_ARCH)/$($env:VSCMD_ARG_TGT_ARCH)/link.exe"
+          if (!(Test-Path -LiteralPath $linker -PathType Leaf)) {
+            throw "MSVC linker not found: $linker"
+          }
+          $target = $env:RUST_TARGET -replace '-', '_'
+          $targetKey = "CARGO_TARGET_$($target.ToUpperInvariant())_LINKER"
+          Add-Content -Path $env:GITHUB_ENV -Value "$targetKey=$linker"
+      - name: Build release SFX stub
+        shell: bash
+        env:
+          TARGET: ${{ matrix.platform.target }}
+          RUSTFLAGS: ${{ startsWith(matrix.platform.target, 'x86_64-') && '-C target-cpu=x86-64' || '' }}
+          CFLAGS: ${{ startsWith(matrix.platform.target, 'x86_64-') && runner.os != 'Windows' && '-march=x86-64' || '' }}
+          CXXFLAGS: ${{ startsWith(matrix.platform.target, 'x86_64-') && runner.os != 'Windows' && '-march=x86-64' || '' }}
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.platform.deployment-target || '' }}
+        run: cargo build --locked --release -p zarc-sfx --target "$TARGET"
+      - name: Stage SFX stub
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform.name }}
+          TARGET: ${{ matrix.platform.target }}
+        run: |
+          set -euo pipefail
+          output="target/$TARGET/release/zarc-sfx"
+          if [[ "$PLATFORM" == windows-* ]]; then
+            output+=.exe
+          fi
+          test -s "$output"
+          mkdir -p "dist/$PLATFORM"
+          cp "$output" "dist/$PLATFORM/"
+      - name: Upload SFX stub
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: zarc-sfx-stub-${{ matrix.platform.name }}
+          path: dist/${{ matrix.platform.name }}/
+          if-no-files-found: error
+
   publish-github-release:
     name: Publish GitHub release
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call'
-    needs: [build-binaries, release-wheels, release-sdist, wasizarlib, czarlib, csharp-pack-windows, java-bindings]
+    needs: [build-binaries, release-wheels, release-sdist, wasizarlib, czarlib, csharp-pack-windows, java-bindings, sfx-stubs]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1022,6 +1110,35 @@ jobs:
         with:
           pattern: jzarlib-*
           path: java-artifacts
+      - name: Download SFX stub artifacts
+        uses: actions/download-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          pattern: zarc-sfx-stub-*
+          path: sfx-stubs
+      - name: Package SFX stubs
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          archive_root=dist/zarc-sfx-stubs
+          for platform in \
+            linux-x86_64 linux-aarch64 \
+            windows-x86_64 windows-aarch64 \
+            macos-x86_64 macos-aarch64; do
+            executable=zarc-sfx
+            if [[ "$platform" == windows-* ]]; then
+              executable+=.exe
+            fi
+            source="sfx-stubs/zarc-sfx-stub-$platform/$executable"
+            if [[ ! -s "$source" ]]; then
+              echo "Missing SFX stub: $source" >&2
+              exit 1
+            fi
+            mkdir -p "$archive_root/$platform"
+            cp "$source" "$archive_root/$platform/"
+          done
+          tar -C dist -czf "dist/zarc-sfx-stubs-$RELEASE_TAG.tar.gz" zarc-sfx-stubs
       - name: Package Java release assets
         shell: bash
         run: |
