@@ -529,6 +529,7 @@ jobs:
         with:
           arch: ${{ matrix.msvc-arch }}
       - name: Build czarlib
+        shell: bash
         env:
           RUST_TARGET: ${{ matrix.target }}
           NATIVE_PLATFORM: ${{ matrix.platform }}
