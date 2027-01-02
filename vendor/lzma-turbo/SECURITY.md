@@ -15,7 +15,7 @@ otherwise.
 
 ## The threat model, and what bounds it
 
-[`docs/security.md`](docs/security.md) lists every limit this crate places on
+[`docs/security.md`](https://github.com/scryer-media/lzma-turbo/blob/e5a9c0090d441b6dc8b88a2779ee492f0d125cc1/docs/security.md) lists every limit this crate places on
 an input, with its default, the attack it closes, and where it is enforced.
 Read it before reporting, and before pointing this crate at untrusted input.
 
